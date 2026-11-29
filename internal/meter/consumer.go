@@ -118,9 +118,10 @@ type Consumer struct {
 	pend      *counted  // a litre that would start a draw, until its closed time settles creep or not
 	draw      *drawState
 	flow      *flowState
-	// cands is the run of creep candidates since the last gap of more than
-	// CreepWindow, while no flow runs: each a lone long-closed litre, given
-	// as a one-litre draw unless it completes a regular run.
+	// cands is the run of creep candidates (at most CreepMinLitres) since
+	// the last gap of more than CreepWindow or the last ordinary draw, while
+	// no flow runs: each a lone long-closed litre, given as a one-litre draw
+	// unless it completes a regular run.
 	cands []time.Time
 	h     Health
 }
@@ -351,6 +352,11 @@ func (c *Consumer) settle(ev []Event, candidate bool, closed *int64) []Event {
 	if candidate && c.isCreep(*p) {
 		return c.creep(ev, *p)
 	}
+	if !candidate {
+		// An ordinary draw: people, not a drip, so any run starts again
+		// (tanktemp's review of #23).
+		c.cands = c.cands[:0]
+	}
 	c.draw = &drawState{
 		d: Draw{ID: DrawID(p.ref), Start: p.at, End: p.at, Pulses: p.pulses, Litres: p.litres(),
 			From: p.ref, To: p.ref},
@@ -409,10 +415,13 @@ func (c *Consumer) isCreep(l counted) bool {
 		c.cands = c.cands[:0]
 	}
 	c.cands = append(c.cands, l.at)
+	if n := len(c.cands); n > c.cfg.CreepMinLitres {
+		c.cands = append(c.cands[:0], c.cands[n-c.cfg.CreepMinLitres:]...) // only the last run counts
+	}
 	if len(c.cands) < c.cfg.CreepMinLitres {
 		return false
 	}
-	return regular(gapsOf(c.cands[len(c.cands)-c.cfg.CreepMinLitres:]), c.cfg.CreepSpread)
+	return regular(gapsOf(c.cands), c.cfg.CreepSpread)
 }
 
 // gapsOf is the seconds between consecutive times.
@@ -450,7 +459,7 @@ func (c *Consumer) creep(ev []Event, l counted) []Event {
 	}
 	// The run's earlier litres were given as one-litre draws: the flow
 	// starts at this one, at the run's rate.
-	run := gapsOf(c.cands[len(c.cands)-c.cfg.CreepMinLitres:])
+	run := gapsOf(c.cands)
 	c.cands = c.cands[:0]
 	c.flow = &flowState{
 		f:       ContinuousFlow{Since: l.at, Last: l.at, Pulses: l.pulses, Litres: l.litres()},

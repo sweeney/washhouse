@@ -195,3 +195,26 @@ func TestRegularButBeyondTheWindowIsNoRun(t *testing.T) {
 		t.Errorf("litres %v apart made %d flows, want none", cfg.CreepWindow+time.Minute, n)
 	}
 }
+
+// An ordinary draw between candidates breaks the run: a drip doesn't stop
+// for someone using a tap, but people's small draws and their ordinary
+// ones interleave (tanktemp's review of #23: 7 of the 13 links between
+// candidates in eight days had a draw in between).
+func TestAnOrdinaryDrawBreaksTheRun(t *testing.T) {
+	cfg := planConfig()
+	c := newConsumer(t, cfg)
+	s := newSim(t0)
+	var ev []Event
+	at := func(i int) time.Time { return t0.Add(time.Duration(i) * 10 * time.Minute) }
+	for i := 0; i < cfg.CreepMinLitres-1; i++ {
+		ev = append(ev, lone(c, s, at(i), 2*time.Minute)...)
+	}
+	// a 3 L draw between the 4th and 5th candidates
+	msgs, _ := s.run(at(cfg.CreepMinLitres-2).Add(5*time.Minute), 3, 10*time.Second, 0.25)
+	ev = append(ev, feedAll(c, msgs)...)
+	ev = append(ev, lone(c, s, at(cfg.CreepMinLitres-1), 2*time.Minute)...)
+	ev = append(ev, c.Tick(at(cfg.CreepMinLitres+5))...)
+	if n := len(ofType(ev, EventContinuousFlowStarted)); n != 0 {
+		t.Errorf("a run across an ordinary draw made %d flows, want none", n)
+	}
+}

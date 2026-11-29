@@ -445,9 +445,12 @@ long closure says where the pointer stopped, not how fast the water ran
 (sweeney/washhouse#22). A run of 5 candidates (configured), each within
 45 min of the last, whose gaps are all within ±30% of their median, is
 creep: the 5th starts a continuous flow, and later candidates within 45 min
-of its last litre join it. The run's earlier candidates were already given
-as one-litre draws, which are never taken back. A continuous flow is never a
-draw and never evidence of a person.
+of its last litre join it. An ordinary draw in between starts the run
+again. The run's earlier candidates were already given as one-litre draws,
+which are never taken back: **a real drip shows first as four one-litre
+draws**, which a consumer counting draws as presence will count, before its
+continuous flow starts. A continuous flow is never a draw and never evidence
+of a person.
 
 ```json
 {
