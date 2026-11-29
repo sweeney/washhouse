@@ -1814,3 +1814,23 @@
 {"id":"tank_restore_after = \"24h\"","ok":true,"set":{"path": "tank_restore_after", "value": "24h"}}
 {"id":"tank_restore_after = \"abc\"","ok":false,"set":{"path": "tank_restore_after", "value": "abc"}}
 {"id":"tank_restore_after = \"\"","ok":false,"set":{"path": "tank_restore_after", "value": ""}}
+{"id":"meter.creep_min_litres deleted","ok":false,"delete":"meter.creep_min_litres"}
+{"id":"meter.creep_min_litres = null","ok":false,"set":{"path": "meter.creep_min_litres", "value": null}}
+{"id":"meter.creep_min_litres = \"x\"","ok":false,"set":{"path": "meter.creep_min_litres", "value": "x"}}
+{"id":"meter.creep_min_litres = 1","ok":false,"set":{"path": "meter.creep_min_litres", "value": 1}}
+{"id":"meter.creep_min_litres = 2","ok":true,"set":{"path": "meter.creep_min_litres", "value": 2}}
+{"id":"meter.creep_min_litres = 5","ok":true,"set":{"path": "meter.creep_min_litres", "value": 5}}
+{"id":"meter.creep_min_litres = 100","ok":true,"set":{"path": "meter.creep_min_litres", "value": 100}}
+{"id":"meter.creep_min_litres = 2.5","ok":false,"set":{"path": "meter.creep_min_litres", "value": 2.5}}
+{"id":"meter.creep_min_litres = -1","ok":false,"set":{"path": "meter.creep_min_litres", "value": -1}}
+{"id":"meter.creep_min_litres = 0","ok":false,"set":{"path": "meter.creep_min_litres", "value": 0}}
+{"id":"meter.creep_spread deleted","ok":false,"delete":"meter.creep_spread"}
+{"id":"meter.creep_spread = null","ok":false,"set":{"path": "meter.creep_spread", "value": null}}
+{"id":"meter.creep_spread = \"x\"","ok":false,"set":{"path": "meter.creep_spread", "value": "x"}}
+{"id":"meter.creep_spread = 0","ok":false,"set":{"path": "meter.creep_spread", "value": 0}}
+{"id":"meter.creep_spread = -0.1","ok":false,"set":{"path": "meter.creep_spread", "value": -0.1}}
+{"id":"meter.creep_spread = 0.01","ok":true,"set":{"path": "meter.creep_spread", "value": 0.01}}
+{"id":"meter.creep_spread = 0.3","ok":true,"set":{"path": "meter.creep_spread", "value": 0.3}}
+{"id":"meter.creep_spread = 1","ok":true,"set":{"path": "meter.creep_spread", "value": 1}}
+{"id":"meter.creep_spread = 1.01","ok":false,"set":{"path": "meter.creep_spread", "value": 1.01}}
+{"id":"meter.creep_spread = 5","ok":false,"set":{"path": "meter.creep_spread", "value": 5}}

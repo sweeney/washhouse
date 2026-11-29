@@ -40,13 +40,19 @@
 //     else tap. A steady flow with litres under DrawEnd apart is a draw
 //     however slow (1.2 L/min is one), so the shower's minimum flow is what
 //     keeps a dribbling tap from reading as a long shower.
-//   - creep (PLAN.md): a litre that would start a draw, but whose reed stayed
-//     closed CreepClosed or longer, and that no litre follows within DrawEnd,
-//     is creep, never a draw. (The last clause is a judgement from live data:
+//   - creep (sweeney/washhouse#22): a litre that would start a draw, but
+//     whose reed stayed closed CreepClosed or longer, and that no litre
+//     follows within DrawEnd, is a candidate: a one-litre draw, unless it
+//     continues a continuous flow or completes a regular run of
+//     CreepMinLitres candidates, which starts one. A long closure alone is
+//     the pointer resting on the magnet after a small draw: tanktemp's
+//     eight-day replay found 36 such litres, none overnight, all real
+//     one-litre draws. (The DrawEnd clause is a judgement from live data:
 //     a slow-opening tap held the first litre of a 5 L draw closed for
-//     13.7 s, and the next litre came 23 s after it.) Two creep litres within
-//     CreepWindow start a continuous flow, which ends CreepWindow after the
-//     last creep litre.
+//     13.7 s, and the next litre came 23 s after it.) A continuous flow ends
+//     CreepWindow after its last creep litre. The candidates before the
+//     one that completed the run were already given as one-litre draws:
+//     a draw is never taken back.
 //
 // Every threshold is in Config; none is in code.
 package meter
@@ -84,11 +90,21 @@ type Config struct {
 	ShowerMinDuration    time.Duration
 	ShowerMinFlowLPerMin float64
 	// CreepClosed: a litre whose reed stayed closed this long or longer,
-	// while no draw is running, and that no litre follows within DrawEnd,
-	// is creep (10 s).
+	// while no draw is running, and that no litre follows within DrawEnd, is
+	// a creep candidate (10 s). On its own it is a one-litre draw: a long
+	// closure is usually the pointer resting on the magnet after a small
+	// draw, not slow flow (sweeney/washhouse#22).
 	CreepClosed time.Duration
-	// CreepWindow: two creep litres within this start a continuous flow, and
-	// it ends this long after the last creep litre (2700 s).
+	// CreepMinLitres and CreepSpread: that many candidates in a row, each
+	// within CreepWindow of the last, whose gaps are all within CreepSpread
+	// (a fraction) of the gaps' median, are a steady flow: the last of them
+	// starts a continuous flow (5, 0.3). People's small draws aren't that
+	// regular; a dripping tap is.
+	CreepMinLitres int
+	CreepSpread    float64
+	// CreepWindow: a candidate more than this after the last breaks the run;
+	// a continuous flow takes the candidates that come within this of its
+	// last litre, and ends this long after it (2700 s).
 	CreepWindow time.Duration
 	// StaleAfter: the meter is stale once its last message is older than
 	// this (90 s: 3 × tanktemp's 30 s sweep).

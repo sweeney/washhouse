@@ -34,6 +34,12 @@ func (c Config) Validate() error {
 	posf("ShowerMinFlowLPerMin", c.ShowerMinFlowLPerMin)
 	pos("CreepClosed", c.CreepClosed)
 	pos("CreepWindow", c.CreepWindow)
+	if c.CreepMinLitres < 2 {
+		errs = append(errs, fmt.Errorf("CreepMinLitres %d: must be >= 2", c.CreepMinLitres))
+	}
+	if !(c.CreepSpread > 0 && c.CreepSpread <= 1) {
+		errs = append(errs, fmt.Errorf("CreepSpread %v: must be > 0 and <= 1", c.CreepSpread))
+	}
 	pos("StaleAfter", c.StaleAfter)
 	if c.UpdateEvery < 0 {
 		errs = append(errs, fmt.Errorf("UpdateEvery %v: must be >= 0 (0 is off)", c.UpdateEvery))
@@ -83,8 +89,8 @@ type counted struct {
 	total  float64
 	ref    Ref
 	closed *int64 // how long its reed stayed closed, if known
-	// long: its reed is known to have stayed closed CreepClosed or more. It
-	// is creep unless a litre follows within DrawEnd.
+	// long: its reed is known to have stayed closed CreepClosed or more. If
+	// no litre follows within DrawEnd it is a creep candidate (cands).
 	long bool
 }
 
@@ -112,8 +118,11 @@ type Consumer struct {
 	pend      *counted  // a litre that would start a draw, until its closed time settles creep or not
 	draw      *drawState
 	flow      *flowState
-	lastCreep *counted
-	h         Health
+	// cands is the run of creep candidates since the last gap of more than
+	// CreepWindow, while no flow runs: each a lone long-closed litre, given
+	// as a one-litre draw unless it completes a regular run.
+	cands []time.Time
+	h     Health
 }
 
 // New returns a consumer with cfg, which must validate.
@@ -281,8 +290,9 @@ func (c *Consumer) litre(ev []Event, l counted, m tanktemp.Meter) []Event {
 		}
 		// A litre within DrawEnd makes it a draw's first, however long it
 		// was closed. Later than that (advance settles a long one first),
-		// it's creep if known long, else a draw's (count is the truth).
-		creep := l.at.Sub(p.at) >= c.cfg.DrawEnd && (p.long || closed != nil && c.isCreep(*closed))
+		// it's a creep candidate if known long, else a draw's (count is the
+		// truth).
+		creep := l.at.Sub(p.at) >= c.cfg.DrawEnd && (p.long || closed != nil && c.isLong(*closed))
 		ev = c.settle(ev, creep, closed)
 		ev = c.advance(ev, l.at) // a one-litre draw settled late may be over
 	}
@@ -294,7 +304,9 @@ func (c *Consumer) litre(ev []Event, l counted, m tanktemp.Meter) []Event {
 	return c.evidence(ev, m)
 }
 
-func (c *Consumer) isCreep(closedMS int64) bool {
+// isLong says whether a reed closed this long makes a litre a creep
+// candidate.
+func (c *Consumer) isLong(closedMS int64) bool {
 	return time.Duration(closedMS)*time.Millisecond >= c.cfg.CreepClosed
 }
 
@@ -311,7 +323,7 @@ func (c *Consumer) evidence(ev []Event, m tanktemp.Meter) []Event {
 	case m.Level == tanktemp.LevelOpen && m.LastClosedMS != nil:
 		cl := *m.LastClosedMS
 		p.closed = &cl
-		if !c.isCreep(cl) {
+		if !c.isLong(cl) {
 			return c.settle(ev, false, &cl)
 		}
 		p.long = true
@@ -329,11 +341,14 @@ func (c *Consumer) evidence(ev []Event, m tanktemp.Meter) []Event {
 }
 
 // settle decides the waiting litre: creep, or the first litre of a draw.
-func (c *Consumer) settle(ev []Event, creep bool, closed *int64) []Event {
+// candidate says it is a lone long-closed litre: creep only if it continues
+// a continuous flow or completes a regular run (#22), else a one-litre
+// draw.
+func (c *Consumer) settle(ev []Event, candidate bool, closed *int64) []Event {
 	p := c.pend
 	c.pend = nil
 	p.closed = closed
-	if creep {
+	if candidate && c.isCreep(*p) {
 		return c.creep(ev, *p)
 	}
 	c.draw = &drawState{
@@ -381,29 +396,69 @@ func (c *Consumer) drawSnapshot() *Draw {
 	return &d
 }
 
+// isCreep says whether candidate l is creep: it continues the running
+// continuous flow (within CreepWindow of its last litre), or it completes
+// a run of CreepMinLitres candidates, each within CreepWindow of the last,
+// whose gaps are all within CreepSpread of their median. Otherwise it is
+// kept as part of the run, and is a one-litre draw.
+func (c *Consumer) isCreep(l counted) bool {
+	if c.flow != nil && l.at.Sub(c.flow.f.Last) <= c.cfg.CreepWindow {
+		return true
+	}
+	if n := len(c.cands); n > 0 && l.at.Sub(c.cands[n-1]) > c.cfg.CreepWindow {
+		c.cands = c.cands[:0]
+	}
+	c.cands = append(c.cands, l.at)
+	if len(c.cands) < c.cfg.CreepMinLitres {
+		return false
+	}
+	return regular(gapsOf(c.cands[len(c.cands)-c.cfg.CreepMinLitres:]), c.cfg.CreepSpread)
+}
+
+// gapsOf is the seconds between consecutive times.
+func gapsOf(ts []time.Time) []float64 {
+	g := make([]float64, 0, len(ts)-1)
+	for i := 1; i < len(ts); i++ {
+		g = append(g, ts[i].Sub(ts[i-1]).Seconds())
+	}
+	return g
+}
+
+// regular says whether every gap is within spread (a fraction) of the
+// gaps' median.
+func regular(gaps []float64, spread float64) bool {
+	med := median(gaps)
+	for _, g := range gaps {
+		if math.Abs(g-med) > spread*med {
+			return false
+		}
+	}
+	return true
+}
+
+// creep takes creep litre l: it continues the running continuous flow, or
+// starts one, timed by the run that made it creep.
 func (c *Consumer) creep(ev []Event, l counted) []Event {
 	ev = append(ev, c.litreEvent(l, true, ""))
-	switch {
-	case c.flow != nil:
-		fs := c.flow
+	if fs := c.flow; fs != nil {
 		fs.secPerL = append(fs.secPerL, l.at.Sub(fs.f.Last).Seconds()/l.litres())
 		fs.f.Last = l.at
 		fs.f.Pulses += l.pulses
 		fs.f.Litres += l.litres()
 		fs.f.FlowLPerMin = 60 / median(fs.secPerL)
-	case c.lastCreep != nil && l.at.Sub(c.lastCreep.at) <= c.cfg.CreepWindow:
-		prev := c.lastCreep
-		c.flow = &flowState{
-			f: ContinuousFlow{Since: prev.at, Last: l.at, Pulses: prev.pulses + l.pulses,
-				Litres: prev.litres() + l.litres()},
-			secPerL: []float64{l.at.Sub(prev.at).Seconds() / l.litres()},
-		}
-		c.flow.f.FlowLPerMin = 60 / median(c.flow.secPerL)
-		f := c.flow.f
-		ev = append(ev, Event{Type: EventContinuousFlowStarted, At: l.at, Flow: &f})
+		return ev
 	}
-	c.lastCreep = &l
-	return ev
+	// The run's earlier litres were given as one-litre draws: the flow
+	// starts at this one, at the run's rate.
+	run := gapsOf(c.cands[len(c.cands)-c.cfg.CreepMinLitres:])
+	c.cands = c.cands[:0]
+	c.flow = &flowState{
+		f:       ContinuousFlow{Since: l.at, Last: l.at, Pulses: l.pulses, Litres: l.litres()},
+		secPerL: run,
+	}
+	c.flow.f.FlowLPerMin = 60 / median(run)
+	f := c.flow.f
+	return append(ev, Event{Type: EventContinuousFlowStarted, At: l.at, Flow: &f})
 }
 
 // advance moves event time to t (never back) and ends what has run out,

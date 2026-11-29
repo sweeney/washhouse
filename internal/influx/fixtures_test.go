@@ -2,6 +2,7 @@ package influx
 
 import (
 	"fmt"
+	"github.com/sweeney/washhouse/internal/replay/replaytest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,6 +33,9 @@ func TestPointsOverTheFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 	paths, err := filepath.Glob("../../testdata/fixtures/*.log.gz")
+	// No recorded fixture has a continuous flow since #22, so a synthetic
+	// drip shows its row.
+	paths = append(paths, replaytest.DripFixture(t))
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("no fixtures: %v", err)
 	}

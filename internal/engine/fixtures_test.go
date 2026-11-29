@@ -338,7 +338,9 @@ func TestFixtureRightShare(t *testing.T) {
 				continue
 			}
 			t.Logf("%s %v L: right share %s %v", name, d.Litres, fm(s, "%.3f"), b.Reasons)
-			if slices.Contains(b.Reasons, draw.ReasonThermocline) {
+			// A thermocline gap, or a balance another draw interrupted
+			// (a one-litre draw soon after, since #22), can't be compared.
+			if slices.Contains(b.Reasons, draw.ReasonThermocline) || slices.Contains(b.Reasons, draw.ReasonInterrupted) {
 				continue
 			}
 			n++
@@ -347,7 +349,10 @@ func TestFixtureRightShare(t *testing.T) {
 			}
 		}
 	}
-	if n < 2 {
+	// One: the 50 L shower. creep-evening's 12 L draw was the second until
+	// #22 made the litre 6.8 min after it a draw, which interrupts its
+	// balance; no other unmasked draw of 10 L or more is in the fixtures.
+	if n < 1 {
 		t.Errorf("only %d unmasked draws of 10 L or more", n)
 	}
 }
@@ -436,49 +441,33 @@ func TestFixtureHeatBalance(t *testing.T) {
 	}
 }
 
-// 4. creep-evening: the lone litres raise continuous_flow, and no draw is
-// made of them.
+// creep-evening's lone long-closed litres (the reed closed 23, 11 and 2.6
+// min) were taken for creep until sweeney/washhouse#22. They are irregular,
+// 35 and 15.5 min apart, then a lone litre closed only 2.6 s: small draws,
+// with the pointer resting on the magnet. Each is a one-litre draw, and
+// there is no continuous flow.
 func TestFixtureCreep(t *testing.T) {
 	r := replayOne(t, "creep-evening")
-	started := ofType(r.events, EventContinuousFlowStarted)
-	ended := ofType(r.events, EventContinuousFlowEnded)
-	if len(started) == 0 || len(ended) != len(started) {
-		t.Fatalf("continuous_flow_started %d, _ended %d: want at least one of each, paired", len(started), len(ended))
+	if n := len(ofType(r.events, EventContinuousFlowStarted)); n != 0 {
+		t.Errorf("%d continuous flows, want none", n)
 	}
-	for i := range started {
-		t.Logf("continuous flow +%v to +%v, %v L at %.2f L/min", r.ofs(started[i].Flow.Since).Truncate(time.Second),
-			r.ofs(ended[i].At).Truncate(time.Second), ended[i].Flow.Litres, ended[i].Flow.FlowLPerMin)
-	}
-	creep := []time.Duration{10*time.Minute + 25848*time.Millisecond, 45*time.Minute + 18378*time.Millisecond,
+	lone := []time.Duration{10*time.Minute + 25848*time.Millisecond, 45*time.Minute + 18378*time.Millisecond,
 		time.Hour + 48378*time.Millisecond}
-	if got := r.ofs(started[0].Flow.Since); got != creep[0] {
-		t.Errorf("the first continuous flow from +%v, want the first lone litre +%v", got, creep[0])
-	}
-	for _, d := range r.ended {
-		for _, c := range creep {
-			if at := r.start.Add(c); !at.Before(d.StartedAt) && !at.After(d.EndedAt) {
-				t.Errorf("draw %s (+%v, %v L) holds the creep litre at +%v", d.DrawID, r.ofs(d.StartedAt), d.Litres, c)
+	for _, c := range lone {
+		found := false
+		for _, d := range r.ended {
+			if d.StartedAt.Equal(r.start.Add(c)) && d.Litres == 1 {
+				found = true
 			}
 		}
-	}
-	for _, x := range ofType(r.events, EventDrawStarted) {
-		for _, c := range creep {
-			if x.Draw.StartedAt.Equal(r.start.Add(c)) {
-				t.Errorf("draw_started at the creep litre +%v", c)
-			}
+		if !found {
+			t.Errorf("no one-litre draw at the lone litre +%v", c)
 		}
 	}
-	seen := false
 	for _, s := range r.states {
 		if s.Meter.ContinuousFlow != nil {
-			seen = true
-			if s.ActiveDraw != nil && !s.ActiveDraw.StartedAt.After(s.Meter.ContinuousFlow.Since) {
-				t.Errorf("active draw %+v from the creep", s.ActiveDraw)
-			}
+			t.Fatalf("+%v: the state shows a continuous flow", r.ofs(s.At))
 		}
-	}
-	if !seen {
-		t.Error("the state never shows the continuous flow")
 	}
 }
 

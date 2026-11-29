@@ -65,6 +65,8 @@
     "shower_min_duration": "180s",
     "shower_min_flow_l_per_min": 3,
     "creep_closed": "10s",
+    "creep_min_litres": 5,
+    "creep_spread": 0.3,
     "creep_window": "2700s",
     "stale_after": "90s",
     "update_every": "60s"

@@ -144,8 +144,10 @@ message tells creep from flow:
 | 2:20:19.858 | 1 | 53 s |
 | 2:24:37.248 | 1 | 3.3 s |
 
-Expect `continuous_flow_started` / `_ended` from the first lone litres, and
-no draw or occupancy from them.
+Until sweeney/washhouse#22 the first lone litres were taken for creep. They
+are irregular (35 and 15.5 min apart, then a lone litre closed only 2.6 s),
+and a long closure is the pointer resting on the magnet after a small draw.
+Expect each to be a one-litre draw, and no continuous flow.
 
 ### quiet-night
 

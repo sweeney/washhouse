@@ -436,11 +436,18 @@ settled), or earlier if the next draw starts. It has its `draw_ended`'s
 
 ### Continuous flow
 
-Creep: a litre whose reed stayed closed 10 s or more (configured), with no
-other litre within 60 s of it. In practice creep litres hold the reed for
-minutes and come minutes apart, about 0.07 L/min. Two creep litres within
-45 min start a continuous flow. It is never a draw and never evidence of a person;
-it may be a tap not fully closed, or water circulating through the meter.
+Creep: a steady trickle, such as a tap not fully closed, or water
+circulating through the meter. A lone litre (no other within 60 s) whose
+reed stayed closed 10 s or more (configured) is only a *candidate*. On its
+own it is a one-litre draw: a small draw that stops with the meter's pointer
+on its magnet leaves the reed closed until the next water moves it, so a
+long closure says where the pointer stopped, not how fast the water ran
+(sweeney/washhouse#22). A run of 5 candidates (configured), each within
+45 min of the last, whose gaps are all within ±30% of their median, is
+creep: the 5th starts a continuous flow, and later candidates within 45 min
+of its last litre join it. The run's earlier candidates were already given
+as one-litre draws, which are never taken back. A continuous flow is never a
+draw and never evidence of a person.
 
 ```json
 {
@@ -458,10 +465,14 @@ it may be a tap not fully closed, or water circulating through the meter.
 
 | Field | Meaning |
 |---|---|
-| `since` | the first creep litre's closing |
+| `since` | the first creep litre's closing: the candidate that completed the run |
 | `last` | the latest creep litre's closing |
 | `litres` | creep litres so far |
-| `flow_l_min` | the median gap between creep litres, as a flow |
+| `flow_l_min` | the median gap between the run's litres and the flow's, as a flow |
+
+The examples are common/wire's goldens from before #22. A flow now starts
+with one litre, `since` equal to `last`, at the run's rate; the shape is
+unchanged.
 
 `continuous_flow_started` is dated at `last` (see Events). `continuous_flow_ended`
 carries the flow's final shape, dated `last` + 45 min, once 45 min pass with
@@ -612,6 +623,16 @@ or vanished.
   without its earlier hysteresis; `litres_since_start` starts at 0.
 
 ## Changes
+
+- **2026-11-29, v1, a change of value (not of shape):** a lone litre whose
+  reed stayed closed 10 s or more is a one-litre draw, not creep. A long
+  closure is the pointer resting on the magnet after a small draw.
+  tanktemp's eight-day replay found 36 such litres, none overnight, all
+  real. A continuous flow now needs a regular run of 5 such litres, and
+  starts at the 5th. Consumers see more small draws (`draw_*` with 1 L)
+  and far fewer `continuous_flow_*`. Over those eight days: 165 draws
+  instead of 129, every metered litre in one, and no continuous flow.
+  sweeney/washhouse#22.
 
 - **2026-11-28, v1, a change of source (not of shape):** `ambient_c` comes
   from statehouse's retained device message for the boiler-room sensor,

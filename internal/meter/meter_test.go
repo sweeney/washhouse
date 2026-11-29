@@ -209,7 +209,10 @@ func TestKind(t *testing.T) {
 // bath: 60 litres at duty 0.24 (the creep/draw split falls at DrawEnd, so a
 // steady flow with litres under 60 s apart is a draw, however slow), and a
 // short full-flow hot tap. Slow steady draws are taps, not showers
-// (ShowerMinFlowLPerMin); they are not folded into continuous flow.
+// (ShowerMinFlowLPerMin); they are not folded into continuous flow. Slower
+// still, the litres are lone, and a steady run of them becomes a continuous
+// flow once CreepMinLitres are in: the first CreepMinLitres-1 were already
+// one-litre draws (#22).
 func TestSteadyFlowOutcomes(t *testing.T) {
 	type outcome struct {
 		kind  Kind // "" for no draw
@@ -250,8 +253,8 @@ func TestSteadyFlowOutcomes(t *testing.T) {
 		switch {
 		case len(d) == 1 && d[0].Pulses == tc.litres && creep == 0:
 			got.kind = d[0].Kind
-		case len(d) == 0 && creep == tc.litres && len(ofType(ev, EventContinuousFlowStarted)) == 1 &&
-			len(ofType(ev, EventContinuousFlowEnded)) == 1:
+		case len(d) == planConfig().CreepMinLitres-1 && creep == tc.litres-len(d) &&
+			len(ofType(ev, EventContinuousFlowStarted)) == 1 && len(ofType(ev, EventContinuousFlowEnded)) == 1:
 			got.creep = true
 		default:
 			t.Errorf("%v L/min: %d draws %+v, %d creep litres of %d", tc.lpm, len(d), d, creep, len(lit))
@@ -533,45 +536,32 @@ func TestRestartAddsLitresAcrossRuns(t *testing.T) {
 	}
 }
 
-// A creep litre: the reed stayed closed for minutes, with no draw running.
-func TestCreepLitreIsNeverADraw(t *testing.T) {
-	c := newConsumer(t, planConfig())
-	s := newSim(t0)
-	ev := feedAll(c, s.litre(t0.Add(time.Second), 5*time.Minute))
-	ev = append(ev, c.Tick(t0.Add(time.Hour))...)
-	lit := ofType(ev, EventLitre)
-	if len(lit) != 1 || !lit[0].Litre.Creep || lit[0].Litre.DrawID != "" || *lit[0].Litre.ClosedMS != 300000 {
-		t.Fatalf("got %+v", ev)
-	}
-	if len(ofType(ev, EventDrawStarted))+len(ofType(ev, EventDrawEnded)) != 0 {
-		t.Errorf("a creep litre made a draw: %+v", ev)
-	}
-}
-
+// CreepClosed decides which lone litres are candidates for a run: a run of
+// regular litres closed just under it is no flow; at it, a flow (#22).
 func TestCreepThreshold(t *testing.T) {
 	for _, tc := range []struct {
 		closed time.Duration
-		creep  bool
+		flow   bool
 	}{
 		{10*time.Second - time.Millisecond, false},
 		{10 * time.Second, true},
 	} {
 		c := newConsumer(t, planConfig())
 		s := newSim(t0)
-		ev := feedAll(c, s.litre(t0.Add(time.Second), tc.closed))
-		ev = append(ev, c.Tick(t0.Add(time.Hour))...)
-		lit := ofType(ev, EventLitre)
-		if len(lit) != 1 || lit[0].Litre.Creep != tc.creep {
-			t.Errorf("closed %v: %+v, want creep %v", tc.closed, ev, tc.creep)
+		var ev []Event
+		for i := 0; i < planConfig().CreepMinLitres; i++ {
+			ev = append(ev, feedAll(c, s.litre(t0.Add(time.Duration(i)*10*time.Minute), tc.closed))...)
 		}
-		if got := len(ofType(ev, EventDrawStarted)) == 1; got == tc.creep {
-			t.Errorf("closed %v: draw started %v", tc.closed, got)
+		ev = append(ev, c.Tick(t0.Add(3*time.Hour))...) // the last litre is settled DrawEnd after it
+		if got := len(ofType(ev, EventContinuousFlowStarted)) == 1; got != tc.flow {
+			t.Errorf("closed %v: flow %v, want %v", tc.closed, got, tc.flow)
 		}
 	}
 }
 
 // A sweep showing the reed still closed CreepClosed after the litre makes
-// it long; with no litre within DrawEnd it is creep, before the open comes.
+// it long; with no litre within DrawEnd it is settled, a one-litre draw
+// (#22), before the open comes.
 func TestCreepSettledByAClosedSweep(t *testing.T) {
 	c := newConsumer(t, planConfig())
 	s := newSim(t0)
@@ -580,7 +570,8 @@ func TestCreepSettledByAClosedSweep(t *testing.T) {
 		t.Fatalf("decided too soon: %+v", ev)
 	}
 	ev = c.Feed(s.sweep(t0.Add(61 * time.Second)))
-	if lit := ofType(ev, EventLitre); len(lit) != 1 || !lit[0].Litre.Creep || !lit[0].At.Equal(t0.Add(time.Second)) {
+	if lit := ofType(ev, EventLitre); len(lit) != 1 || lit[0].Litre.Creep || !lit[0].At.Equal(t0.Add(time.Second)) ||
+		len(endedDraws(ev)) != 1 {
 		t.Fatalf("got %+v", ev)
 	}
 	if ev := c.Feed(s.open(t0.Add(4 * time.Minute))); len(ev) != 0 {
@@ -588,9 +579,9 @@ func TestCreepSettledByAClosedSweep(t *testing.T) {
 	}
 }
 
-// A reed closed for DrawEnd or more can't be followed in time: creep at
-// once, on the message that shows it (its open, or a sweep after a lost
-// open), with no Tick needed.
+// A reed closed for DrawEnd or more can't be followed in time: settled at
+// once, a one-litre draw (#22), on the message that shows it (its open, or
+// a sweep after a lost open), with no Tick needed.
 func TestVeryLongClosedIsCreepAtOnce(t *testing.T) {
 	for _, lostOpen := range []bool{false, true} {
 		c := newConsumer(t, planConfig())
@@ -603,7 +594,7 @@ func TestVeryLongClosedIsCreepAtOnce(t *testing.T) {
 			m = s.sweep(t0.Add(61 * time.Second))
 		}
 		ev := c.Feed(m)
-		if lit := ofType(ev, EventLitre); len(lit) != 1 || !lit[0].Litre.Creep || !lit[0].At.Equal(t0) {
+		if lit := ofType(ev, EventLitre); len(lit) != 1 || lit[0].Litre.Creep || !lit[0].At.Equal(t0) || len(endedDraws(ev)) != 1 {
 			t.Errorf("lost open %v: %+v", lostOpen, ev)
 		}
 	}
@@ -634,15 +625,15 @@ func TestSlowStartIsTheDrawsFirstLitre(t *testing.T) {
 	}
 }
 
-// A long-closed litre followed only after DrawEnd is creep, and the later
-// litre starts its own draw.
+// A long-closed litre followed only after DrawEnd is a one-litre draw of
+// its own (#22), and the later litre starts another.
 func TestLongClosedThenALateLitre(t *testing.T) {
 	c := newConsumer(t, planConfig())
 	s := newSim(t0)
 	ev := feedAll(c, s.litre(t0, 20*time.Second), s.litre(t0.Add(61*time.Second), time.Second))
 	ev = append(ev, c.Tick(t0.Add(time.Hour))...)
 	lit := ofType(ev, EventLitre)
-	if len(lit) != 2 || !lit[0].Litre.Creep || lit[1].Litre.Creep || len(endedDraws(ev)) != 1 || endedDraws(ev)[0].Litres != 1 {
+	if d := endedDraws(ev); len(lit) != 2 || lit[0].Litre.Creep || lit[1].Litre.Creep || len(d) != 2 || d[0].Litres != 1 || d[1].Litres != 1 {
 		t.Fatalf("got %+v", ev)
 	}
 }
@@ -692,15 +683,15 @@ func TestCountJumpLastClosedIsNotTheWaitingLitres(t *testing.T) {
 
 // The next pulse is the first word on a waiting litre whose open was lost,
 // and its last_closed_ms says the waiting litre was long. Exactly DrawEnd
-// later it was not followed in time: creep. A millisecond sooner it was:
-// the draw's first litre.
+// later it was not followed in time: a one-litre draw of its own (#22). A
+// millisecond sooner it was: the draw's first litre.
 func TestLongClosedFollowedAtExactlyDrawEnd(t *testing.T) {
 	for _, tc := range []struct {
-		gap   time.Duration
-		creep bool
+		gap    time.Duration
+		litres float64 // the first draw's: the later litre joins it, or not
 	}{
-		{60*time.Second - time.Millisecond, false},
-		{60 * time.Second, true},
+		{60*time.Second - time.Millisecond, 2},
+		{60 * time.Second, 1},
 	} {
 		c := newConsumer(t, planConfig())
 		s := newSim(t0)
@@ -708,9 +699,12 @@ func TestLongClosedFollowedAtExactlyDrawEnd(t *testing.T) {
 		s.open(t0.Add(21 * time.Second)) // lost
 		p2 := s.close(t0.Add(time.Second + tc.gap))
 		ev := feedAll(c, []tanktemp.Meter{p1, p2})
+		ev = append(ev, c.Tick(t0.Add(time.Hour))...)
 		lit := ofType(ev, EventLitre)
-		if len(lit) == 0 || lit[0].Litre.Creep != tc.creep || lit[0].Litre.ClosedMS == nil || *lit[0].Litre.ClosedMS != 20000 {
-			t.Errorf("gap %v: %+v, want creep %v", tc.gap, ev, tc.creep)
+		d := endedDraws(ev)
+		if len(lit) == 0 || lit[0].Litre.Creep || lit[0].Litre.ClosedMS == nil || *lit[0].Litre.ClosedMS != 20000 ||
+			len(d) == 0 || d[0].Litres != tc.litres {
+			t.Errorf("gap %v: %+v, want the first draw %v L, no creep", tc.gap, ev, tc.litres)
 		}
 	}
 }
@@ -730,69 +724,6 @@ func TestLongClosedLitreInADrawIsTheDraw(t *testing.T) {
 	for _, l := range ofType(ev, EventLitre) {
 		if l.Litre.Creep {
 			t.Errorf("creep litre %+v", l.Litre)
-		}
-	}
-}
-
-func TestContinuousFlow(t *testing.T) {
-	c := newConsumer(t, planConfig())
-	s := newSim(t0)
-	creep := func(at time.Time) []Event { return feedAll(c, s.litre(at, 5*time.Minute)) }
-	ev := creep(t0)
-	if len(ofType(ev, EventContinuousFlowStarted)) != 0 {
-		t.Fatal("one creep litre started a flow")
-	}
-	ev = creep(t0.Add(14 * time.Minute))
-	st := ofType(ev, EventContinuousFlowStarted)
-	if len(st) != 1 {
-		t.Fatalf("got %+v", ev)
-	}
-	f := st[0].Flow
-	if !f.Since.Equal(t0) || !st[0].At.Equal(t0.Add(14*time.Minute)) || f.Pulses != 2 || f.Litres != 2 ||
-		math.Abs(f.FlowLPerMin-1.0/14) > 1e-9 {
-		t.Errorf("flow %+v at %v", f, st[0].At)
-	}
-	ev = creep(t0.Add(28 * time.Minute))
-	if len(ofType(ev, EventContinuousFlowStarted)) != 0 {
-		t.Error("started twice")
-	}
-	// a real draw meanwhile is a draw, and doesn't end the flow
-	msgs, _ := s.run(t0.Add(35*time.Minute), 4, 10*time.Second, 0.25)
-	ev = feedAll(c, msgs)
-	if len(ofType(ev, EventDrawStarted)) != 1 {
-		t.Errorf("draw during a flow: %+v", ev)
-	}
-	last := t0.Add(28 * time.Minute)
-	if ev := c.Tick(last.Add(2700*time.Second - time.Millisecond)); len(ofType(ev, EventContinuousFlowEnded)) != 0 {
-		t.Fatalf("ended early: %+v", ev)
-	}
-	if fl, ok := c.Flow(); !ok || fl.Pulses != 3 {
-		t.Errorf("running flow %+v %v", fl, ok)
-	}
-	ev = c.Tick(last.Add(2700 * time.Second))
-	en := ofType(ev, EventContinuousFlowEnded)
-	if len(en) != 1 || !en[0].At.Equal(last.Add(2700*time.Second)) || !en[0].Flow.Ended || en[0].Flow.Pulses != 3 ||
-		!en[0].Flow.Last.Equal(last) {
-		t.Fatalf("got %+v", ev)
-	}
-	if _, ok := c.Flow(); ok {
-		t.Error("still running")
-	}
-}
-
-func TestCreepWindow(t *testing.T) {
-	for _, tc := range []struct {
-		apart time.Duration
-		flow  bool
-	}{
-		{2700 * time.Second, true},
-		{2700*time.Second + time.Millisecond, false},
-	} {
-		c := newConsumer(t, planConfig())
-		s := newSim(t0)
-		ev := feedAll(c, s.litre(t0, time.Minute), s.litre(t0.Add(tc.apart), time.Minute))
-		if got := len(ofType(ev, EventContinuousFlowStarted)) == 1; got != tc.flow {
-			t.Errorf("creep litres %v apart: flow %v, want %v", tc.apart, got, tc.flow)
 		}
 	}
 }

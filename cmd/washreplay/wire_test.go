@@ -142,11 +142,12 @@ func checkWire(t *testing.T, out string, wantEvents int) {
 }
 
 // A tank judged before a draw goes back to its judgement after it, with
-// the power still unknown (WIRE.md, States): on shower-layered the right
-// tank, cooling before the 15 L draw, is cooling again after it with
-// power_kw null.
+// the power still unknown (WIRE.md, States): on taps-small a cooling tank
+// is cooling again after a tap, with power_kw null. (shower-layered showed
+// it before #22; its one-litre draw just before the 15 L draw now restarts
+// the settling, so no judgement is made between them.)
 func TestJudgementHoldsThroughADraw(t *testing.T) {
-	out := runOK(t, "-config", examplePath, "-wire", fixture)
+	out := runOK(t, "-config", examplePath, "-wire", "../../testdata/fixtures/taps-small.log.gz")
 	found := false
 	for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
 		topic, payload, _ := strings.Cut(line, " ")

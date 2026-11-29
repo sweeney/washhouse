@@ -133,6 +133,8 @@ type meterFile struct {
 	ShowerMinDuration    duration `json:"shower_min_duration"`
 	ShowerMinFlowLPerMin float64  `json:"shower_min_flow_l_per_min"`
 	CreepClosed          duration `json:"creep_closed"`
+	CreepMinLitres       int      `json:"creep_min_litres"`
+	CreepSpread          float64  `json:"creep_spread"`
 	CreepWindow          duration `json:"creep_window"`
 	StaleAfter           duration `json:"stale_after"`
 	UpdateEvery          duration `json:"update_every"`
@@ -364,6 +366,8 @@ func (fc Config) Engine() (engine.Config, error) {
 			ShowerMinDuration:    time.Duration(fc.Meter.ShowerMinDuration),
 			ShowerMinFlowLPerMin: fc.Meter.ShowerMinFlowLPerMin,
 			CreepClosed:          time.Duration(fc.Meter.CreepClosed),
+			CreepMinLitres:       fc.Meter.CreepMinLitres,
+			CreepSpread:          fc.Meter.CreepSpread,
 			CreepWindow:          time.Duration(fc.Meter.CreepWindow),
 			StaleAfter:           time.Duration(fc.Meter.StaleAfter),
 			UpdateEvery:          time.Duration(fc.Meter.UpdateEvery),

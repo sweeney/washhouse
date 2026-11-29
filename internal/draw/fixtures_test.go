@@ -34,6 +34,8 @@ func planMeterConfig() meter.Config {
 		ShowerMinDuration:    180 * time.Second,
 		ShowerMinFlowLPerMin: 3,
 		CreepClosed:          10 * time.Second,
+		CreepMinLitres:       5,
+		CreepSpread:          0.3,
 		CreepWindow:          2700 * time.Second,
 		StaleAfter:           90 * time.Second,
 	}
@@ -297,7 +299,9 @@ func TestFixtureShareDistribution(t *testing.T) {
 			}
 			if a.Draw.Litres >= 10 && !masked {
 				t.Logf("%s %v L: right share %s %v", name, a.Draw.Litres, fm(r.Share, "%.3f"), a.Reasons)
-				if slices.Contains(a.Reasons, ReasonThermocline) {
+				// A thermocline gap, or a balance another draw interrupted
+				// (a one-litre draw soon after, since #22), can't be compared.
+				if slices.Contains(a.Reasons, ReasonThermocline) || slices.Contains(a.Reasons, ReasonInterrupted) {
 					continue
 				}
 				if r.Share == nil || *r.Share < 0.85 || *r.Share > 0.95 {
@@ -307,7 +311,10 @@ func TestFixtureShareDistribution(t *testing.T) {
 			}
 		}
 	}
-	if banded < 2 {
+	// One: the 50 L shower. creep-evening's 12 L draw was the second until
+	// #22 made the litre 6.8 min after it a draw, which interrupts its
+	// balance; no other unmasked draw of 10 L or more is in the fixtures.
+	if banded < 1 {
 		t.Errorf("only %d draws in the share band", banded)
 	}
 	sort.Float64s(shares)

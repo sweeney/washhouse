@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/sweeney/washhouse/internal/replay/replaytest"
 	"math"
 	"net/http"
 	"slices"
@@ -222,7 +223,7 @@ func (v *validator) body(t *testing.T, route string, code int, b []byte) {
 // the API sends, no more and no less.
 func TestSpecMatchesEveryResponse(t *testing.T) {
 	v := &validator{doc: specDoc(t), seen: map[string]bool{}}
-	for _, path := range fixtures(t) {
+	for _, path := range append(fixtures(t), replaytest.DripFixture(t)) {
 		rec := NewRecorder(50)
 		_, _, raw := exampleBehaviour(t)
 		rec.Behaviour(raw, time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC), 50)

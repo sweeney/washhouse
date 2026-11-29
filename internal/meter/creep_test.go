@@ -1,0 +1,197 @@
+package meter
+
+import (
+	"math"
+	"testing"
+	"time"
+)
+
+// sweeney/washhouse#22: a long reed closure is where the pointer stopped,
+// not slow flow. A small draw that ends with the pointer on the magnet
+// leaves the reed closed until the next water moves it (about 1 in 4: the
+// reed is closed for about 23% of a turn). tanktemp's eight-day replay
+// found 36 litres classed as creep, all in the day, none overnight: real
+// one-litre draws. So a lone litre is a one-litre draw whatever its closed
+// time, and a continuous flow (creep) is only a regular run of them.
+
+// lone feeds a litre at at whose reed stays closed for closed, and returns
+// the events.
+func lone(c *Consumer, s *sim, at time.Time, closed time.Duration) []Event {
+	return feedAll(c, s.litre(at, closed))
+}
+
+func TestALoneLongClosedLitreIsADraw(t *testing.T) {
+	c := newConsumer(t, planConfig())
+	s := newSim(t0)
+	ev := lone(c, s, t0.Add(time.Second), 5*time.Minute)
+	ev = append(ev, c.Tick(t0.Add(time.Hour))...)
+	lit := ofType(ev, EventLitre)
+	if len(lit) != 1 || lit[0].Litre.Creep || lit[0].Litre.DrawID == "" || *lit[0].Litre.ClosedMS != 300000 {
+		t.Fatalf("litre %+v, want a draw's, its closed time kept", lit)
+	}
+	d := endedDraws(ev)
+	if len(d) != 1 || d[0].Litres != 1 || !d[0].Start.Equal(t0.Add(time.Second)) || d[0].Kind != KindTap {
+		t.Fatalf("draws %+v, want one 1 L tap draw", d)
+	}
+	if len(ofType(ev, EventContinuousFlowStarted)) != 0 {
+		t.Error("one lone litre started a continuous flow")
+	}
+}
+
+// Lone long-closed litres at a steady spacing are a continuous flow, once
+// CreepMinLitres of them are regular (gaps within CreepSpread of their
+// median). The ones before were already given as one-litre draws; the
+// flow starts at the litre that completes the run, and takes the later
+// ones while they come within CreepWindow.
+func TestARegularRunBecomesAContinuousFlow(t *testing.T) {
+	cfg := planConfig()
+	c := newConsumer(t, cfg)
+	s := newSim(t0)
+	var ev []Event
+	at := func(i int) time.Time { return t0.Add(time.Duration(i) * 10 * time.Minute) }
+	for i := 0; i < 7; i++ {
+		ev = append(ev, lone(c, s, at(i), 2*time.Minute)...)
+	}
+	if n := len(endedDraws(ev)); n != cfg.CreepMinLitres-1 {
+		t.Errorf("%d one-litre draws before the flow, want %d", n, cfg.CreepMinLitres-1)
+	}
+	st := ofType(ev, EventContinuousFlowStarted)
+	if len(st) != 1 {
+		t.Fatalf("%d flows started, want 1: %+v", len(st), ev)
+	}
+	first := at(cfg.CreepMinLitres - 1)
+	if f := st[0].Flow; !f.Since.Equal(first) || !st[0].At.Equal(first) || f.Pulses != 1 || math.Abs(f.FlowLPerMin-0.1) > 1e-9 {
+		t.Errorf("flow %+v at %v, want since %v, 1 litre, 0.1 L/min (the run's spacing)", f, st[0].At, first)
+	}
+	creep := 0
+	for _, l := range ofType(ev, EventLitre) {
+		if l.Litre.Creep {
+			creep++
+		}
+	}
+	if creep != 3 {
+		t.Errorf("%d creep litres, want 3 (the 5th to the 7th)", creep)
+	}
+	fl, ok := c.Flow()
+	if !ok || fl.Pulses != 3 || !fl.Last.Equal(at(6)) {
+		t.Fatalf("running flow %+v %v", fl, ok)
+	}
+	end := at(6).Add(cfg.CreepWindow)
+	if ev := c.Tick(end.Add(-time.Millisecond)); len(ofType(ev, EventContinuousFlowEnded)) != 0 {
+		t.Fatalf("ended early: %+v", ev)
+	}
+	en := ofType(c.Tick(end), EventContinuousFlowEnded)
+	if len(en) != 1 || !en[0].At.Equal(end) || en[0].Flow.Pulses != 3 {
+		t.Fatalf("ended %+v", en)
+	}
+}
+
+// People's small draws aren't regular: gaps of 3, 20, 7, 40 and 12 min
+// stay one-litre draws.
+func TestAnIrregularRunStaysDraws(t *testing.T) {
+	c := newConsumer(t, planConfig())
+	s := newSim(t0)
+	at := t0
+	ev := lone(c, s, at, 2*time.Minute)
+	for _, g := range []int{3, 20, 7, 40, 12} {
+		at = at.Add(time.Duration(g) * time.Minute)
+		ev = append(ev, lone(c, s, at, 2*time.Minute)...)
+	}
+	ev = append(ev, c.Tick(at.Add(time.Hour))...)
+	if n := len(endedDraws(ev)); n != 6 || len(ofType(ev, EventContinuousFlowStarted)) != 0 {
+		t.Errorf("%d draws, flows %d: want 6 draws, no flow", n, len(ofType(ev, EventContinuousFlowStarted)))
+	}
+}
+
+// A gap longer than CreepWindow breaks a run: it counts again from there.
+func TestAGapPastTheWindowRestartsTheRun(t *testing.T) {
+	cfg := planConfig()
+	c := newConsumer(t, cfg)
+	s := newSim(t0)
+	var ev []Event
+	at := t0
+	for i := 0; i < cfg.CreepMinLitres-1; i++ {
+		ev = append(ev, lone(c, s, at, 2*time.Minute)...)
+		at = at.Add(10 * time.Minute)
+	}
+	at = at.Add(cfg.CreepWindow) // the gap: more than CreepWindow since the last
+	for i := 0; i < cfg.CreepMinLitres-1; i++ {
+		ev = append(ev, lone(c, s, at, 2*time.Minute)...)
+		at = at.Add(10 * time.Minute)
+	}
+	if n := len(ofType(ev, EventContinuousFlowStarted)); n != 0 {
+		t.Fatalf("a flow across the gap: %d", n)
+	}
+	ev = lone(c, s, at, 2*time.Minute)
+	if n := len(ofType(ev, EventContinuousFlowStarted)); n != 1 {
+		t.Errorf("the run after the gap reached %d: %d flows, want 1", cfg.CreepMinLitres, n)
+	}
+}
+
+// Only a long-closed lone litre is a candidate: a lone litre whose reed
+// opened at once is a draw, however regular.
+func TestShortClosedLitresAreNoRun(t *testing.T) {
+	c := newConsumer(t, planConfig())
+	s := newSim(t0)
+	var ev []Event
+	for i := 0; i < 8; i++ {
+		ev = append(ev, lone(c, s, t0.Add(time.Duration(i)*10*time.Minute), 3*time.Second)...)
+	}
+	if n := len(ofType(ev, EventContinuousFlowStarted)); n != 0 {
+		t.Errorf("short-closed litres made %d flows", n)
+	}
+}
+
+// The run is judged regular when every gap is within CreepSpread of the
+// gaps' median: exactly at the edge counts, a millisecond past doesn't.
+func TestCreepSpreadEdge(t *testing.T) {
+	for _, tc := range []struct {
+		last time.Duration
+		flow bool
+	}{
+		{13 * time.Minute, true},                   // median 10, +30%
+		{13*time.Minute + time.Millisecond, false}, // just past
+	} {
+		c := newConsumer(t, planConfig())
+		s := newSim(t0)
+		at := t0
+		ev := lone(c, s, at, 2*time.Minute)
+		for _, g := range []time.Duration{10 * time.Minute, 10 * time.Minute, 10 * time.Minute, tc.last} {
+			at = at.Add(g)
+			ev = append(ev, lone(c, s, at, 2*time.Minute)...)
+		}
+		if got := len(ofType(ev, EventContinuousFlowStarted)) == 1; got != tc.flow {
+			t.Errorf("last gap %v: flow %v, want %v", tc.last, got, tc.flow)
+		}
+	}
+}
+
+func TestCreepRunConfigIsValidated(t *testing.T) {
+	for _, edit := range []func(*Config){
+		func(c *Config) { c.CreepMinLitres = 1 },
+		func(c *Config) { c.CreepSpread = 0 },
+		func(c *Config) { c.CreepSpread = 1.01 },
+		func(c *Config) { c.CreepSpread = math.NaN() },
+	} {
+		cfg := planConfig()
+		edit(&cfg)
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("%+v accepted", cfg)
+		}
+	}
+}
+
+// Candidates each more than CreepWindow after the last are no run, however
+// regular: every one starts the run again.
+func TestRegularButBeyondTheWindowIsNoRun(t *testing.T) {
+	cfg := planConfig()
+	c := newConsumer(t, cfg)
+	s := newSim(t0)
+	var ev []Event
+	for i := 0; i < 2*cfg.CreepMinLitres; i++ {
+		ev = append(ev, lone(c, s, t0.Add(time.Duration(i)*(cfg.CreepWindow+time.Minute)), 2*time.Minute)...)
+	}
+	if n := len(ofType(ev, EventContinuousFlowStarted)); n != 0 {
+		t.Errorf("litres %v apart made %d flows, want none", cfg.CreepWindow+time.Minute, n)
+	}
+}

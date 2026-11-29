@@ -452,7 +452,7 @@ section.group { display: grid; gap: 0 }
   "restart": false
  },
  "meter.creep_closed": {
-  "meaning": "A lone litre whose meter switch stayed closed at least this long, with no draw running and no other litre following within draw_end, is 'creep' (a slow seep), not a draw.",
+  "meaning": "A lone litre (no other within draw_end) whose meter reed stayed closed at least this long is a creep candidate. On its own it is still a one-litre draw: a long closure is usually the meter's pointer resting on its magnet after a small draw, not slow flow. Only a regular run of candidates (creep_min_litres, creep_spread) is creep.",
   "type": "duration",
   "unit": "",
   "rules": "Required Go duration; must be > 0.",
@@ -461,6 +461,30 @@ section.group { display: grid; gap: 0 }
    "exclusiveMin": true
   },
   "affects": "meter (creep / continuous flow)",
+  "restart": false
+ },
+ "meter.creep_min_litres": {
+  "meaning": "How many creep candidates in a row, each within creep_window of the last, with regular spacing (creep_spread), make a continuous flow: a steady trickle such as a dripping tap, never a draw. The earlier ones in the run were already one-litre draws; the flow starts at the one that completes it.",
+  "type": "integer",
+  "unit": "litres",
+  "rules": "Required whole number; at least 2.",
+  "check": {
+   "min": 2
+  },
+  "affects": "meter (draws, continuous flow)",
+  "restart": false
+ },
+ "meter.creep_spread": {
+  "meaning": "How regular a run of creep candidates must be to be a continuous flow: every gap between them within this fraction of the gaps' median (0.3 = ±30%). People's small draws are irregular; a drip is steady.",
+  "type": "number",
+  "unit": "fraction",
+  "rules": "Required; above 0 and at most 1.",
+  "check": {
+   "min": 0,
+   "exclusiveMin": true,
+   "max": 1
+  },
+  "affects": "meter (continuous flow)",
   "restart": false
  },
  "meter.creep_window": {
@@ -1123,6 +1147,8 @@ section.group { display: grid; gap: 0 }
     "shower_min_duration": "180s",
     "shower_min_flow_l_per_min": 3,
     "creep_closed": "10s",
+    "creep_min_litres": 5,
+    "creep_spread": 0.3,
     "creep_window": "2700s",
     "stale_after": "90s",
     "update_every": "60s"

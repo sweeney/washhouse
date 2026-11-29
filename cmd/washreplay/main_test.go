@@ -112,9 +112,11 @@ func TestGoldenJSON(t *testing.T) {
 			t.Errorf("line without an at: %s", sc.Text())
 		}
 	}
-	// The 6 L, the 50 L shower and the 15 L; the lone litre at 0:34 is creep.
-	if types["draw_ended"] != 3 || types["draw_balanced"] != 3 || types["state"] == 0 {
-		t.Errorf("types %v, want 3 draw_ended, 3 draw_balanced and some states", types)
+	// The 6 L, the 50 L shower, the lone litre at 0:34 (creep until #22: the
+	// pointer rested on the magnet after it, until the 15 L draw moved it
+	// off) and the 15 L.
+	if types["draw_ended"] != 4 || types["draw_balanced"] != 4 || types["state"] == 0 {
+		t.Errorf("types %v, want 4 draw_ended, 4 draw_balanced and some states", types)
 	}
 }
 

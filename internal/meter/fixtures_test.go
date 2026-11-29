@@ -144,8 +144,10 @@ func TestFixtureFacts(t *testing.T) {
 		})
 	}
 	t.Run("creep-evening", func(t *testing.T) {
-		if r := replayFixture(t, "creep-evening"); r.flows == 0 || r.creep == 0 {
-			t.Errorf("continuous flows %d, creep litres %d: want both", r.flows, r.creep)
+		// Its lone long-closed litres are irregular (35, 15.5 min apart,
+		// then a short-closed one): small draws, not creep (#22).
+		if r := replayFixture(t, "creep-evening"); r.flows != 0 || r.creep != 0 {
+			t.Errorf("continuous flows %d, creep litres %d: want none", r.flows, r.creep)
 		}
 	})
 	t.Run("quiet-night", func(t *testing.T) {
