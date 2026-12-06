@@ -213,7 +213,6 @@ func (s *service) apply(d document) (bool, error) {
 	}
 	r.eng.TakeOutlet(s.eng)
 	r.eng.TakeSystem(s.eng)
-	r.eng.TakeFaults(s.eng)
 	ins := make([]admitted, 0, len(s.latest))
 	for _, a := range s.latest {
 		ins = append(ins, a)
@@ -224,6 +223,12 @@ func (s *service) apply(d document) (bool, error) {
 			s.log.Printf("reload: replaying %s: %v", a.m.Topic, err)
 		}
 	}
+	// The faults are taken after the replay, whose events go nowhere: taken
+	// before, a reload that shortened tank_fault_after or
+	// tank_restore_after past a spell would make its tank_lost or
+	// tank_restored inside the replay, and lose it. Taken after, the next
+	// input decides it, under the new delays (greenhouse's review of #28).
+	r.eng.TakeFaults(s.eng)
 	s.install(r, d.ec.RecentDraws)
 	return true, nil
 }

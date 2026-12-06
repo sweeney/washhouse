@@ -733,9 +733,13 @@ or vanished.
   running then is cut as above, and the next state comes from the new
   engine. It is given the latest input on each topic, as a restart's
   retained messages would be, so the programmer, the room, tanktemp's
-  status, each tank's estimate, each cylinder's `fault` (a cylinder lost
-  before the reload stays lost, with its `since` and `lost_at`, until its
-  `tank_restored`; no second `tank_lost`) and `low_hot_water` (judged afresh,
+  status, each tank's estimate, each cylinder's blind spell (a cylinder
+  blind or lost before the reload keeps its `fault`'s `since` and
+  `lost_at`, so `tank_lost` and `tank_restored` each come once, when they
+  would have; if the reload shortens `tank_fault_after` or
+  `tank_restore_after` past the point the spell has reached, the event
+  comes at the next input; a cylinder the reload removes from the config
+  gets no `tank_restored`) and `low_hot_water` (judged afresh,
   without its earlier hysteresis) carry on; what is learnt over time
   resets: each tank's `state` is `unknown` with `power_kw` `null` until
   its power is judged again, so the system's `state` is `unknown` (or
@@ -756,10 +760,11 @@ or vanished.
 ## Changes
 
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps each
-  cylinder's `fault`, as Delivery always said: a reload mid-fault no
+  cylinder's blind spell, as Delivery always said: a reload mid-fault no
   longer sends a second `tank_lost` (moving `since` and `lost_at` to the
-  reload), nor, once the cylinder reads again, loses its `tank_restored`.
-  sweeney/washhouse#27.
+  reload), nor, once the cylinder reads again, loses its `tank_restored`;
+  a reload that shortens a fault delay past a spell sends its event at
+  the next input (greenhouse's review). sweeney/washhouse#27.
 
 - **2026-12-06, v1, additive:** a system state. The state's `state`
   (`drawing`, `heating`, `cold`, `cooling` or `unknown`: what the system

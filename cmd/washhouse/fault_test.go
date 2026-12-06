@@ -77,31 +77,50 @@ func TestABlindTankOnHealthAndInTheLog(t *testing.T) {
 
 // A behaviour reload carries the tanks' blind spells (TakeFaults), so a
 // reload mid-fault neither loses the fault nor declares the loss again
-// (sweeney/washhouse#27). right-bus-lost: blind since 0:30:17, lost at
-// 0:35:17, reading again at 46:53:23, restored 2 min later.
+// (sweeney/washhouse#27): tank_lost and tank_restored come once each, at
+// the times they would with no reload. right-bus-lost: blind since
+// 0:30:17, lost at 0:35:17 (tank_fault_after 5m), reading again at
+// 46:53:23, restored 2 min later (tank_restore_after 2m). A reload that
+// shortens a delay past the point the spell has reached makes its event
+// at the next input, never inside the reload, whose replay publishes
+// nothing (greenhouse's review of #28).
 func TestAReloadKeepsTheFaults(t *testing.T) {
 	start := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 	since := start.Add(30*time.Minute + 17*time.Second)
 	back := start.Add(46*time.Hour + 53*time.Minute + 23*time.Second)
 	lines := readLines(t, "../../testdata/fixtures/right-bus-lost.log.gz")
+	recent := replace(`"recent_draws": 50,`, `"recent_draws": 40,`)
 	for _, c := range []struct {
 		name   string
 		reload time.Time
+		edit   func(string) string
+		// When tank_lost and tank_restored should come: zero is "at the
+		// event time of the first input after the reload".
+		lostAt, restoredAt time.Time
 	}{
-		{"while blind", start.Add(time.Hour)},                      // lost, not yet reading again
-		{"reading again, not yet restored", back.Add(time.Minute)}, // inside tank_restore_after
+		{"blind, not yet lost", since.Add(2 * time.Minute), recent, since.Add(5 * time.Minute), back.Add(2 * time.Minute)},
+		{"lost", start.Add(time.Hour), recent, since.Add(5 * time.Minute), back.Add(2 * time.Minute)},
+		{"reading again, not yet restored", back.Add(time.Minute), recent, since.Add(5 * time.Minute), back.Add(2 * time.Minute)},
+		{"tank_fault_after shortened past the spell", since.Add(3*time.Minute + 13*time.Second),
+			replace(`"tank_fault_after": "5m",`, `"tank_fault_after": "2m",`), time.Time{}, back.Add(2 * time.Minute)},
+		{"tank_restore_after shortened past the recovery", back.Add(time.Minute),
+			replace(`"tank_restore_after": "2m",`, `"tank_restore_after": "30s",`), since.Add(5 * time.Minute), time.Time{}},
 	} {
 		s, fake, clk := newTestService(t, "water/hot")
-		reloaded := false
+		reloaded, after := false, time.Time{}
 		for _, l := range lines {
+			first := false
 			if !reloaded && l.at.After(c.reload) {
-				reloaded = true
-				if changed, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil || !changed {
+				reloaded, first = true, true
+				if changed, err := s.apply(exampleDoc(t, c.edit)); err != nil || !changed {
 					t.Fatalf("%s: reload changed %v, err %v", c.name, changed, err)
 				}
 			}
 			clk.t = l.at
 			s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+			if first {
+				after = s.eng.State().At
+			}
 		}
 		if !reloaded {
 			t.Fatalf("%s: the fixture ended before the reload", c.name)
@@ -120,11 +139,19 @@ func TestAReloadKeepsTheFaults(t *testing.T) {
 				restored = append(restored, e)
 			}
 		}
-		if len(lost) != 1 || !lost[0].TankLost.Since.Equal(since) {
-			t.Errorf("%s: tank_lost %d (%+v), want one, since %v", c.name, len(lost), lost, since)
+		at := func(want time.Time) time.Time {
+			if want.IsZero() {
+				return after
+			}
+			return want
 		}
-		if len(restored) != 1 || !restored[0].TankRestored.LostSince.Equal(since) {
-			t.Errorf("%s: tank_restored %d (%+v), want one, lost since %v", c.name, len(restored), restored, since)
+		if len(lost) != 1 || !lost[0].TankLost.Since.Equal(since) || !lost[0].Timestamp.Equal(at(c.lostAt)) {
+			t.Errorf("%s: tank_lost %d (%+v), want one at %v, since %v", c.name, len(lost), lost, at(c.lostAt), since)
+		}
+		if len(restored) != 1 || !restored[0].TankRestored.LostSince.Equal(since) ||
+			!restored[0].Timestamp.Equal(at(c.restoredAt)) || restored[0].TankRestored.DurationS != washhouse.Num(back.Sub(since).Seconds()) {
+			t.Errorf("%s: tank_restored %d (%+v), want one at %v, lost since %v, for %v", c.name, len(restored), restored,
+				at(c.restoredAt), since, back.Sub(since))
 		}
 	}
 }
