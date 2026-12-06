@@ -744,8 +744,11 @@ or vanished.
   - `low_hot_water`, with its hysteresis: a `true` held inside the margin
     stays `true`. Changed levels apply at once, judged at the reload;
   - `cold`'s smoothed room and hysteresis (System state);
-  - a drip's creep run and its continuous flow: litres after the reload
-    continue the run or the flow, with no one-litre draws. If the reload
+  - a drip's creep run and its continuous flow, and a litre still being
+    settled (about a minute after its reed opens): litres after the
+    reload continue the run or the flow, with no one-litre draws and none
+    lost. A tap's first litre between its pulse and its open is kept the
+    same way; a draw already running is cut, as above. If the reload
     shortens `creep_window` past the flow's last litre, its
     `continuous_flow_ended` comes at the next input.
 
@@ -772,9 +775,10 @@ or vanished.
 ## Changes
 
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps a
-  drip's creep run and continuous flow: a drip running then no longer
-  shows four one-litre draws after the reload, nor loses its
-  `continuous_flow_ended`. A restart still cuts it. sweeney/washhouse#31.
+  drip's creep run and continuous flow, and a litre still being settled:
+  a drip running then no longer shows four one-litre draws after the
+  reload, nor loses a litre or its `continuous_flow_ended`. A restart
+  still cuts it. sweeney/washhouse#31.
 
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps
   `low_hot_water`'s hysteresis: a `true` held inside the margin stays

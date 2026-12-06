@@ -1114,6 +1114,43 @@ func TestReloadKeepsTheCreep(t *testing.T) {
 			t.Errorf("after the reload: %d continuous_flow_started, want none", len(f))
 		}
 	})
+	// A litre still settling at the reload (its open sent, DrawEnd not yet
+	// past) is carried too, not lost (greenhouse's review of #32): within a
+	// flow it still counts; mid-run its loss would leave a double gap, so the
+	// run would fail and four more one-litre draws would follow.
+	pending := func(t *testing.T, before, after int) (drawsAfter, flowsAfter []washhouse.Event, flowLitres float64) {
+		s, fake, clk := newTestService(t, "water/hot")
+		m := &meterFeed{since: t0.Add(-time.Hour)}
+		litres := every(t0.Add(time.Minute), before+after)
+		reloadAt := litres[before-1].Add(20 * time.Second) // its open sent at +15 s; settles at +75 s
+		feedMeter(s, clk, m, t0, reloadAt.Add(-20*time.Second), litres[:before]...)
+		feedMeter(s, clk, m, reloadAt.Add(-5*time.Second), reloadAt) // nothing more until the reload
+		n := len(fake.Snapshot())
+		if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+			t.Fatal(err)
+		}
+		feedMeter(s, clk, m, reloadAt.Add(10*time.Second), litres[len(litres)-1].Add(3*time.Minute), litres[before:]...)
+		post := fake.Snapshot()[n:]
+		if f := s.eng.State().Meter.ContinuousFlow; f != nil {
+			flowLitres = f.Litres
+		}
+		return events(post, washhouse.EventDrawStarted), events(post, washhouse.EventContinuousFlowStarted), flowLitres
+	}
+	t.Run("a litre settling at the reload, within a flow", func(t *testing.T) {
+		d, f, l := pending(t, 7, 4)
+		// The flow starts at the 5th litre: litres 5 to 11 are 7 L.
+		if len(d) != 0 || len(f) != 0 || l != 7 {
+			t.Errorf("after the reload: %d draw_started, %d continuous_flow_started, flow %v L; want none, none, 7 L", len(d), len(f), l)
+		}
+	})
+	t.Run("the 4th candidate settling at the reload", func(t *testing.T) {
+		d, f, l := pending(t, 4, 4)
+		// The 4th settles as a one-litre draw after the reload; the 5th
+		// starts the flow, which has the 5th to 8th: 4 L.
+		if len(d) != 1 || len(f) != 1 || l != 4 {
+			t.Errorf("after the reload: %d draw_started, %d continuous_flow_started, flow %v L; want 1, 1, 4 L", len(d), len(f), l)
+		}
+	})
 	t.Run("creep_window shortened past the flow", func(t *testing.T) {
 		s, fake, clk := newTestService(t, "water/hot")
 		m := &meterFeed{since: t0.Add(-time.Hour)}

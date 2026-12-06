@@ -710,6 +710,31 @@ func TestAReloadKeepsTheCreep(t *testing.T) {
 			t.Errorf("after the reload: continuous_flow_started %+v, want one at the fifth litre %v", f, start.Add(20*time.Minute))
 		}
 	})
+	t.Run("an ordinary draw's first litre settling at the reload", func(t *testing.T) {
+		// A tap: litres 10 s apart, the reed closed 2 s. The first waits
+		// from its pulse to its open (which shows it short, so a draw's);
+		// the reload comes in between, and carried, it is the draw's first.
+		// (After its open it is a running draw, which a reload cuts.)
+		e := newEngine(t, c)
+		m := &meterSim{since: t0.Add(-time.Hour)}
+		e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
+		first := start
+		l := m.litre(first, 2*time.Second)
+		e.Meter(l[0]) // the pulse
+		n := newEngine(t, c)
+		n.Meter(l[0]) // the replay of the latest: the pulse
+		n.TakeMeter(e)
+		ev := m.feed(n, l[1:])
+		ev = append(ev, m.feed(n, m.litre(first.Add(10*time.Second), 2*time.Second))...)
+		ev = append(ev, m.feed(n, m.litre(first.Add(20*time.Second), 2*time.Second))...)
+		d := ofType(ev, EventDrawStarted)
+		if len(d) != 1 || !d[0].Draw.StartedAt.Equal(first) {
+			t.Errorf("after the reload: draw_started %+v, want one from the first litre %v", d, first)
+		}
+		if a := n.State().ActiveDraw; a == nil || a.LitresSoFar != 3 {
+			t.Errorf("after the reload: active draw %+v, want all 3 L", a)
+		}
+	})
 	t.Run("the flow's window runs out during the reload", func(t *testing.T) {
 		e := newEngine(t, c)
 		m := &meterSim{since: t0.Add(-time.Hour)}

@@ -510,13 +510,17 @@ func (c *Consumer) endFlow(ev []Event, at time.Time) []Event {
 	return append(ev, Event{Type: EventContinuousFlowEnded, At: at, Flow: &f})
 }
 
-// TakeCreep takes old's creep run (its candidates) and its running
-// continuous flow, copied, replacing c's: a behaviour reload builds a new
-// consumer, and without them a drip running then would start its run again,
-// its next litres one-litre draws (sweeney/washhouse#31). Whatever c holds
-// of them (from the reload's replay, which is only a baseline) goes. The
-// flow ends at c's next advance if its window has run out, under c's
-// config.
+// TakeCreep takes old's creep run (its candidates), its running
+// continuous flow, and the litre it is still settling, copied, replacing
+// c's: a behaviour reload builds a new consumer, and without them a drip
+// running then would start its run again, its next litres one-litre draws
+// (sweeney/washhouse#31). The settling litre matters as much: a drip litre
+// waits about DrawEnd past its closing, a quarter of a 5-minute drip, and
+// lost it would drop a litre and break the run's spacing (greenhouse's
+// review of #32); carried, it is the same for an ordinary draw's first
+// litre. The reload's replay only sets c's baseline, whose count already
+// includes it, so it isn't counted twice. Whatever c holds of them goes.
+// Each is settled or ended at c's next advance, under c's config.
 func (c *Consumer) TakeCreep(old *Consumer) {
 	if old == nil {
 		return
@@ -525,6 +529,15 @@ func (c *Consumer) TakeCreep(old *Consumer) {
 	c.flow = nil
 	if fs := old.flow; fs != nil {
 		c.flow = &flowState{f: fs.f, secPerL: append([]float64(nil), fs.secPerL...)}
+	}
+	c.pend = nil
+	if p := old.pend; p != nil {
+		x := *p
+		if p.closed != nil {
+			cl := *p.closed
+			x.closed = &cl
+		}
+		c.pend = &x
 	}
 }
 
