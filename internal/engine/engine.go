@@ -703,26 +703,31 @@ func (e *Engine) Room() (float64, bool) { return e.roomC, e.roomOK }
 // isn't unknown; a tank not estimated now counts as unknown whatever its
 // judgement. heating: any tank's (and it clears cold). cooling: every
 // tank's, and cold when every tank's mean is near the smoothed room, with
-// hysteresis; cold is judged whenever every tank's judgement is cooling
-// (a draw included: mains water warms nothing), and held otherwise.
+// hysteresis. cold is judged only while every tank is cooling and settled
+// (its power known: no draw running or settling in its window), since a
+// tank's mean dips while cold water comes in and recovers after
+// (statehouse's review of #25); it is held otherwise, so a draw neither
+// sets nor clears it.
 func (e *Engine) judgeSystem(out []Event) []Event {
-	heating, cooling := false, true
-	warmest := math.Inf(-1)
+	heating, cooling, settled := false, true, true
+	warmest := math.Inf(-1) // read only when every tank is cooling, so known
 	for _, id := range e.order {
 		slot := e.tanks[id]
 		j := thermal.StateUnknown
-		if st, ok := e.thermal.Tank(id); ok && e.estimated(slot) {
+		st, ok := e.thermal.Tank(id)
+		if ok && e.estimated(slot) {
 			j = st.Judgement
 		}
 		heating = heating || j == thermal.StateHeating
 		cooling = cooling && j == thermal.StateCooling
+		settled = settled && ok && st.PowerKW != nil
 		if j != thermal.StateUnknown {
 			warmest = math.Max(warmest, slot.last.Estimate.MeanC)
 		}
 	}
 	if heating {
 		e.cold = false
-	} else if room, ok := e.Room(); cooling && ok {
+	} else if room, ok := e.Room(); cooling && settled && ok {
 		d := warmest - room
 		if e.cold {
 			e.cold = !(d > e.cfg.ColdOnK+e.cfg.ColdMarginK)

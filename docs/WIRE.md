@@ -249,10 +249,16 @@ all since a start, the resting state is `cooling`, never `cold`. A negative diff
 is at or below the room, so after a draw from a cold tank it gains from
 the room. It stays `cold` until any tank's `mean_c` is more than
 `cold_on_k + cold_margin_k` above the smoothed room, or a draw or heating
-takes precedence. A heating spell clears `cold`, so the resting state after
-one is `cooling` until `cold` is judged again. A draw doesn't clear it,
-since mains water warms nothing, and neither does a continuous flow (a
-dripping tap). `cold` is the system's only: a tank's `state` never is.
+takes precedence. `cold` is judged only while every tank has settled
+(its `power_kw` known: about 17 min after a draw), since a tank's
+`mean_c` dips while cold water comes in and recovers once the inlet plume
+settles; otherwise it is held, so a draw neither sets it nor clears it,
+and nor does a continuous flow (a dripping tap). For the hour after a
+draw `mean_c` still reads a little low (up to about 0.5 K near room
+temperature) while the outlet's correction ramps back in (Tank), so
+`cold` can come that much early: hours, against the days it takes. A
+heating spell clears `cold`, so the resting state after one is `cooling`
+until `cold` is judged again. `cold` is the system's only: a tank's `state` never is.
 Expect it days after the last heat, not hours: a tank cools towards the
 boiler room with a time constant of about two days, so from a typical
 25–29 K above it, 3 K takes about four or five days, and a long weekend
@@ -657,8 +663,9 @@ and restored, `tank_restore_after` after its first estimated sweep:
 Every change of the State's `state` is a `system_state_changed`, sent
 before the State that carries it. The first after a start or a reload has
 `prev` `unknown`. A change to `drawing` is dated at the draw's first litre
-(System state), so, like `draw_started`, it can be dated before an event
-already sent.
+(System state), so, like `draw_started`, it can carry a `timestamp` older
+than an event or a State already sent: don't drop it as stale when
+ordering by `timestamp`.
 
 ## Status
 
@@ -699,6 +706,11 @@ or vanished.
   messages published then are lost; the next change replaces them. Events
   decided then are lost too (QoS 1 covers a flaky link, not a down broker),
   and State's `active_draw` is how a consumer recovers a running draw.
+- **Some events are dated before they are sent** (Events):
+  `draw_started` and a `system_state_changed` to `drawing` at the draw's
+  first litre, and `continuous_flow_started` (Events). Order
+  by arrival, not by `timestamp`, and don't drop one as stale for being
+  older than a message already seen.
 - **Events aren't retained.** A consumer that restarts misses the events
   sent while it was down; State and the tank messages give it the present.
 - **washhouse restarting** takes the retained meter message as its

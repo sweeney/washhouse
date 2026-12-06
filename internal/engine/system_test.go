@@ -571,3 +571,45 @@ func TestASilentTankMakesTheSystemUnknown(t *testing.T) {
 		t.Errorf("left silent past StaleAfter: %s (left stored %v), want unknown", s.System, s.Tanks[0].StoredKWh)
 	}
 }
+
+// A draw can't set cold either: a tank's mean dips while cold water comes
+// in and recovers once the inlet plume settles, so cold is judged only
+// while every tank has settled (its power known again), the rule the power
+// uses (statehouse's review of #25). Here the system rests 3.6 K above
+// the room, outside cold_on_k; a draw dips the tanks 0.5 K for a few
+// minutes beyond that, which would otherwise latch cold for good. (After
+// a draw the outlet's correction ramps back in over the hour, which
+// lowers mean_c by up to about 0.5 K at these temperatures meanwhile:
+// 3.6 K keeps that outside cold_on_k, so the test sees only the dip.)
+func TestADrawsDipDoesNotSetCold(t *testing.T) {
+	c := quickRoom()
+	e := newEngine(t, c)
+	e.BoilerSystem(hb(t0, boiler.Off, boiler.Off))
+	m := &meterSim{since: t0.Add(-time.Hour)}
+	e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
+	sweepBoth(t, e, t0, t0.Add(time.Minute), 30*time.Second, steady(20), nil)
+	room := warmest(t, e) - (c.ColdOnK + 0.6)
+	at := t0.Add(90 * time.Second)
+	ev := sweepBoth(t, e, at, at.Add(9*time.Minute), 30*time.Second, steady(20), func(time.Time) float64 { return room })
+	if s := e.State().System; s != SystemCooling {
+		t.Fatalf("3.6 K above the room: %s, want cooling", s)
+	}
+	start := at.Add(9*time.Minute + 35*time.Second)
+	dipped := func(_ string, x time.Time) float64 {
+		if !x.Before(start) && x.Before(start.Add(6*time.Minute)) {
+			return 19.5
+		}
+		return 20
+	}
+	ev = append(ev, m.draw(e, start, 6, 10*time.Second)...)
+	from := start.Add(55 * time.Second)
+	ev = append(ev, sweepBoth(t, e, from, from.Add(40*time.Minute), 30*time.Second, dipped, func(time.Time) float64 { return room })...)
+	for _, x := range changes(ev) {
+		if x.System.State == SystemCold {
+			t.Errorf("cold at %v, from the draw's dip", x.At)
+		}
+	}
+	if s := e.State().System; s != SystemCooling {
+		t.Errorf("after the draw has settled: %s, want cooling", s)
+	}
+}
