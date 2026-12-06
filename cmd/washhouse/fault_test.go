@@ -9,6 +9,7 @@ import (
 
 	"github.com/sweeney/common/mqttpub"
 	"github.com/sweeney/common/mqttpub/mqttpubtest"
+	"github.com/sweeney/common/wire/washhouse"
 )
 
 // The right tank's bus failing for 46 h (right-bus-lost): its blind sweeps
@@ -71,5 +72,59 @@ func TestABlindTankOnHealthAndInTheLog(t *testing.T) {
 	}
 	if n, m := strings.Count(out, "hot_water_cylinder_right lost"), strings.Count(out, "hot_water_cylinder_right restored"); n != 1 || m != 1 {
 		t.Errorf("logged the loss %d times and the restore %d, want once each:\n%s", n, m, out)
+	}
+}
+
+// A behaviour reload carries the tanks' blind spells (TakeFaults), so a
+// reload mid-fault neither loses the fault nor declares the loss again
+// (sweeney/washhouse#27). right-bus-lost: blind since 0:30:17, lost at
+// 0:35:17, reading again at 46:53:23, restored 2 min later.
+func TestAReloadKeepsTheFaults(t *testing.T) {
+	start := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	since := start.Add(30*time.Minute + 17*time.Second)
+	back := start.Add(46*time.Hour + 53*time.Minute + 23*time.Second)
+	lines := readLines(t, "../../testdata/fixtures/right-bus-lost.log.gz")
+	for _, c := range []struct {
+		name   string
+		reload time.Time
+	}{
+		{"while blind", start.Add(time.Hour)},                      // lost, not yet reading again
+		{"reading again, not yet restored", back.Add(time.Minute)}, // inside tank_restore_after
+	} {
+		s, fake, clk := newTestService(t, "water/hot")
+		reloaded := false
+		for _, l := range lines {
+			if !reloaded && l.at.After(c.reload) {
+				reloaded = true
+				if changed, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil || !changed {
+					t.Fatalf("%s: reload changed %v, err %v", c.name, changed, err)
+				}
+			}
+			clk.t = l.at
+			s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+		}
+		if !reloaded {
+			t.Fatalf("%s: the fixture ended before the reload", c.name)
+		}
+		var lost, restored []washhouse.Event
+		for _, m := range fake.Snapshot() {
+			if m.Topic != "water/hot/events" {
+				continue
+			}
+			e, err := washhouse.DecodeEvent([]byte(m.Payload))
+			switch {
+			case err != nil:
+			case e.Event == washhouse.EventTankLost:
+				lost = append(lost, e)
+			case e.Event == washhouse.EventTankRestored:
+				restored = append(restored, e)
+			}
+		}
+		if len(lost) != 1 || !lost[0].TankLost.Since.Equal(since) {
+			t.Errorf("%s: tank_lost %d (%+v), want one, since %v", c.name, len(lost), lost, since)
+		}
+		if len(restored) != 1 || !restored[0].TankRestored.LostSince.Equal(since) {
+			t.Errorf("%s: tank_restored %d (%+v), want one, lost since %v", c.name, len(restored), restored, since)
+		}
 	}
 }
