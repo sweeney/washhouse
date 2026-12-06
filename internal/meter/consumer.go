@@ -510,6 +510,24 @@ func (c *Consumer) endFlow(ev []Event, at time.Time) []Event {
 	return append(ev, Event{Type: EventContinuousFlowEnded, At: at, Flow: &f})
 }
 
+// TakeCreep takes old's creep run (its candidates) and its running
+// continuous flow, copied, replacing c's: a behaviour reload builds a new
+// consumer, and without them a drip running then would start its run again,
+// its next litres one-litre draws (sweeney/washhouse#31). Whatever c holds
+// of them (from the reload's replay, which is only a baseline) goes. The
+// flow ends at c's next advance if its window has run out, under c's
+// config.
+func (c *Consumer) TakeCreep(old *Consumer) {
+	if old == nil {
+		return
+	}
+	c.cands = append([]time.Time(nil), old.cands...)
+	c.flow = nil
+	if fs := old.flow; fs != nil {
+		c.flow = &flowState{f: fs.f, secPerL: append([]float64(nil), fs.secPerL...)}
+	}
+}
+
 // Tick advances event time to t without a message, so a draw or a
 // continuous flow can end. A t at or before the current event time moves
 // nothing.

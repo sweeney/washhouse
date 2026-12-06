@@ -194,8 +194,8 @@ func (s *service) install(r running, keep int) {
 // apply is a reload, on the loop: an unchanged document changes nothing;
 // a changed one starts the engine again (a restart, for consumers: what
 // it has learnt goes, but for the outlets' heat sink, the held
-// low_hot_water and cold, the smoothed room cold uses and the tanks'
-// faults, and a draw or continuous flow in progress is cut), fed the
+// low_hot_water and cold, the smoothed room cold uses, the tanks' faults
+// and a drip's creep run, and a draw in progress is cut), fed the
 // latest input on each topic, in the order they came, as a restart's
 // retained messages would be; it publishes nothing until the next input.
 // A document that needs a restart is refused whole.
@@ -223,12 +223,14 @@ func (s *service) apply(d document) (bool, error) {
 			s.log.Printf("reload: replaying %s: %v", a.m.Topic, err)
 		}
 	}
-	// The faults are taken after the replay, whose events go nowhere: taken
-	// before, a reload that shortened tank_fault_after or
-	// tank_restore_after past a spell would make its tank_lost or
-	// tank_restored inside the replay, and lose it. Taken after, the next
-	// input decides it, under the new delays (greenhouse's review of #28).
+	// The faults and the creep are taken after the replay, whose events go
+	// nowhere: taken before, a reload that shortened tank_fault_after,
+	// tank_restore_after or creep_window past a spell or a flow would make
+	// its tank_lost, tank_restored or continuous_flow_ended inside the
+	// replay, and lose it. Taken after, the next input decides it, under
+	// the new config (greenhouse's review of #28; #31).
 	r.eng.TakeFaults(s.eng)
+	r.eng.TakeMeter(s.eng)
 	s.install(r, d.ec.RecentDraws)
 	return true, nil
 }

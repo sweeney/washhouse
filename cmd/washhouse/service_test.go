@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -1004,4 +1005,129 @@ func lastState(t *testing.T, msgs []mqttpub.Message) *washhouse.State {
 		}
 	}
 	return last
+}
+
+// meterFeed makes tanktemp meter messages (tanktemp's WIRE.md) for a test,
+// numbered by seq: a sweep every 30 s, and drip litres whose reed stays
+// closed 15 s.
+type meterFeed struct {
+	since      time.Time
+	seq, count uint64
+	lastPulse  *time.Time
+	lastClosed *int64
+}
+
+func (m *meterFeed) msg(at time.Time, trigger, level string) []byte {
+	m.seq++
+	ts := func(t *time.Time) string {
+		if t == nil {
+			return "null"
+		}
+		return `"` + t.UTC().Format("2006-01-02T15:04:05.000Z") + `"`
+	}
+	closed := "null"
+	if m.lastClosed != nil {
+		closed = fmt.Sprint(*m.lastClosed)
+	}
+	return []byte(fmt.Sprintf(`{"device_id":"hot_water_meter","timestamp":"%s","clock_synced":true,"trigger":"%s","seq":%d,`+
+		`"litres_per_pulse":1,"level":"%s","counting_since":"%s","count":%d,"last_pulse_at":%s,"last_interval_ms":null,`+
+		`"last_closed_ms":%s,"noise":0,"short":0,"glitches":0,"lost":0}`,
+		at.UTC().Truncate(time.Second).Format(time.RFC3339), trigger, m.seq, level, m.since.UTC().Format(time.RFC3339),
+		m.count, ts(m.lastPulse), closed))
+}
+
+// feedMeter gives s what tanktemp would send from from to to: a sweep
+// every 30 s, and a drip litre at each of litres.
+func feedMeter(s *service, clk *clock, m *meterFeed, from, to time.Time, litres ...time.Time) {
+	type in struct {
+		at time.Time
+		b  []byte
+	}
+	var ins []in
+	for at := from; !at.After(to); at = at.Add(30 * time.Second) {
+		ins = append(ins, in{at: at})
+	}
+	for _, l := range litres {
+		ins = append(ins, in{at: l, b: []byte("pulse")}, in{at: l.Add(15 * time.Second), b: []byte("open")})
+	}
+	sort.SliceStable(ins, func(i, j int) bool { return ins[i].at.Before(ins[j].at) })
+	for _, x := range ins {
+		var p []byte
+		switch string(x.b) {
+		case "pulse":
+			at := x.at
+			m.count++
+			m.lastPulse, m.lastClosed = &at, nil
+			p = m.msg(x.at, "pulse", "closed")
+		case "open":
+			ms := int64(15000)
+			m.lastClosed = &ms
+			p = m.msg(x.at, "open", "open")
+		default:
+			p = m.msg(x.at, "sweep", "open")
+		}
+		clk.t = x.at
+		s.handle(mqttpub.Received{Topic: "water/hot/tanktemp/meter", Payload: p})
+	}
+}
+
+// A reload carries a drip's creep run and continuous flow (TakeMeter,
+// sweeney/washhouse#31): the litres after it continue the flow, with no
+// one-litre draws. Taken after the replay, so a reload that shortens
+// creep_window past the flow's last litre ends it at the next input, with
+// its continuous_flow_ended, not inside the replay.
+func TestReloadKeepsTheCreep(t *testing.T) {
+	t0 := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	every := func(from time.Time, n int) []time.Time {
+		var out []time.Time
+		for i := range n {
+			out = append(out, from.Add(time.Duration(i)*5*time.Minute+time.Second))
+		}
+		return out
+	}
+	events := func(msgs []mqttpub.Message, ty washhouse.EventType) []washhouse.Event {
+		var out []washhouse.Event
+		for _, m := range msgs {
+			if e, err := washhouse.DecodeEvent([]byte(m.Payload)); err == nil && m.Topic == "water/hot/events" && e.Event == ty {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	t.Run("mid-drip", func(t *testing.T) {
+		s, fake, clk := newTestService(t, "water/hot")
+		m := &meterFeed{since: t0.Add(-time.Hour)}
+		feedMeter(s, clk, m, t0, t0.Add(33*time.Minute), every(t0.Add(time.Minute), 7)...)
+		if n := len(events(fake.Snapshot(), washhouse.EventContinuousFlowStarted)); n != 1 {
+			t.Fatalf("before the reload: %d continuous_flow_started, want 1", n)
+		}
+		n := len(fake.Snapshot())
+		if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+			t.Fatal(err)
+		}
+		feedMeter(s, clk, m, t0.Add(33*time.Minute+30*time.Second), t0.Add(57*time.Minute), every(t0.Add(36*time.Minute), 4)...)
+		after := fake.Snapshot()[n:]
+		if d := events(after, washhouse.EventDrawStarted); len(d) != 0 {
+			t.Errorf("after the reload: %d draw_started, want none: the drip continues", len(d))
+		}
+		if f := events(after, washhouse.EventContinuousFlowStarted); len(f) != 0 {
+			t.Errorf("after the reload: %d continuous_flow_started, want none", len(f))
+		}
+	})
+	t.Run("creep_window shortened past the flow", func(t *testing.T) {
+		s, fake, clk := newTestService(t, "water/hot")
+		m := &meterFeed{since: t0.Add(-time.Hour)}
+		litres := every(t0.Add(time.Minute), 6)
+		last := litres[5]
+		feedMeter(s, clk, m, t0, last.Add(15*time.Minute), litres...)
+		n := len(fake.Snapshot())
+		if _, err := s.apply(exampleDoc(t, replace(`"creep_window": "2700s",`, `"creep_window": "600s",`))); err != nil {
+			t.Fatal(err)
+		}
+		feedMeter(s, clk, m, last.Add(15*time.Minute+30*time.Second), last.Add(16*time.Minute))
+		end := events(fake.Snapshot()[n:], washhouse.EventContinuousFlowEnded)
+		if len(end) != 1 || !end[0].Timestamp.Equal(last.Add(10*time.Minute)) {
+			t.Errorf("after the reload: continuous_flow_ended %+v, want one at %v", end, last.Add(10*time.Minute))
+		}
+	})
 }

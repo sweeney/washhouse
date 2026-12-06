@@ -730,11 +730,7 @@ or vanished.
 - **A behaviour reload is a restart** of everything below, though the
   process and its status carry on: when washhouse applies a changed
   behaviour document (on SIGHUP), its engine starts again, so a draw
-  running at the reload is cut as above, and so is a continuous flow: its
-  `continuous_flow_ended` never comes, and the creep's run starts again,
-  so its next four litres are published as one-litre draws (a consumer
-  counting draws as presence counts them) before a new continuous flow
-  starts at the fifth (Continuous flow). The next state comes from the
+  running at the reload is cut as above. The next state comes from the
   new engine. It is given the
   latest input on each topic, as a restart's retained messages would be,
   so these carry on:
@@ -747,7 +743,11 @@ or vanished.
     reload removes from the config gets no `tank_restored`;
   - `low_hot_water`, with its hysteresis: a `true` held inside the margin
     stays `true`. Changed levels apply at once, judged at the reload;
-  - `cold`'s smoothed room and hysteresis (System state).
+  - `cold`'s smoothed room and hysteresis (System state);
+  - a drip's creep run and its continuous flow: litres after the reload
+    continue the run or the flow, with no one-litre draws. If the reload
+    shortens `creep_window` past the flow's last litre, its
+    `continuous_flow_ended` comes at the next input.
 
   What is learnt over time resets: each tank's `state` is `unknown` with
   `power_kw` `null` until its power is judged again, so the system's
@@ -762,10 +762,19 @@ or vanished.
   until its power is first judged (at least 5 min of sweeps), and the
   system's `state` with it, with `state_since` `null` until it first
   changes; `low_hot_water` is `null` until the first full estimate, then
-  judged without its earlier hysteresis, and `cold` likewise;
-  `litres_since_start` starts at 0.
+  judged without its earlier hysteresis, and `cold` likewise; a
+  continuous flow running then is cut (its `continuous_flow_ended` never
+  comes), and the creep's run starts again, so its next four litres are
+  published as one-litre draws (a consumer counting draws as presence
+  counts them) before a new continuous flow starts at the fifth
+  (Continuous flow); `litres_since_start` starts at 0.
 
 ## Changes
+
+- **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps a
+  drip's creep run and continuous flow: a drip running then no longer
+  shows four one-litre draws after the reload, nor loses its
+  `continuous_flow_ended`. A restart still cuts it. sweeney/washhouse#31.
 
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps
   `low_hot_water`'s hysteresis: a `true` held inside the margin stays

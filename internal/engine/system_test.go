@@ -640,3 +640,90 @@ func TestAReloadKeepsColdInsideTheBand(t *testing.T) {
 		t.Errorf("after the reload, inside the band: changes %+v, want one to cold", ev)
 	}
 }
+
+// drip feeds e one creep litre (the reed closed 15 s) every 5 min from
+// from, n of them, and returns the events.
+func (m *meterSim) drip(e *Engine, from time.Time, n int) []Event {
+	var ev []Event
+	for i := range n {
+		ev = append(ev, m.feed(e, m.litre(from.Add(time.Duration(i)*5*time.Minute), 15*time.Second))...)
+	}
+	return ev
+}
+
+// A reload carries a drip's creep run and its continuous flow
+// (TakeMeter, sweeney/washhouse#31): the litres after it continue the
+// flow, rather than starting a new run whose first four are one-litre
+// draws. Taken after the reload's replay, which publishes nothing, so a
+// flow whose window ran out during the reload ends at the next input with
+// its continuous_flow_ended, not inside the replay.
+func TestAReloadKeepsTheCreep(t *testing.T) {
+	c := planConfig()
+	start := t0.Add(time.Minute)
+	// settle is tanktemp's sweep message at at, which settles a lone litre
+	// a minute old, as its 30 s sweeps do.
+	settle := func(e *Engine, m *meterSim, at time.Time) []Event {
+		return e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen))
+	}
+	reload := func(e *Engine, m *meterSim, at time.Time) *Engine {
+		n := newEngine(t, c)
+		n.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen)) // the replay of the latest
+		n.TakeMeter(e)
+		return n
+	}
+	t.Run("mid-drip", func(t *testing.T) {
+		e := newEngine(t, c)
+		m := &meterSim{since: t0.Add(-time.Hour)}
+		e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
+		ev := m.drip(e, start, 7)
+		flows := ofType(ev, EventContinuousFlowStarted)
+		if len(flows) != 1 {
+			t.Fatalf("before the reload: %d continuous_flow_started, want 1", len(flows))
+		}
+		ev = append(ev, settle(e, m, start.Add(32*time.Minute))...)
+		at := start.Add(33 * time.Minute)
+		n := reload(e, m, at)
+		after := m.drip(n, start.Add(35*time.Minute), 4)
+		after = append(after, settle(n, m, start.Add(52*time.Minute))...)
+		if d := ofType(after, EventDrawStarted); len(d) != 0 {
+			t.Errorf("after the reload: %d draw_started, want none: the drip continues", len(d))
+		}
+		if f := ofType(after, EventContinuousFlowStarted); len(f) != 0 {
+			t.Errorf("after the reload: %d continuous_flow_started, want none", len(f))
+		}
+		if f := n.State().Meter.ContinuousFlow; f == nil || !f.Since.Equal(flows[0].Flow.Since) || f.Litres != 7 {
+			t.Errorf("after the reload: flow %+v, want the one since %v, 7 L", f, flows[0].Flow.Since)
+		}
+	})
+	t.Run("mid-run, before the flow", func(t *testing.T) {
+		// Three candidates before the reload, two after: the fifth still
+		// completes the run and starts the flow.
+		e := newEngine(t, c)
+		m := &meterSim{since: t0.Add(-time.Hour)}
+		e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
+		m.drip(e, start, 3)
+		settle(e, m, start.Add(12*time.Minute))
+		n := reload(e, m, start.Add(13*time.Minute))
+		after := m.drip(n, start.Add(15*time.Minute), 2)
+		after = append(after, settle(n, m, start.Add(22*time.Minute))...)
+		if f := ofType(after, EventContinuousFlowStarted); len(f) != 1 || !f[0].Flow.Since.Equal(start.Add(20*time.Minute)) {
+			t.Errorf("after the reload: continuous_flow_started %+v, want one at the fifth litre %v", f, start.Add(20*time.Minute))
+		}
+	})
+	t.Run("the flow's window runs out during the reload", func(t *testing.T) {
+		e := newEngine(t, c)
+		m := &meterSim{since: t0.Add(-time.Hour)}
+		e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
+		m.drip(e, start, 6)
+		last := start.Add(25 * time.Minute)
+		settle(e, m, last.Add(2*time.Minute))
+		at := last.Add(c.Meter.CreepWindow + 5*time.Minute)
+		n := reload(e, m, at)
+		ev := n.Meter(m.msg(at.Add(30*time.Second), tanktemp.TriggerSweep, tanktemp.LevelOpen))
+		end := ofType(ev, EventContinuousFlowEnded)
+		// The flow is the run's fifth and sixth litres: it starts at the fifth.
+		if len(end) != 1 || !end[0].At.Equal(last.Add(c.Meter.CreepWindow)) || end[0].Flow.Litres != 2 {
+			t.Errorf("the next input after the reload: continuous_flow_ended %+v, want one at %v, 2 L", end, last.Add(c.Meter.CreepWindow))
+		}
+	})
+}

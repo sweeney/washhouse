@@ -1029,3 +1029,16 @@ func (e *Engine) LastSweep(id string) (tank.Sweep, bool) {
 	}
 	return slot.last, true
 }
+
+// TakeMeter takes old's creep run and continuous flow (meter.TakeCreep),
+// so a reload during a drip doesn't start the run again and publish its
+// next litres as one-litre draws (sweeney/washhouse#31). Take it after
+// the reload's replay, which publishes nothing: then a flow whose window
+// ran out during the reload ends at the next input, with its
+// continuous_flow_ended, not inside the replay. A restart can't carry it.
+func (e *Engine) TakeMeter(old *Engine) {
+	if old == nil {
+		return
+	}
+	e.meter.TakeCreep(old.meter)
+}
