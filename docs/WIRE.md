@@ -216,10 +216,14 @@ in this order:
    its judgement is cooling: the resting state, the tanks losing their
    standing heat.
 5. `unknown` otherwise: a tank blind or not yet judged, with no tank
-   heating. After a start or a reload that is normal for about 5 minutes
-   (each tank's power needs 5 min of sweeps), longer if a draw comes in
-   that time; the first judgement then is a change like any other, with
-   its `system_state_changed` and `state_since`.
+   heating. After a start or a reload it is normal until each tank is
+   first judged: 5 min of sweeps clear of draws. A draw before then puts
+   it off to about 17 min after the draw ends (the power's settling,
+   Tank), and each further draw before the first judgement again (a 7 L
+   tap 1.5 min after a restart gave 19 min of `unknown`; heating is
+   judged sooner, about 6 min after a draw, while HW is on). The first
+   judgement is a change like any other, with its `system_state_changed`
+   and `state_since`.
 
 **Cold.** The system is `cold` when it would otherwise be `cooling` and
 every tank's `mean_c` (the volume-weighted mean over its profile, not a
@@ -243,7 +247,8 @@ behaviour reload carries the smoothed value and `cold`'s hysteresis on (a
 changed `cold_ambient_tau` applies from the next reading), so a reload
 can't move a settled system between `cold` and `cooling`. A restart starts
 the smoothing again, seeded with the first reading (Delivery), so a
-restart during a long absence judges `cold` again within those 5 minutes,
+restart during a long absence judges `cold` again with the tanks' first
+judgement (5 minutes, with no draw),
 from that one reading until more come; before the room has been read at
 all since a start, the resting state is `cooling`, never `cold`. A negative difference counts as cold: mains water
 is at or below the room, so after a draw from a cold tank it gains from
@@ -762,7 +767,8 @@ or vanished.
 - **What a restart resets**, since it is all in memory: `ua_w_per_k` goes
   back to the configured prior until the fit has evidence again, so a step
   in it after a restart isn't a change in the tank; each tank is `unknown`
-  until its power is first judged (at least 5 min of sweeps), and the
+  until its power is first judged (at least 5 min of sweeps, about 17 min
+  after a draw that comes first; System state), and the
   system's `state` with it, with `state_since` `null` until it first
   changes; `low_hot_water` is `null` until the first full estimate, then
   judged without its earlier hysteresis, and `cold` likewise; a
