@@ -193,9 +193,9 @@ func (s *service) install(r running, keep int) {
 
 // apply is a reload, on the loop: an unchanged document changes nothing;
 // a changed one starts the engine again (a restart, for consumers: what
-// it has learnt goes, but for the outlets' heat sink, the smoothed room
-// cold uses and the tanks' faults, and a draw in progress gets no
-// draw_ended), fed the
+// it has learnt goes, but for the outlets' heat sink, the held
+// low_hot_water and cold, the smoothed room cold uses and the tanks'
+// faults, and a draw or continuous flow in progress is cut), fed the
 // latest input on each topic, in the order they came, as a restart's
 // retained messages would be; it publishes nothing until the next input.
 // A document that needs a restart is refused whole.

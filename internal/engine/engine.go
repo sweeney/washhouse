@@ -774,17 +774,25 @@ func (e *Engine) activeDraw() *ActiveDraw {
 	return nil
 }
 
-// TakeSystem takes old's smoothed room and cold's held judgement, so a
-// reload doesn't seed the room from one replayed reading and move a
-// settled system between cold and cooling (tanktemp's review of #25). A
-// changed ColdAmbientTau applies from the next reading. The state itself
-// isn't taken: the tanks are judged again, so it is too (docs/WIRE.md,
-// Delivery).
+// TakeSystem takes old's held system judgements: low_hot_water's held
+// value, so a reload inside its margin isn't a false all-clear that alerts
+// again at the next dip (sweeney/washhouse#29); and the smoothed room and
+// cold's held judgement, so a reload doesn't seed the room from one
+// replayed reading and move a settled system between cold and cooling
+// (tanktemp's review of #25). A changed ColdAmbientTau applies from the
+// next reading; changed low_hot_water levels apply at once, since the
+// reload's replay judges low_hot_water against them.
+// The state itself isn't taken: the tanks are judged again, so it is too
+// (docs/WIRE.md, Delivery).
 func (e *Engine) TakeSystem(old *Engine) {
 	if old == nil {
 		return
 	}
 	e.roomOK, e.roomAt, e.roomC, e.cold = old.roomOK, old.roomAt, old.roomC, old.cold
+	if old.low != nil {
+		low := *old.low
+		e.low = &low
+	}
 }
 
 // Tick moves event time to t (never back) with no input, and returns what

@@ -730,24 +730,29 @@ or vanished.
 - **A behaviour reload is a restart** of everything below, though the
   process and its status carry on: when washhouse applies a changed
   behaviour document (on SIGHUP), its engine starts again, so a draw
-  running then is cut as above, and the next state comes from the new
-  engine. It is given the latest input on each topic, as a restart's
-  retained messages would be, so the programmer, the room, tanktemp's
-  status, each tank's estimate, each cylinder's blind spell (a cylinder
-  blind or lost before the reload keeps its `fault`'s `since` and
-  `lost_at`, so `tank_lost` and `tank_restored` each come once, when they
-  would have; if the reload shortens `tank_fault_after` or
-  `tank_restore_after` past the point the spell has reached, the event
-  comes at the next input; a cylinder the reload removes from the config
-  gets no `tank_restored`) and `low_hot_water` (judged afresh,
-  without its earlier hysteresis) carry on; what is learnt over time
-  resets: each tank's `state` is `unknown` with `power_kw` `null` until
-  its power is judged again, so the system's `state` is `unknown` (or
-  `drawing`) and `state_since` `null` until it next changes (`cold`'s
-  smoothed room and hysteresis carry on, System state), `ua_w_per_k` goes back to the configured
-  prior, and `litres_since_start` starts at 0. Reconcile a cut draw the
-  same way, from `active_draw`. `/healthz` shows when the running
-  document was applied (`behaviour_applied_at`).
+  running at the reload is cut as above, and so is a continuous flow (its
+  `continuous_flow_ended` never comes, and the creep starts again as lone
+  litres). The next state comes from the new engine. It is given the
+  latest input on each topic, as a restart's retained messages would be,
+  so these carry on:
+  - the programmer, the room, tanktemp's status and each tank's estimate;
+  - each cylinder's blind spell: a cylinder blind or lost before the
+    reload keeps its `fault`'s `since` and `lost_at`, so `tank_lost` and
+    `tank_restored` each come once, when they would have. If the reload
+    shortens `tank_fault_after` or `tank_restore_after` past the point the
+    spell has reached, the event comes at the next input. A cylinder the
+    reload removes from the config gets no `tank_restored`;
+  - `low_hot_water`, with its hysteresis: a `true` held inside the margin
+    stays `true`. Changed levels apply at once, judged at the reload;
+  - `cold`'s smoothed room and hysteresis (System state).
+
+  What is learnt over time resets: each tank's `state` is `unknown` with
+  `power_kw` `null` until its power is judged again, so the system's
+  `state` is `unknown` (or `drawing`) and `state_since` `null` until it
+  next changes; `ua_w_per_k` goes back to the configured prior; and
+  `litres_since_start` starts at 0. Reconcile a cut draw the same way,
+  from `active_draw`. `/healthz` shows when the running document was
+  applied (`behaviour_applied_at`).
 - **What a restart resets**, since it is all in memory: `ua_w_per_k` goes
   back to the configured prior until the fit has evidence again, so a step
   in it after a restart isn't a change in the tank; each tank is `unknown`
@@ -758,6 +763,12 @@ or vanished.
   `litres_since_start` starts at 0.
 
 ## Changes
+
+- **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps
+  `low_hot_water`'s hysteresis: a `true` held inside the margin stays
+  `true`, where it was judged afresh and went `false`, a false all-clear
+  that alerted again at the next dip. Delivery also says a continuous flow
+  running at a reload is cut. sweeney/washhouse#29.
 
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps each
   cylinder's blind spell, as Delivery always said: a reload mid-fault no

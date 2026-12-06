@@ -5,8 +5,10 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"regexp"
@@ -856,4 +858,66 @@ func TestServiceRecordsForTheAPI(t *testing.T) {
 	if len(after.Draws) != len(snap.Draws) || string(after.Behaviour) != string(d.raw) || !after.AppliedAt.Equal(c.t) {
 		t.Errorf("after the reload: %d draws, applied %v", len(after.Draws), after.AppliedAt)
 	}
+}
+
+// A reload carries low_hot_water's held value (sweeney/washhouse#29): set
+// below low_hot_water_l, it holds until usable_l40_low clears the margin,
+// so a reload inside the margin keeps true, never a false all-clear that
+// alerts again at the next dip. Here the margin is wide, so once set it
+// holds; the reload comes where the level is back above low_hot_water_l.
+func TestReloadKeepsLowHotWater(t *testing.T) {
+	lines := readLines(t, showerFixture)
+	// A first pass finds the levels: the reload goes where usable_l40_low
+	// has risen 2 L above its lowest so far, and low_hot_water_l 1 L above
+	// that lowest, so it was below it and isn't now.
+	s, _, c := newTestService(t, "water/hot")
+	lowest, at := math.Inf(1), -1
+	for i, l := range lines {
+		c.t = l.at
+		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+		u := s.eng.State().UsableL40Low
+		if u == nil {
+			continue
+		}
+		if *u > lowest+2 {
+			at = i
+			break
+		}
+		lowest = math.Min(lowest, *u)
+	}
+	if at < 0 {
+		t.Fatal("usable_l40_low never rose 2 L above its lowest: the fixture doesn't reach the case")
+	}
+	level := fmt.Sprintf(`"low_hot_water_l": %.3f,`, lowest+1)
+	doc := func(recent int) document {
+		return exampleDoc(t, func(x string) string {
+			x = replace(`"low_hot_water_l": 60,`, level)(x)
+			x = replace(`"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l": 1000,`)(x)
+			return replace(`"recent_draws": 50,`, fmt.Sprintf(`"recent_draws": %d,`, recent))(x)
+		})
+	}
+	s, _, c = newTestService(t, "water/hot")
+	if changed, err := s.apply(doc(50)); err != nil || !changed {
+		t.Fatalf("the levels: changed %v, err %v", changed, err)
+	}
+	for _, l := range lines[:at+1] {
+		c.t = l.at
+		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+	}
+	if v := s.eng.State().LowHotWater; v == nil || !*v {
+		t.Fatalf("before the reload: low_hot_water %v, want true held inside the margin", boolText(v))
+	}
+	if changed, err := s.apply(doc(40)); err != nil || !changed {
+		t.Fatalf("reload: changed %v, err %v", changed, err)
+	}
+	if v := s.eng.State().LowHotWater; v == nil || !*v {
+		t.Errorf("after the reload: low_hot_water %v, want true kept", boolText(v))
+	}
+}
+
+func boolText(b *bool) string {
+	if b == nil {
+		return "null"
+	}
+	return fmt.Sprint(*b)
 }
