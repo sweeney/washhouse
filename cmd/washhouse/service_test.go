@@ -921,3 +921,87 @@ func boolText(b *bool) string {
 	}
 	return fmt.Sprint(*b)
 }
+
+// Changed low_hot_water levels apply at the reload itself: the replay
+// judges against them, whatever was held (greenhouse's review of #30).
+// Raising low_hot_water_l above the level sets it; shrinking the margin
+// below the level clears a held true. The next publish carries it.
+func TestReloadAppliesNewLowHotWaterLevels(t *testing.T) {
+	lines := readLines(t, showerFixture)
+	levels := func(level, margin float64) func(string) string {
+		return func(x string) string {
+			x = replace(`"low_hot_water_l": 60,`, fmt.Sprintf(`"low_hot_water_l": %.3f,`, level))(x)
+			return replace(`"low_hot_water_margin_l": 10,`, fmt.Sprintf(`"low_hot_water_margin_l": %.3f,`, margin))(x)
+		}
+	}
+	for _, c := range []struct {
+		name          string
+		before, after func(u float64) func(string) string
+		held, want    bool
+	}{
+		{"raised above the level", func(u float64) func(string) string { return levels(60, 10) },
+			func(u float64) func(string) string { return levels(u+5, 10) }, false, true},
+		{"margin shrunk below the level", func(u float64) func(string) string { return levels(u+5, 1000) },
+			func(u float64) func(string) string { return levels(u-5, 0) }, true, false},
+	} {
+		// The level the fixture's first full estimate gives.
+		probe, _, pc := newTestService(t, "water/hot")
+		k, u := -1, 0.0
+		for i, l := range lines {
+			pc.t = l.at
+			probe.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+			if x := probe.eng.State().UsableL40Low; x != nil {
+				k, u = i, *x
+				break
+			}
+		}
+		if k < 0 {
+			t.Fatal("no usable_l40_low in the fixture")
+		}
+		s, fake, clk := newTestService(t, "water/hot")
+		if _, err := s.apply(exampleDoc(t, c.before(u))); err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range lines[:k+1] {
+			clk.t = l.at
+			s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+		}
+		if v := s.eng.State().LowHotWater; v == nil || *v != c.held {
+			t.Fatalf("%s: before the reload low_hot_water %s, want %v", c.name, boolText(v), c.held)
+		}
+		if _, err := s.apply(exampleDoc(t, c.after(u))); err != nil {
+			t.Fatal(err)
+		}
+		if v := s.eng.State().LowHotWater; v == nil || *v != c.want {
+			t.Errorf("%s: at the reload low_hot_water %s, want %v", c.name, boolText(v), c.want)
+		}
+		n := len(fake.Snapshot())
+		for _, l := range lines[k+1:] {
+			clk.t = l.at
+			s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+			if last := lastState(t, fake.Snapshot()[n:]); last != nil {
+				break
+			}
+		}
+		last := lastState(t, fake.Snapshot()[n:])
+		if last == nil || last.LowHotWater == nil || *last.LowHotWater != c.want {
+			t.Errorf("%s: the next published state %+v, want low_hot_water %v", c.name, last, c.want)
+		}
+	}
+}
+
+// lastState is the last State in msgs, decoded, or nil.
+func lastState(t *testing.T, msgs []mqttpub.Message) *washhouse.State {
+	t.Helper()
+	var last *washhouse.State
+	for _, m := range msgs {
+		if m.Topic == "water/hot/state" {
+			st, err := washhouse.DecodeState([]byte(m.Payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			last = &st
+		}
+	}
+	return last
+}
