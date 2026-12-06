@@ -1834,3 +1834,37 @@
 {"id":"meter.creep_spread = 1","ok":true,"set":{"path": "meter.creep_spread", "value": 1}}
 {"id":"meter.creep_spread = 1.01","ok":false,"set":{"path": "meter.creep_spread", "value": 1.01}}
 {"id":"meter.creep_spread = 5","ok":false,"set":{"path": "meter.creep_spread", "value": 5}}
+{"id":"cold_on_k deleted","ok":false,"delete":"cold_on_k"}
+{"id":"cold_on_k null","ok":false,"set":{"path":"cold_on_k","value":null}}
+{"id":"cold_on_k a string","ok":false,"set":{"path":"cold_on_k","value":"x"}}
+{"id":"cold_on_k an object","ok":false,"set":{"path":"cold_on_k","value":{}}}
+{"id":"cold_on_k = -1","ok":false,"set":{"path":"cold_on_k","value":-1}}
+{"id":"cold_on_k = 0","ok":false,"set":{"path":"cold_on_k","value":0}}
+{"id":"cold_on_k = 0.5","ok":true,"set":{"path":"cold_on_k","value":0.5}}
+{"id":"cold_on_k = 1","ok":true,"set":{"path":"cold_on_k","value":1}}
+{"id":"cold_on_k = 3","ok":true,"set":{"path":"cold_on_k","value":3}}
+{"id":"cold_on_k = 10","ok":true,"set":{"path":"cold_on_k","value":10}}
+{"id":"cold_margin_k deleted","ok":false,"delete":"cold_margin_k"}
+{"id":"cold_margin_k null","ok":false,"set":{"path":"cold_margin_k","value":null}}
+{"id":"cold_margin_k a string","ok":false,"set":{"path":"cold_margin_k","value":"x"}}
+{"id":"cold_margin_k an object","ok":false,"set":{"path":"cold_margin_k","value":{}}}
+{"id":"cold_margin_k = -1","ok":false,"set":{"path":"cold_margin_k","value":-1}}
+{"id":"cold_margin_k = 0","ok":true,"set":{"path":"cold_margin_k","value":0}}
+{"id":"cold_margin_k = 0.5","ok":true,"set":{"path":"cold_margin_k","value":0.5}}
+{"id":"cold_margin_k = 1","ok":true,"set":{"path":"cold_margin_k","value":1}}
+{"id":"cold_margin_k = 3","ok":true,"set":{"path":"cold_margin_k","value":3}}
+{"id":"cold_margin_k = 10","ok":true,"set":{"path":"cold_margin_k","value":10}}
+{"id":"cold_ambient_tau deleted","ok":false,"delete":"cold_ambient_tau"}
+{"id":"cold_ambient_tau null","ok":false,"set":{"path":"cold_ambient_tau","value":null}}
+{"id":"cold_ambient_tau a number","ok":false,"set":{"path":"cold_ambient_tau","value":12}}
+{"id":"cold_ambient_tau an object","ok":false,"set":{"path":"cold_ambient_tau","value":{}}}
+{"id":"cold_ambient_tau = \"0s\"","ok":false,"set":{"path":"cold_ambient_tau","value":"0s"}}
+{"id":"cold_ambient_tau = \"-1h\"","ok":false,"set":{"path":"cold_ambient_tau","value":"-1h"}}
+{"id":"cold_ambient_tau = \"1ns\"","ok":true,"set":{"path":"cold_ambient_tau","value":"1ns"}}
+{"id":"cold_ambient_tau = \"1s\"","ok":true,"set":{"path":"cold_ambient_tau","value":"1s"}}
+{"id":"cold_ambient_tau = \"30m\"","ok":true,"set":{"path":"cold_ambient_tau","value":"30m"}}
+{"id":"cold_ambient_tau = \"6h\"","ok":true,"set":{"path":"cold_ambient_tau","value":"6h"}}
+{"id":"cold_ambient_tau = \"12h\"","ok":true,"set":{"path":"cold_ambient_tau","value":"12h"}}
+{"id":"cold_ambient_tau = \"24h\"","ok":true,"set":{"path":"cold_ambient_tau","value":"24h"}}
+{"id":"cold_ambient_tau = \"abc\"","ok":false,"set":{"path":"cold_ambient_tau","value":"abc"}}
+{"id":"cold_ambient_tau = \"\"","ok":false,"set":{"path":"cold_ambient_tau","value":""}}

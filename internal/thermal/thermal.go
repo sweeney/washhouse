@@ -301,9 +301,14 @@ type Status struct {
 	DeviceID string
 	At       time.Time // the latest sweep used; zero if none
 	State    State
-	Source   Source   // SourceNone unless State is heating
-	PowerKW  *float64 // nil when unknown
-	UA       UA
+	// Judgement is the heating decision without the draw: heating or
+	// cooling, held under drawing and its settle as it was before the
+	// draw; unknown while the tank is (never judged since it was last
+	// unknown, or stale). The system state is judged from it.
+	Judgement State
+	Source    Source   // SourceNone unless State is heating
+	PowerKW   *float64 // nil when unknown
+	UA        UA
 }
 
 // Tracker follows every configured tank. It is not safe for concurrent
@@ -737,12 +742,23 @@ func (t *Tracker) MeteredDraw(at time.Time, running bool) []Event {
 // Tick advances event time to at without an input, so a tank can go stale.
 func (t *Tracker) Tick(at time.Time) []Event { return t.evaluateAll(at) }
 
+// judgement is tk's heating decision as of its last evaluation.
+func judgement(tk *tankTrack) State {
+	switch {
+	case !tk.decided:
+		return StateUnknown
+	case tk.heating:
+		return StateHeating
+	}
+	return StateCooling
+}
+
 // Tank returns a tank's status, or ok false if it isn't configured.
 func (t *Tracker) Tank(id string) (Status, bool) {
 	tk := t.tanks[id]
 	if tk == nil {
 		return Status{}, false
 	}
-	return Status{DeviceID: id, At: tk.at, State: tk.state, Source: tk.source, PowerKW: t.powerAt(tk, tk.lastEval),
+	return Status{DeviceID: id, At: tk.at, State: tk.state, Judgement: judgement(tk), Source: tk.source, PowerKW: t.powerAt(tk, tk.lastEval),
 		UA: UA{WPerK: tk.uaSum / tk.wSum, EvidenceHours: tk.evidenceH, PriorShare: tk.priorW / tk.wSum}}, true
 }

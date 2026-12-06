@@ -215,7 +215,7 @@ func TestOpenAPIServesThePublicURL(t *testing.T) {
 func TestUnbalancedDrawIsNull(t *testing.T) {
 	rec := NewRecorder(5)
 	at := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := rec.After(engine.State{At: at}, []engine.Event{endedEvent("a", at)}); err != nil {
+	if err := rec.After(engine.State{At: at, System: engine.SystemUnknown}, []engine.Event{endedEvent("a", at)}); err != nil {
 		t.Fatal(err)
 	}
 	w := get(newTestHandler(t, rec), "/api/v1/draws", true)

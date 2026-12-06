@@ -418,6 +418,41 @@ section.group { display: grid; gap: 0 }
   "affects": "low_hot_water",
   "restart": false
  },
+ "cold_on_k": {
+  "meaning": "The system reads 'cold' (the tanks have reached the boiler room, as in a house left empty) when every tank's mean temperature is at most this far above the room, smoothed over cold_ambient_tau. Expect it days after the last heat, not hours.",
+  "type": "number",
+  "unit": "K",
+  "rules": "Required number; finite and above 0 (engine: \"ColdOnK … must be finite and above 0\").",
+  "check": {
+   "min": 0,
+   "exclusiveMin": true
+  },
+  "affects": "the system state (cold)",
+  "restart": false
+ },
+ "cold_margin_k": {
+  "meaning": "Once 'cold', the system stays cold until a tank is more than cold_on_k plus this above the smoothed room, so it doesn't flicker near the line.",
+  "type": "number",
+  "unit": "K",
+  "rules": "Required number; finite and at or above 0.",
+  "check": {
+   "min": 0
+  },
+  "affects": "the system state (cold)",
+  "restart": false
+ },
+ "cold_ambient_tau": {
+  "meaning": "How much the boiler room's readings are smoothed before 'cold' compares the tanks with them: the time constant of an exponentially weighted mean. The room swings by several kelvin within hours as the boiler cycles; a tank answers it over days. A reload keeps the smoothed value; a new value applies from the next reading.",
+  "type": "duration",
+  "unit": "",
+  "rules": "Required Go duration string; must be above 0.",
+  "check": {
+   "min": 0,
+   "exclusiveMin": true
+  },
+  "affects": "the system state (cold)",
+  "restart": false
+ },
  "meter": {
   "meaning": "How the hot-water meter's litre pulses are turned into draws, and how draws are classed as bath, shower or tap.",
   "type": "object",
@@ -1040,6 +1075,9 @@ section.group { display: grid; gap: 0 }
   "ambient_topic": "zigbee2mqtt/climate_groundfloor_boiler-room",
   "low_hot_water_l": 60,
   "low_hot_water_margin_l": 10,
+  "cold_on_k": 3,
+  "cold_margin_k": 2,
+  "cold_ambient_tau": "12h",
   "boiler_heartbeat": "15m",
   "boiler_missed_heartbeats": 2.5,
   "recent_draws": 50,

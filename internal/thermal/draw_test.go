@@ -208,3 +208,44 @@ func TestPowerReturnsAfterSettlePlusMinSpan(t *testing.T) {
 		t.Fatalf("power first known %v after the draw's end, want %v", first.Sub(end), want)
 	}
 }
+
+// A tank's judgement is its heating decision without the draw: it holds
+// under drawing (and its settle) as heating or cooling, as it was before
+// the draw, and is unknown only when the tank is unknown (never judged,
+// or stale). The system state is judged from it (sweeney/washhouse#25),
+// so the minute after draw_ended isn't unknown.
+func TestJudgementHoldsUnderDrawing(t *testing.T) {
+	cfg := planConfig()
+	for _, c := range []struct {
+		name string
+		kw   float64
+		want State
+	}{{"cooling", -0.1, StateCooling}, {"heating", 3, StateHeating}} {
+		s := newSynth(t)
+		tr := newTracker(t, cfg)
+		tr.Programmer(t0, on, off)
+		if j := mustStatus(t, tr, left).Judgement; j != StateUnknown {
+			t.Errorf("%s: before any sweep, judgement %s, want unknown", c.name, j)
+		}
+		_, temp := s.ramp(tr, left, t0, 15*time.Minute, 30*time.Second, 40, c.kw)
+		if st := mustStatus(t, tr, left); st.State != c.want || st.Judgement != c.want {
+			t.Fatalf("%s: before the draw: %+v", c.name, st)
+		}
+		start := t0.Add(15 * time.Minute)
+		tr.MeteredDraw(start, true)
+		s.ramp(tr, left, start, 2*time.Minute, 10*time.Second, temp, -20)
+		if st := mustStatus(t, tr, left); st.State != StateDrawing || st.Judgement != c.want {
+			t.Errorf("%s: during the draw: state %s judgement %s, want drawing and %s", c.name, st.State, st.Judgement, c.want)
+		}
+		end := start.Add(2 * time.Minute)
+		tr.MeteredDraw(end, false)
+		tr.Tick(end.Add(cfg.DrawSettle / 2))
+		if st := mustStatus(t, tr, left); st.State != StateDrawing || st.Judgement != c.want {
+			t.Errorf("%s: in the settle: state %s judgement %s, want drawing and %s", c.name, st.State, st.Judgement, c.want)
+		}
+		tr.Tick(end.Add(cfg.StaleAfter + time.Second))
+		if st := mustStatus(t, tr, left); st.State != StateUnknown || st.Judgement != StateUnknown {
+			t.Errorf("%s: stale: state %s judgement %s, want unknown for both", c.name, st.State, st.Judgement)
+		}
+	}
+}

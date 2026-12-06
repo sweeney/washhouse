@@ -135,7 +135,7 @@ These come from reviewing and smoke-testing tanktemp's meter work, and from abou
 - **washhouse publishes** (base configurable; `test/water/hot` for testing):
   - `water/hot/state`: retained, QoS 0, published on every input sweep and on a heartbeat.
   - `water/hot/tank/{device_id}`: retained, QoS 0.
-  - `water/hot/events`: not retained, QoS 1. Carries `draw_started` (at the first metered litre), `draw_updated`, `draw_ended`, `continuous_flow_started`, `continuous_flow_ended`, `heating_started`, `heating_ended`, `tank_state_changed`.
+  - `water/hot/events`: not retained, QoS 1. Carries `draw_started` (at the first metered litre), `draw_updated`, `draw_ended`, `continuous_flow_started`, `continuous_flow_ended`, `heating_started`, `heating_ended`, `tank_state_changed`, and (since #25) `system_state_changed`.
   - `water/hot/status`: retained, QoS 1. Carries STARTUP, HEARTBEAT and SHUTDOWN, with LWT `{"online":false,"event":"LWT"}`. This is tanktemp's shape.
 - **Envelope conventions** follow tanktemp's WIRE.md:
   - `timestamp` is UTC RFC 3339, taken from the **source sweep**, never the wall clock;

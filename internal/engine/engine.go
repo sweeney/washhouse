@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"sort"
 	"time"
@@ -51,6 +52,17 @@ type Engine struct {
 	ambOK bool
 	ambAt time.Time
 	ambC  float64
+
+	// The room cold is judged against: the readings smoothed in event
+	// time (smoothRoom), held across gaps; roomOK once one is read.
+	roomOK bool
+	roomAt time.Time
+	roomC  float64
+	// The system state (judgeSystem): its verdict, when it last changed
+	// (zero before the first change), and cold's held judgement.
+	sys      SystemState
+	sysSince time.Time
+	cold     bool
 
 	meterSeen     bool
 	meterAt       time.Time
@@ -105,7 +117,7 @@ func New(cfg Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, interval: cfg.BoilerHeartbeat}
+	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, interval: cfg.BoilerHeartbeat, sys: SystemUnknown}
 	for _, tc := range cfg.Tanks {
 		m, err := tank.New(tc, est)
 		if err != nil {
@@ -193,13 +205,14 @@ func (e *Engine) TankState(st tanktemp.State) ([]Event, error) {
 	return e.done(ev), nil
 }
 
-// done finishes an input: the programmer's silence, the tanks' faults and
-// low_hot_water are judged at the new event time, and the events are
-// sorted.
+// done finishes an input: the programmer's silence, the tanks' faults,
+// low_hot_water and the system state are judged at the new event time,
+// and the events are sorted.
 func (e *Engine) done(ev []Event) []Event {
 	ev = e.boilerSilence(ev)
 	ev = e.judgeFaults(ev)
 	e.judgeLow()
+	ev = e.judgeSystem(ev)
 	return sorted(ev)
 }
 
@@ -651,7 +664,122 @@ func (e *Engine) Ambient(at time.Time, tempC float64) []Event {
 	e.advance(at)
 	e.ambOK, e.ambAt, e.ambC = true, at, tempC
 	e.thermal.Ambient(at, tempC)
+	e.smoothRoom(at, tempC)
 	return e.done(nil)
+}
+
+// smoothRoom takes a room reading into the smoothed room: the first seeds
+// it; each later one moves it 1 − exp(−Δt/τ) of the way, Δt the time since
+// the previous reading, capped at τ so a reading after a long gap doesn't
+// replace it (tanktemp's review of #25). Weighted by time, not by
+// reading: the sensor reports on change, so readings bunch when the room
+// moves (statehouse's review of #25).
+func (e *Engine) smoothRoom(at time.Time, tempC float64) {
+	if math.IsNaN(tempC) || math.IsInf(tempC, 0) {
+		return
+	}
+	if !e.roomOK {
+		e.roomOK, e.roomAt, e.roomC = true, at, tempC
+		return
+	}
+	tau := e.cfg.ColdAmbientTau
+	dt := min(at.Sub(e.roomAt), tau)
+	if dt <= 0 {
+		return
+	}
+	e.roomC += (1 - math.Exp(-dt.Seconds()/tau.Seconds())) * (tempC - e.roomC)
+	e.roomAt = at
+}
+
+// Room is the smoothed room cold is judged against, ok false before the
+// first reading since the engine started (or, with TakeSystem, before
+// the engine it took over had one).
+func (e *Engine) Room() (float64, bool) { return e.roomC, e.roomOK }
+
+// judgeSystem judges the system state at event time and appends its
+// change. drawing is the meter's: while State has an active draw. The
+// rest come from each tank's held judgement (thermal.Status.Judgement),
+// which a draw and its settle don't hide, so the minute after draw_ended
+// isn't unknown; a tank not estimated now counts as unknown whatever its
+// judgement. heating: any tank's (and it clears cold). cooling: every
+// tank's, and cold when every tank's mean is near the smoothed room, with
+// hysteresis; cold is judged whenever every tank's judgement is cooling
+// (a draw included: mains water warms nothing), and held otherwise.
+func (e *Engine) judgeSystem(out []Event) []Event {
+	heating, cooling := false, true
+	warmest := math.Inf(-1)
+	for _, id := range e.order {
+		slot := e.tanks[id]
+		j := thermal.StateUnknown
+		if st, ok := e.thermal.Tank(id); ok && e.estimated(slot) {
+			j = st.Judgement
+		}
+		heating = heating || j == thermal.StateHeating
+		cooling = cooling && j == thermal.StateCooling
+		if j != thermal.StateUnknown {
+			warmest = math.Max(warmest, slot.last.Estimate.MeanC)
+		}
+	}
+	if heating {
+		e.cold = false
+	} else if room, ok := e.Room(); cooling && ok {
+		d := warmest - room
+		if e.cold {
+			e.cold = !(d > e.cfg.ColdOnK+e.cfg.ColdMarginK)
+		} else {
+			e.cold = d <= e.cfg.ColdOnK
+		}
+	}
+	_, running := e.meter.Draw()
+	st := SystemUnknown
+	switch {
+	case running || len(e.held) > 0:
+		st = SystemDrawing
+	case heating:
+		st = SystemHeating
+	case cooling && e.cold:
+		st = SystemCold
+	case cooling:
+		st = SystemCooling
+	}
+	if st == e.sys {
+		return out
+	}
+	at := e.now
+	if st == SystemDrawing {
+		at = e.activeDraw().StartedAt // as its draw_started
+		if at.Before(e.sysSince) {
+			at = e.sysSince // never back
+		}
+	}
+	out = append(out, Event{Type: EventSystemStateChanged, At: at, System: &SystemChange{State: st, Prev: e.sys, Since: at}})
+	e.sys, e.sysSince = st, at
+	return out
+}
+
+// activeDraw is State's active_draw: the running draw, or else the one the
+// meter has ended whose draw_ended isn't given yet; nil when neither.
+func (e *Engine) activeDraw() *ActiveDraw {
+	if d, ok := e.meter.Draw(); ok {
+		return activeOf(d)
+	}
+	if len(e.held) > 0 {
+		return activeOf(e.held[0])
+	}
+	return nil
+}
+
+// TakeSystem takes old's smoothed room and cold's held judgement, so a
+// reload doesn't seed the room from one replayed reading and move a
+// settled system between cold and cooling (tanktemp's review of #25). A
+// changed ColdAmbientTau applies from the next reading. The state itself
+// isn't taken: the tanks are judged again, so it is too (docs/WIRE.md,
+// Delivery).
+func (e *Engine) TakeSystem(old *Engine) {
+	if old == nil {
+		return
+	}
+	e.roomOK, e.roomAt, e.roomC, e.cold = old.roomOK, old.roomAt, old.roomC, old.cold
 }
 
 // Tick moves event time to t (never back) with no input, and returns what
@@ -702,10 +830,11 @@ func (e *Engine) State() State {
 		c := e.ambC
 		s.AmbientC = &c
 	}
-	if d, ok := e.meter.Draw(); ok {
-		s.ActiveDraw = activeOf(d)
-	} else if len(e.held) > 0 {
-		s.ActiveDraw = activeOf(e.held[0])
+	s.ActiveDraw = e.activeDraw()
+	s.System = e.sys
+	if !e.sysSince.IsZero() {
+		since := e.sysSince
+		s.SystemSince = &since
 	}
 	if e.meterSeen {
 		at, n, since, l := e.meterAt, e.meterCount, e.countingSince, e.meter.Health().Litres

@@ -32,6 +32,11 @@ type State struct {
 	// LowHotWaterL + LowHotWaterMarginL (the blind can only add to it),
 	// else unknown; never true.
 	Partial *Partial
+	// System is what the system as a whole is doing (docs/WIRE.md, System
+	// state); SystemSince when it last changed, nil until its first change
+	// since the engine started.
+	System      SystemState
+	SystemSince *time.Time
 	// SweepPending: the latest input is part of a tanktemp sweep that is
 	// still arriving (its meter reading, or one tank's state while another
 	// that isn't stale hasn't swept at that time yet). Not on the wire: the
@@ -48,6 +53,20 @@ type State struct {
 	Meter      MeterState
 	Tanktemp   TanktempStatus
 }
+
+// SystemState is the system's verdict, by precedence: drawing (the
+// meter's draw), heating (any tank's judgement), cold (every tank at the
+// smoothed room), cooling (every tank's judgement), else unknown.
+type SystemState string
+
+// The system states.
+const (
+	SystemDrawing SystemState = "drawing"
+	SystemHeating SystemState = "heating"
+	SystemCold    SystemState = "cold"
+	SystemCooling SystemState = "cooling"
+	SystemUnknown SystemState = "unknown"
+)
 
 // TankState is one cylinder.
 type TankState struct {
@@ -225,10 +244,12 @@ const (
 	EventTankStateChanged      EventType = "tank_state_changed"
 	EventTankLost              EventType = "tank_lost"
 	EventTankRestored          EventType = "tank_restored"
+	EventSystemStateChanged    EventType = "system_state_changed"
 )
 
 // Event is one thing the engine decided, at its event time. Exactly one
-// of Draw, Ended, Balanced, Flow, Tank, Lost and Restored is set, by Type.
+// of Draw, Ended, Balanced, Flow, Tank, Lost, Restored and System is set,
+// by Type.
 type Event struct {
 	Type     EventType
 	At       time.Time
@@ -239,6 +260,14 @@ type Event struct {
 	Tank     *TankEvent    // heating_*, tank_state_changed
 	Lost     *TankLost     // tank_lost
 	Restored *TankRestored // tank_restored
+	System   *SystemChange // system_state_changed
+}
+
+// SystemChange is a change of the system state; Since is the event's
+// time, the new State.SystemSince.
+type SystemChange struct {
+	State, Prev SystemState
+	Since       time.Time
 }
 
 // TankLost is a tank blind for TankFaultAfter: its fault then.

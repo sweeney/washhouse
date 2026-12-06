@@ -37,6 +37,9 @@ type Config struct {
 	AmbientTopic           string       `json:"ambient_topic"`
 	LowHotWaterL           float64      `json:"low_hot_water_l"`
 	LowHotWaterMarginL     float64      `json:"low_hot_water_margin_l"`
+	ColdOnK                float64      `json:"cold_on_k"`
+	ColdMarginK            float64      `json:"cold_margin_k"`
+	ColdAmbientTau         duration     `json:"cold_ambient_tau"`
 	BoilerHeartbeat        duration     `json:"boiler_heartbeat"`
 	BoilerMissedHeartbeats float64      `json:"boiler_missed_heartbeats"`
 	RecentDraws            int          `json:"recent_draws"`
@@ -410,6 +413,9 @@ func (fc Config) Engine() (engine.Config, error) {
 		BoilerMissedHeartbeats: fc.BoilerMissedHeartbeats,
 		RecentDraws:            fc.RecentDraws,
 		TankFaultAfter:         time.Duration(fc.TankFaultAfter),
+		ColdOnK:                fc.ColdOnK,
+		ColdMarginK:            fc.ColdMarginK,
+		ColdAmbientTau:         time.Duration(fc.ColdAmbientTau),
 		TankRestoreAfter:       time.Duration(fc.TankRestoreAfter),
 	}
 	for _, g := range fc.Draw.Gaps {

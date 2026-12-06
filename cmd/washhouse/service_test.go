@@ -761,6 +761,27 @@ func TestReloadReplaysTheLatestInputs(t *testing.T) {
 	}
 }
 
+// A changed reload carries the smoothed room that cold is judged against
+// (sweeney/washhouse#25, tanktemp's review): the replay of the latest room
+// reading doesn't seed it afresh.
+func TestReloadKeepsTheSmoothedRoom(t *testing.T) {
+	s, _, c := newTestService(t, "water/hot")
+	for _, l := range readLines(t, showerFixture) {
+		c.t = l.at
+		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+	}
+	before, ok := s.eng.Room()
+	if !ok {
+		t.Fatal("no room after the fixture")
+	}
+	if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+		t.Fatal(err)
+	}
+	if after, ok := s.eng.Room(); !ok || after != before {
+		t.Errorf("room after the reload %v (%v), was %v", after, ok, before)
+	}
+}
+
 // The latest input on a topic is replayed, whatever the engine made of it:
 // a sweep with no usable probe is the tank's present (no estimate), as
 // the retained message would be after a restart, not the good sweep

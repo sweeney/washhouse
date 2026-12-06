@@ -48,6 +48,10 @@ const (
 //   - RecentDraws 50: this package's choice; a day is a few dozen draws.
 //   - TankFaultAfter 5 min, TankRestoreAfter 2 min: sweeney/washhouse#17
 //     (a blip of a few failed sweeps is no loss; a restore must hold).
+//   - ColdOnK 3, ColdMarginK 2: sweeney/washhouse#25, provisional until a
+//     tank has been seen at room temperature. ColdAmbientTau 12 h:
+//     tanktemp's review of #25 (the boiler room swings 5 K at p90 within
+//     3 h; a tank answers it over about two days).
 func planConfig() Config {
 	probes := func(upper profile.Role) []tank.ProbeConfig {
 		return []tank.ProbeConfig{
@@ -123,6 +127,9 @@ func planConfig() Config {
 		RecentDraws:            50,
 		TankFaultAfter:         5 * time.Minute,
 		TankRestoreAfter:       2 * time.Minute,
+		ColdOnK:                3,
+		ColdMarginK:            2,
+		ColdAmbientTau:         12 * time.Hour,
 	}
 }
 

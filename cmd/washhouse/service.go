@@ -193,7 +193,8 @@ func (s *service) install(r running, keep int) {
 
 // apply is a reload, on the loop: an unchanged document changes nothing;
 // a changed one starts the engine again (a restart, for consumers: what
-// it has learnt goes, and a draw in progress gets no draw_ended), fed the
+// it has learnt goes, but for the outlets' heat sink and the smoothed room
+// cold uses, and a draw in progress gets no draw_ended), fed the
 // latest input on each topic, in the order they came, as a restart's
 // retained messages would be; it publishes nothing until the next input.
 // A document that needs a restart is refused whole.
@@ -210,6 +211,7 @@ func (s *service) apply(d document) (bool, error) {
 		return false, err
 	}
 	r.eng.TakeOutlet(s.eng)
+	r.eng.TakeSystem(s.eng)
 	ins := make([]admitted, 0, len(s.latest))
 	for _, a := range s.latest {
 		ins = append(ins, a)

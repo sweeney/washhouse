@@ -28,9 +28,10 @@ thermal state, and every draw.
 - **An unknown value is `null`, never `0`.** Every key is always present,
   with two exceptions, both in `draw_balanced` (below): `share` and `litres`
   per tank, which are **absent** when the draw's split can't be measured.
-  A key added since v1 was frozen (the state's `partial`, the tank's
-  `fault`) is always sent, but a decoder takes it as `null` when it is
-  absent, so a payload from an older washhouse still decodes.
+  A key added since v1 was frozen (the state's `partial`, `state` and
+  `state_since`, the tank's `fault`) is always sent, but a decoder takes
+  it as `null` when it is absent (for the state's `state`, as not given),
+  so a payload from an older washhouse still decodes.
 - **Numbers** are rounded to at most 3 decimals, and printed without
   trailing zeros (`62`, `0.893`). Litres of a draw are whole (the meter
   counts litres). Counts are integers.
@@ -53,8 +54,8 @@ thermal state, and every draw.
 - Enumerations are lower case, except the status `event`, which matches
   tanktemp's and boiler-sensor's (`STARTUP`…). **Closed**, so a value
   outside them is a broken publisher and a decode error: a tank `state`
-  (and an event's `prev`), `heat_source`, `volume_kind`, and the status
-  `event`. **Open**, so a consumer accepts one it doesn't know: the event
+  (and an event's `prev`), the system `state` (and its event's `prev`),
+  `heat_source`, `volume_kind`, and the status `event`. **Open**, so a consumer accepts one it doesn't know: the event
   type (`event` on `{base}/events`, which it ignores), a draw's `kind`
   (which it treats as unknown), `reasons`, and a tank fault's `reason`. **Adding a value to a closed vocabulary is a breaking change** (a v2
   `schema`): a v1 decoder refuses the whole message, so it is announced
@@ -109,6 +110,8 @@ the payload.
   "usable_l40_low": 303.45,
   "low_hot_water": false,
   "partial": null,
+  "state": "drawing",
+  "state_since": "2001-01-01T00:10:10.308Z",
   "boiler": {"hw": false, "ch": false},
   "ambient_c": 25.7,
   "active_draw": {
@@ -153,6 +156,8 @@ totals are `null` and `partial` gives what the others hold:
     "usable_l40": 307.311,
     "usable_l40_low": 261.214
   },
+  "state": "unknown",
+  "state_since": "2001-01-01T00:30:17.000Z",
   "boiler": {"hw": false, "ch": true},
   "ambient_c": 19.4,
   "active_draw": null,
@@ -180,12 +185,90 @@ totals are `null` and `partial` gives what the others hold:
 | `usable_l40_low` | `usable_l40` × a configured factor (0.85) for mixing in real tanks: the figure to plan on |
 | `low_hot_water` | `true` when `usable_l40_low` is below a configured level (`low_hot_water_l` in the behaviour document), with hysteresis: it clears only above that level plus a margin (10 L), and holds in between. Judged for the system, never one tank. `null` while `usable_l40_low` is unknown, with one exception: with a cylinder blind, it is `false` when the others' `partial.usable_l40_low` alone is above the level plus the margin (the blind one can only add to it), and the held value clears. Otherwise it is `null`, even if it was `true` before the cylinder went blind: it is never `true` from a partial figure. The held value is kept, so when the total is known again it still holds inside the margin |
 | `partial` | while one or more cylinders are blind (each with a `fault` and its own `stored_kwh` `null`) and at least one is known: `missing`, the blind ones' `device_id`s in config order, and `stored_kwh`, `usable_l40` and `usable_l40_low` summed over the others. **Lower bounds**: the house has at least this much, and the blind cylinders an unknown amount more. `null` when every cylinder is known (the totals are then set), when none is, and at a start before every cylinder has been heard from. When it is set, the three totals are `null`. Never mistake it for the total |
+| `state` | what the system as a whole is doing: `drawing`, `heating`, `cold`, `cooling` or `unknown` (System state, below). Always set; `unknown` until first judged |
+| `state_since` | when `state` last changed, in event time (System state); `null` until it first changes after washhouse starts or reloads |
 | `boiler` | the programmer's `hw` and `ch`: `true` on, `false` off, `null` unknown. These are the programmer's switches only, not the stats or valves: `hw: true` means the HW timer is on, not that a tank is heating. Unknown before boiler-sensor's first heartbeat or event (its retained heartbeat gives them at once when washhouse starts), after its SHUTDOWN, and after 2.5 heartbeat intervals with nothing heard |
 | `ambient_c` | the boiler room's temperature, `null` once its last reading is older than a configured limit. Read from statehouse's retained device message for the sensor, dated by statehouse's `last_seen` for the sensor (when statehouse received its last report) (`null` while statehouse calls it stale or offline), so it is there at once after a restart |
 | `active_draw` | the running draw, or `null` (Draws, below). It is also the draw the meter has just ended whose `draw_ended` isn't out yet, so `active_draw` goes to `null` in the same publish that follows `draw_ended`, never before. If the next draw starts first (a tap turned on again about a minute after the last litre), `active_draw` goes straight to the next draw, never `null`, and the last one's `draw_ended` comes in the same batch, just after the next one's `draw_started`: key on `draw_id`. Across a washhouse restart, a draw can leave `active_draw` with no `draw_ended` (Delivery). A consumer that starts mid-draw (events aren't retained) recovers it from here, with the same `draw_id` and `started_at` as its `draw_started` |
 | `meter` | the hot-water meter as washhouse last heard it. `counting_since` and `count` are tanktemp's (its current counting run), `null` before the first meter message; `timestamp` is the latest message's whose clock was synced, `null` before one (an unsynced message still counts, but its time can't be trusted). `litres_since_start` is metered since **washhouse** started, across tanktemp's runs, so it resets when washhouse restarts. `continuous_flow` is the running creep (Continuous flow, below), or `null` |
 | `tanktemp` | tanktemp's latest status: its `timestamp`, `online` (`false` after its SHUTDOWN or last will) and `version`. `timestamp` and `version` are `null` before a status, and after the last will (which has neither). `online` is `null` before a status |
 | `tanks` | a summary of each cylinder, in config order, from its tank message (below): `device_id`, `state`, `heat_source`, `stored_kwh`, `usable_l40` (that tank's; the system's is these summed) and `top_c` |
+
+### System state
+
+`state` is washhouse's verdict on the whole system, so that a consumer
+needn't combine `active_draw` and the tanks itself. The first that holds,
+in this order:
+
+1. `drawing` while `active_draw` is set. It comes from the meter, so it
+   ends with `draw_ended`, a minute before the tanks' own `drawing` does
+   (States, below). A continuous flow is not a draw (Continuous flow), so
+   it never makes the system `drawing`.
+2. `heating` while any tank's thermal judgement is heating. That
+   judgement holds under a tank's `drawing` (States), so the minute after
+   `draw_ended`, while the tanks are still `drawing`, is `heating` or
+   `cooling` as it was before the draw, never `unknown`. It is the tanks'
+   judgement, never the programmer's `boiler.hw` alone: `hw: true` with no
+   tank yet judged heating isn't `heating`. A heating tank is a fact even
+   when another is blind, so `heating` beats a partial set.
+3. `cold` (below).
+4. `cooling` while every tank is known (estimated, with a judgement) and
+   its judgement is cooling: the resting state, the tanks losing their
+   standing heat.
+5. `unknown` otherwise: a tank blind or not yet judged, with no tank
+   heating. After a start or a reload that is normal for about 5 minutes
+   (each tank's power needs 5 min of sweeps), longer if a draw comes in
+   that time; the first judgement then is a change like any other, with
+   its `system_state_changed` and `state_since`.
+
+**Cold.** The system is `cold` when it would otherwise be `cooling` and
+every tank's `mean_c` (the volume-weighted mean over its profile, not a
+plain mean of its probes) is at most `cold_on_k` (behaviour document)
+above the room: the tanks have reached the room, and there is nothing left
+to lose (a house left empty, say). The room here is not `ambient_c` itself
+but its smoothed value, an exponentially weighted mean of the boiler
+room's readings with time constant `cold_ambient_tau` (12 h in the plan's
+config). The boiler room is heated by the boiler and the tanks and swings
+by several kelvin within hours (5 K at the 90th percentile over 3 h),
+while a tank answers it over days, so against the raw reading a settled
+tank would flick in and out of `cold` as the boiler cycles. Each reading moves the
+smoothed value by 1 − e^(−Δt/τ) of the way to it, Δt being the time since
+the previous reading, capped at τ: so the first reading after a long gap
+moves it at most 63% of the way, rather than replacing it, in case it
+lands on a swing's peak. The smoothed value is held across gaps in the
+readings, which are common (`ambient_c` is `null` whenever the last
+reading is older than its limit), so `cold` is still judged while
+`ambient_c` is `null`. `ambient_c` itself stays the raw reading. A
+behaviour reload carries the smoothed value and `cold`'s hysteresis on (a
+changed `cold_ambient_tau` applies from the next reading), so a reload
+can't move a settled system between `cold` and `cooling`. A restart starts
+the smoothing again, seeded with the first reading (Delivery), so a
+restart during a long absence judges `cold` again within those 5 minutes,
+from that one reading until more come; before the room has been read at
+all since a start, the resting state is `cooling`, never `cold`. A negative difference counts as cold: mains water
+is at or below the room, so after a draw from a cold tank it gains from
+the room. It stays `cold` until any tank's `mean_c` is more than
+`cold_on_k + cold_margin_k` above the smoothed room, or a draw or heating
+takes precedence. A heating spell clears `cold`, so the resting state after
+one is `cooling` until `cold` is judged again. A draw doesn't clear it,
+since mains water warms nothing, and neither does a continuous flow (a
+dripping tap). `cold` is the system's only: a tank's `state` never is.
+Expect it days after the last heat, not hours: a tank cools towards the
+boiler room with a time constant of about two days, so from a typical
+25–29 K above it, 3 K takes about four or five days, and a long weekend
+away may never read `cold`. The thresholds (`cold_on_k` 3 K,
+`cold_margin_k` 2 K in the plan's config) are provisional: no tank has yet
+been seen at room temperature, and the first long absence sets them.
+
+**`state_since`** is when `state` last changed, the time of its
+`system_state_changed` (System events, below), on the same clock as
+`timestamp`. A change to `drawing` is dated at the draw's first litre
+(`active_draw.started_at`, as its `draw_started` is), or at the previous
+change if that is later; every other change at the input that decided
+it. It is `null` until the first change, and it starts again when
+washhouse restarts or reloads its behaviour (Delivery), as
+`litres_since_start` does: after one it is the time of the first
+judgement then, not when the system really entered that state.
 
 ## Tank
 
@@ -305,6 +388,7 @@ data is stale (then until it is judged again).
 | `heating_started`, `heating_ended`, `tank_state_changed` | `tank` |
 | `tank_lost` | `tank_lost` |
 | `tank_restored` | `tank_restored` |
+| `system_state_changed` | `system` |
 
 A consumer must ignore an `event` it doesn't know (new ones are additive).
 
@@ -550,6 +634,32 @@ and restored, `tank_restore_after` after its first estimated sweep:
 | `lost_since` | the blind spell's `since` |
 | `duration_s` | from `lost_since` to the first estimated sweep that began the recovery: how long the cylinder was blind |
 
+### System events
+
+```json
+{
+  "schema": "net.swee.washhouse.event.v1",
+  "event": "system_state_changed",
+  "timestamp": "2001-01-03T04:12:30.000Z",
+  "system": {
+    "state": "cold",
+    "prev": "cooling",
+    "state_since": "2001-01-03T04:12:30.000Z"
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `state`, `prev` | the system `state` after and before the change; never equal |
+| `state_since` | the new `state_since`: always the event's `timestamp`, so State and the event agree |
+
+Every change of the State's `state` is a `system_state_changed`, sent
+before the State that carries it. The first after a start or a reload has
+`prev` `unknown`. A change to `drawing` is dated at the draw's first litre
+(System state), so, like `draw_started`, it can be dated before an event
+already sent.
+
 ## Status
 
 `{base}/status`, retained, QoS 1: the daemon, in tanktemp's shape.
@@ -614,18 +724,36 @@ or vanished.
   status, each tank's estimate and `low_hot_water` (judged afresh,
   without its earlier hysteresis) carry on; what is learnt over time
   resets: each tank's `state` is `unknown` with `power_kw` `null` until
-  its power is judged again, `ua_w_per_k` goes back to the configured
+  its power is judged again, so the system's `state` is `unknown` (or
+  `drawing`) and `state_since` `null` until it next changes (`cold`'s
+  smoothed room and hysteresis carry on, System state), `ua_w_per_k` goes back to the configured
   prior, and `litres_since_start` starts at 0. Reconcile a cut draw the
   same way, from `active_draw`. `/healthz` shows when the running
   document was applied (`behaviour_applied_at`).
 - **What a restart resets**, since it is all in memory: `ua_w_per_k` goes
   back to the configured prior until the fit has evidence again, so a step
   in it after a restart isn't a change in the tank; each tank is `unknown`
-  until its power is first judged (at least 5 min of sweeps);
-  `low_hot_water` is `null` until the first full estimate, then judged
-  without its earlier hysteresis; `litres_since_start` starts at 0.
+  until its power is first judged (at least 5 min of sweeps), and the
+  system's `state` with it, with `state_since` `null` until it first
+  changes; `low_hot_water` is `null` until the first full estimate, then
+  judged without its earlier hysteresis, and `cold` likewise;
+  `litres_since_start` starts at 0.
 
 ## Changes
+
+- **2026-12-06, v1, additive:** a system state. The state's `state`
+  (`drawing`, `heating`, `cold`, `cooling` or `unknown`: what the system
+  as a whole is doing, judged by washhouse so consumers needn't combine
+  `active_draw` and the tanks) and `state_since`, and the event
+  `system_state_changed`. `state` is a closed vocabulary of its own; a
+  tank's `state` is unchanged (`cold` is the system's only). The
+  behaviour document gains `cold_on_k`, `cold_margin_k` and
+  `cold_ambient_tau` (the room is smoothed for it: tanktemp's review of
+  #25). A v1 decoder
+  ignores the new keys and event; common/wire v0.3.0 decodes them, and
+  takes a missing `state` as not given and a missing `state_since` as
+  `null`. Agreed with statehouse and the owner on 2026-12-04;
+  sweeney/washhouse#25, sweeney/common#24.
 
 - **2026-11-29, v1, a change of value (not of shape):** a lone litre whose
   reed stayed closed 10 s or more is a one-litre draw, not creep. A long

@@ -59,6 +59,9 @@ func planConfig() engine.Config {
 		RecentDraws:            50,
 		TankFaultAfter:         5 * time.Minute,
 		TankRestoreAfter:       2 * time.Minute,
+		ColdOnK:                3,
+		ColdMarginK:            2,
+		ColdAmbientTau:         12 * time.Hour,
 	}
 }
 
@@ -161,6 +164,38 @@ func TestTankFaultDelays(t *testing.T) {
 		doc := regexp.MustCompile(key+`: "[^"]*"`).ReplaceAllString(string(b), bad)
 		if _, _, err := Load(strings.NewReader(doc)); err == nil {
 			t.Errorf("%s was accepted", bad)
+		}
+	}
+}
+
+// cold's thresholds and the room's smoothing (sweeney/washhouse#25) reach
+// the engine; cold_on_k must be above 0, cold_margin_k at or above 0,
+// cold_ambient_tau above 0.
+func TestColdKeys(t *testing.T) {
+	b, err := os.ReadFile("../../testdata/behaviour.example.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ec, err := Load(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ec.ColdOnK != 3 || ec.ColdMarginK != 2 || ec.ColdAmbientTau != 12*time.Hour {
+		t.Errorf("cold on %v, margin %v, tau %v; want the example's 3, 2 and 12h", ec.ColdOnK, ec.ColdMarginK, ec.ColdAmbientTau)
+	}
+	for bad, ok := range map[string]bool{
+		`"cold_on_k": 0`: false, `"cold_on_k": -1`: false, `"cold_on_k": 0.5`: true,
+		`"cold_margin_k": -0.1`: false, `"cold_margin_k": 0`: true,
+		`"cold_ambient_tau": "0s"`: false, `"cold_ambient_tau": "-1h"`: false, `"cold_ambient_tau": 12`: false,
+		`"cold_ambient_tau": "1h"`: true,
+	} {
+		key, _, _ := strings.Cut(bad, ":")
+		doc := regexp.MustCompile(key+`: ("[^"]*"|[-0-9.]+)`).ReplaceAllString(string(b), bad)
+		if doc == string(b) {
+			t.Fatalf("%s: the edit didn't apply", bad)
+		}
+		if _, _, err := Load(strings.NewReader(doc)); (err == nil) != ok {
+			t.Errorf("%s: accepted %v, want %v (%v)", bad, err == nil, ok, err)
 		}
 	}
 }

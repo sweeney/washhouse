@@ -56,6 +56,14 @@ type Config struct {
 	// long is restored (tank_restored). Both above 0.
 	TankFaultAfter   time.Duration
 	TankRestoreAfter time.Duration
+	// The system is cold when every tank's mean is at most ColdOnK above
+	// the room, smoothed with time constant ColdAmbientTau (the boiler
+	// room swings within hours; a tank answers it over days), and stays
+	// cold until one is more than ColdOnK + ColdMarginK above it.
+	// ColdOnK above 0, ColdMarginK at or above 0, ColdAmbientTau above 0.
+	ColdOnK        float64
+	ColdMarginK    float64
+	ColdAmbientTau time.Duration
 }
 
 // deviceID is a device id: its key in devices_<site>, and a segment of
@@ -156,6 +164,15 @@ func (c Config) Validate() error {
 	}
 	if math.IsNaN(c.BoilerMissedHeartbeats) || math.IsInf(c.BoilerMissedHeartbeats, 0) || !(c.BoilerMissedHeartbeats > 1) {
 		add(fmt.Errorf("engine: BoilerMissedHeartbeats %v must be finite and above 1", c.BoilerMissedHeartbeats))
+	}
+	if math.IsNaN(c.ColdOnK) || math.IsInf(c.ColdOnK, 0) || !(c.ColdOnK > 0) {
+		add(fmt.Errorf("engine: ColdOnK %v must be finite and above 0", c.ColdOnK))
+	}
+	if math.IsNaN(c.ColdMarginK) || math.IsInf(c.ColdMarginK, 0) || c.ColdMarginK < 0 {
+		add(fmt.Errorf("engine: ColdMarginK %v must be finite and at or above 0", c.ColdMarginK))
+	}
+	if c.ColdAmbientTau <= 0 {
+		add(fmt.Errorf("engine: ColdAmbientTau %v must be above 0", c.ColdAmbientTau))
 	}
 	if c.RecentDraws < 1 {
 		add(fmt.Errorf("engine: RecentDraws %d must be at least 1", c.RecentDraws))

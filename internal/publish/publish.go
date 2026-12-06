@@ -165,9 +165,10 @@ func State(s engine.State) ([]byte, error) {
 		Timestamp: washhouse.Time{Time: s.At},
 		StoredKWh: n(s.StoredKWh), UsableL40: n(s.UsableL40), UsableL40Low: n(s.UsableL40Low),
 		LowHotWater: s.LowHotWater,
-		Boiler:      washhouse.Boiler{HW: s.Boiler.HW, CH: s.Boiler.CH},
-		AmbientC:    n(s.AmbientC),
-		ActiveDraw:  active(s.ActiveDraw),
+		State:       washhouse.SystemState(s.System), StateSince: tm(s.SystemSince),
+		Boiler:     washhouse.Boiler{HW: s.Boiler.HW, CH: s.Boiler.CH},
+		AmbientC:   n(s.AmbientC),
+		ActiveDraw: active(s.ActiveDraw),
 		Meter: washhouse.Meter{Timestamp: tm(s.Meter.At), CountingSince: tm(s.Meter.CountingSince),
 			Count: s.Meter.Count, LitresSinceStart: n(s.Meter.Litres), ContinuousFlow: flow(s.Meter.ContinuousFlow)},
 		Tanktemp: washhouse.Tanktemp{Timestamp: tm(s.Tanktemp.At), Online: s.Tanktemp.Online, Version: s.Tanktemp.Version},
@@ -239,6 +240,10 @@ func Event(e engine.Event, base string) (Message, error) {
 	if x := e.Lost; x != nil {
 		w.TankLost = &washhouse.TankLost{DeviceID: x.DeviceID, Reason: washhouse.FaultReason(x.Reason), Errors: x.Errors,
 			Since: washhouse.Time{Time: x.Since}}
+	}
+	if x := e.System; x != nil {
+		w.System = &washhouse.SystemEvent{State: washhouse.SystemState(x.State), Prev: washhouse.SystemState(x.Prev),
+			StateSince: washhouse.Time{Time: x.Since}}
 	}
 	if x := e.Restored; x != nil {
 		w.TankRestored = &washhouse.TankRestored{DeviceID: x.DeviceID, LostSince: washhouse.Time{Time: x.LostSince},

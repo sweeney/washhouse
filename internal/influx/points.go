@@ -143,6 +143,9 @@ func (m Mapper) tank(t washhouse.Tank) Point {
 // canonical series for the room and the programmer are statehouse's.
 func (m Mapper) system(s washhouse.State) Point {
 	f := fields{"drawing": bit(s.ActiveDraw != nil), "continuous_flow": bit(s.Meter.ContinuousFlow != nil)}
+	if s.State != "" { // a State from before wire v0.3.0 has none
+		f["state"] = string(s.State)
+	}
 	f.num("stored_kwh", s.StoredKWh)
 	f.num("usable_l40", s.UsableL40)
 	f.num("usable_l40_low", s.UsableL40Low)

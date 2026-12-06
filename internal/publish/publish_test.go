@@ -20,7 +20,7 @@ func bp(x bool) *bool      { return &x }
 const left, right = "hot_water_cylinder_left", "hot_water_cylinder_right"
 
 func state(at time.Time) engine.State {
-	return engine.State{At: at, Tanks: []engine.TankState{
+	return engine.State{At: at, System: engine.SystemUnknown, Tanks: []engine.TankState{
 		{DeviceID: left, State: thermal.StateUnknown, UAWPerK: f(4)},
 		{DeviceID: right, State: thermal.StateUnknown, UAWPerK: f(17)},
 	}}
@@ -179,6 +179,9 @@ func TestEventMapping(t *testing.T) {
 		{"heating_ended", engine.Event{Type: engine.EventHeatingEnded, At: t0, Tank: &engine.TankEvent{
 			DeviceID: left, State: thermal.StateCooling, Prev: thermal.StateHeating, Source: &hw, PowerKW: f(0.1)}},
 			`{"schema":"net.swee.washhouse.event.v1","event":"heating_ended","timestamp":"2001-01-01T00:00:00.000Z","tank":{"device_id":"hot_water_cylinder_left","state":"cooling","prev":"heating","heat_source":"hw","power_kw":0.1}}`},
+		{"system_state_changed", engine.Event{Type: engine.EventSystemStateChanged, At: t0, System: &engine.SystemChange{
+			State: engine.SystemCold, Prev: engine.SystemCooling, Since: t0}},
+			`{"schema":"net.swee.washhouse.event.v1","event":"system_state_changed","timestamp":"2001-01-01T00:00:00.000Z","system":{"state":"cold","prev":"cooling","state_since":"2001-01-01T00:00:00.000Z"}}`},
 	} {
 		m, err := Event(c.in, "water/hot")
 		if err != nil {
@@ -206,6 +209,7 @@ func TestStateMapping(t *testing.T) {
 	count := uint64(54)
 	s := engine.State{
 		At: t0, StoredKWh: f(21.79), UsableL40: f(263.5), UsableL40Low: f(223.975), LowHotWater: bp(false),
+		System: engine.SystemDrawing, SystemSince: &sweep,
 		Boiler: engine.Boiler{HW: bp(true)}, AmbientC: f(25.7),
 		ActiveDraw: &engine.ActiveDraw{DrawID: "a-1", StartedAt: t0, LastLitreAt: t0, LitresSoFar: 1, Kind: meter.KindTap},
 		Meter: engine.MeterState{At: &t0, Count: &count, CountingSince: &sweep, Litres: f(54),
@@ -219,7 +223,7 @@ func TestStateMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"schema":"net.swee.washhouse.state.v1","timestamp":"2001-01-01T00:00:00.000Z","stored_kwh":21.79,"usable_l40":263.5,"usable_l40_low":223.975,"low_hot_water":false,"partial":null,"boiler":{"hw":true,"ch":null},"ambient_c":25.7,"active_draw":{"draw_id":"a-1","started_at":"2001-01-01T00:00:00.000Z","last_litre_at":"2001-01-01T00:00:00.000Z","litres":1,"flow_l_min":null,"kind":"tap"},"meter":{"timestamp":"2001-01-01T00:00:00.000Z","counting_since":"2000-12-31T23:59:50.000Z","count":54,"litres_since_start":54,"continuous_flow":{"since":"2000-12-31T23:59:50.000Z","last":"2001-01-01T00:00:00.000Z","litres":2,"flow_l_min":0.1}},"tanktemp":{"timestamp":null,"online":false,"version":null},"tanks":[{"device_id":"hot_water_cylinder_left","state":"heating","heat_source":"hw","stored_kwh":11,"usable_l40":205.8,"top_c":63.5}]}`
+	want := `{"schema":"net.swee.washhouse.state.v1","timestamp":"2001-01-01T00:00:00.000Z","stored_kwh":21.79,"usable_l40":263.5,"usable_l40_low":223.975,"low_hot_water":false,"partial":null,"state":"drawing","state_since":"2000-12-31T23:59:50.000Z","boiler":{"hw":true,"ch":null},"ambient_c":25.7,"active_draw":{"draw_id":"a-1","started_at":"2001-01-01T00:00:00.000Z","last_litre_at":"2001-01-01T00:00:00.000Z","litres":1,"flow_l_min":null,"kind":"tap"},"meter":{"timestamp":"2001-01-01T00:00:00.000Z","counting_since":"2000-12-31T23:59:50.000Z","count":54,"litres_since_start":54,"continuous_flow":{"since":"2000-12-31T23:59:50.000Z","last":"2001-01-01T00:00:00.000Z","litres":2,"flow_l_min":0.1}},"tanktemp":{"timestamp":null,"online":false,"version":null},"tanks":[{"device_id":"hot_water_cylinder_left","state":"heating","heat_source":"hw","stored_kwh":11,"usable_l40":205.8,"top_c":63.5}]}`
 	if string(got) != want {
 		t.Errorf("state\n got %s\nwant %s", got, want)
 	}
@@ -237,7 +241,7 @@ func TestStateMapping(t *testing.T) {
 // (docs/WIRE.md, Faults).
 func TestBlindTankMapping(t *testing.T) {
 	since := t0.Add(-5 * time.Minute)
-	s := engine.State{At: t0, LowHotWater: bp(false),
+	s := engine.State{At: t0, LowHotWater: bp(false), System: engine.SystemUnknown, SystemSince: &since,
 		Partial: &engine.Partial{Missing: []string{right}, StoredKWh: 11.275, UsableL40: 307.3111, UsableL40Low: 261.2144},
 		Tanks: []engine.TankState{{DeviceID: left, State: thermal.StateCooling, StoredKWh: f(11.275), UsableL40: f(307.3111), TopC: f(63.875)},
 			{DeviceID: right, State: thermal.StateUnknown, UAWPerK: f(17), ProbesOK: ip(0), ProbesTotal: ip(5),
@@ -246,7 +250,7 @@ func TestBlindTankMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `"low_hot_water":false,"partial":{"missing":["hot_water_cylinder_right"],"stored_kwh":11.275,"usable_l40":307.311,"usable_l40_low":261.214},`; !strings.Contains(string(got), want) {
+	if want := `"low_hot_water":false,"partial":{"missing":["hot_water_cylinder_right"],"stored_kwh":11.275,"usable_l40":307.311,"usable_l40_low":261.214},"state":"unknown","state_since":"2000-12-31T23:55:00.000Z",`; !strings.Contains(string(got), want) {
 		t.Errorf("state %s\nwant it to contain %s", got, want)
 	}
 	tk, err := Tank(s, s.Tanks[1])

@@ -256,8 +256,8 @@ components:
     State:
       type: object
       additionalProperties: false
-      required: [schema, timestamp, stored_kwh, usable_l40, usable_l40_low, low_hot_water, partial, boiler,
-        ambient_c, active_draw, meter, tanktemp, tanks]
+      required: [schema, timestamp, stored_kwh, usable_l40, usable_l40_low, low_hot_water, partial, state,
+        state_since, boiler, ambient_c, active_draw, meter, tanktemp, tanks]
       properties:
         schema:
           type: string
@@ -298,6 +298,23 @@ components:
                   type: number
                 usable_l40_low:
                   type: number
+        state:
+          type: string
+          enum: [drawing, heating, cold, cooling, unknown]
+          description: >-
+            What the system as a whole is doing, by precedence: drawing
+            while active_draw is set; heating while any tank's judgement is
+            heating; cold while every tank is cooling within cold_on_k of
+            the boiler room, smoothed over cold_ambient_tau (with
+            hysteresis); cooling while every tank is known and cooling;
+            else unknown (docs/WIRE.md, System state).
+        state_since:
+          description: >-
+            When state last changed, in event time; null until its first
+            change after washhouse starts or reloads.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Time"
         boiler:
           type: object
           additionalProperties: false

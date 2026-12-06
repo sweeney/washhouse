@@ -159,14 +159,20 @@ func eventText(e engine.Event) string {
 	case e.Tank != nil:
 		t := e.Tank
 		return fmt.Sprintf("%s tank=%s %s->%s source=%s power=%s", e.Type, t.DeviceID, t.Prev, t.State, src(t.Source), num(t.PowerKW, 2))
+	case e.System != nil:
+		return fmt.Sprintf("%s %s->%s", e.Type, e.System.Prev, e.System.State)
 	}
 	return string(e.Type)
 }
 
 func stateText(s engine.State) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "state stored=%s usable_l40=%s usable_l40_low=%s low_hot_water=%s hw=%s ch=%s ambient=%s",
-		num(s.StoredKWh, 2), num(s.UsableL40, 1), num(s.UsableL40Low, 1), onOff(s.LowHotWater),
+	since := "-"
+	if s.SystemSince != nil {
+		since = ts(*s.SystemSince)
+	}
+	fmt.Fprintf(&b, "state %s since=%s stored=%s usable_l40=%s usable_l40_low=%s low_hot_water=%s hw=%s ch=%s ambient=%s",
+		s.System, since, num(s.StoredKWh, 2), num(s.UsableL40, 1), num(s.UsableL40Low, 1), onOff(s.LowHotWater),
 		onOff(s.Boiler.HW), onOff(s.Boiler.CH), num(s.AmbientC, 1))
 	if a := s.ActiveDraw; a != nil {
 		fmt.Fprintf(&b, " draw=%s:%.0fL", a.DrawID, a.LitresSoFar)
@@ -223,6 +229,13 @@ type eventOut struct {
 	Balanced *balancedOut  `json:"draw_balanced,omitempty"`
 	Flow     *flowOut      `json:"flow,omitempty"`
 	Tank     *tankEventOut `json:"tank,omitempty"`
+	System   *systemOut    `json:"system,omitempty"`
+}
+
+type systemOut struct {
+	State string `json:"state"`
+	Prev  string `json:"prev"`
+	Since string `json:"state_since"`
 }
 
 type activeOut struct {
@@ -344,6 +357,9 @@ func eventJSON(e engine.Event) eventOut {
 		out.Tank = &tankEventOut{DeviceID: t.DeviceID, State: string(t.State), Prev: string(t.Prev),
 			Source: srcPtr(t.Source), PowerKW: jn(t.PowerKW)}
 	}
+	if x := e.System; x != nil {
+		out.System = &systemOut{State: string(x.State), Prev: string(x.Prev), Since: ts(x.Since)}
+	}
 	return out
 }
 
@@ -354,6 +370,8 @@ type stateOut struct {
 	UsableL40    *jnum       `json:"usable_l40"`
 	UsableL40Low *jnum       `json:"usable_l40_low"`
 	LowHotWater  *bool       `json:"low_hot_water"`
+	System       string      `json:"state"`
+	SystemSince  *string     `json:"state_since"`
 	Boiler       boilerOut   `json:"boiler"`
 	AmbientC     *jnum       `json:"ambient_c"`
 	ActiveDraw   *activeOut  `json:"active_draw"`
@@ -400,7 +418,7 @@ type tankOut struct {
 
 func stateJSON(s engine.State) stateOut {
 	out := stateOut{Type: "state", At: ts(s.At), StoredKWh: jn(s.StoredKWh), UsableL40: jn(s.UsableL40),
-		UsableL40Low: jn(s.UsableL40Low), LowHotWater: s.LowHotWater, Boiler: boilerOut{HW: s.Boiler.HW, CH: s.Boiler.CH},
+		UsableL40Low: jn(s.UsableL40Low), LowHotWater: s.LowHotWater, System: string(s.System), SystemSince: jt(s.SystemSince), Boiler: boilerOut{HW: s.Boiler.HW, CH: s.Boiler.CH},
 		AmbientC: jn(s.AmbientC), ActiveDraw: activeJSON(s.ActiveDraw),
 		Meter: meterOut{At: jt(s.Meter.At), Count: s.Meter.Count, CountingSince: jt(s.Meter.CountingSince),
 			Litres: jn(s.Meter.Litres), ContinuousFlow: flowJSON(s.Meter.ContinuousFlow)},

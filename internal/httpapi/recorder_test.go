@@ -82,7 +82,7 @@ func endedEvent(id string, at time.Time) engine.Event {
 func TestRecorderKeepsTheNewest(t *testing.T) {
 	r := NewRecorder(2)
 	at := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
-	st := engine.State{At: at}
+	st := engine.State{At: at, System: engine.SystemUnknown}
 	for i, id := range []string{"a", "b", "c"} {
 		if err := r.After(st, []engine.Event{endedEvent(id, at.Add(time.Duration(i)*time.Minute))}); err != nil {
 			t.Fatal(err)
@@ -126,18 +126,18 @@ func TestRecorderKeepsTheNewest(t *testing.T) {
 func TestSnapshotsAreImmutable(t *testing.T) {
 	r := NewRecorder(5)
 	at := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := r.After(engine.State{At: at}, []engine.Event{endedEvent("a", at)}); err != nil {
+	if err := r.After(engine.State{At: at, System: engine.SystemUnknown}, []engine.Event{endedEvent("a", at)}); err != nil {
 		t.Fatal(err)
 	}
 	s := r.Snapshot()
 	bal := engine.Event{Type: engine.EventDrawBalanced, At: at, Balanced: &engine.DrawBalanced{DrawID: "a", EndedAt: at}}
-	if err := r.After(engine.State{At: at, Tanks: []engine.TankState{{DeviceID: "t", State: "unknown"}}}, []engine.Event{bal}); err != nil {
+	if err := r.After(engine.State{At: at, System: engine.SystemUnknown, Tanks: []engine.TankState{{DeviceID: "t", State: "unknown"}}}, []engine.Event{bal}); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.Draws) != 1 || s.Draws[0].Balanced != nil || len(s.Tanks) != 0 || len(s.TankIDs) != 0 {
 		t.Errorf("an old snapshot changed: %+v", s)
 	}
-	if err := r.After(engine.State{At: at}, []engine.Event{endedEvent("b", at)}); err != nil {
+	if err := r.After(engine.State{At: at, System: engine.SystemUnknown}, []engine.Event{endedEvent("b", at)}); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.Draws) != 1 {
@@ -150,7 +150,7 @@ func TestRecorderBehaviour(t *testing.T) {
 	r := NewRecorder(5)
 	at := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i, id := range []string{"a", "b", "c"} {
-		_ = r.After(engine.State{At: at}, []engine.Event{endedEvent(id, at.Add(time.Duration(i)*time.Minute))})
+		_ = r.After(engine.State{At: at, System: engine.SystemUnknown}, []engine.Event{endedEvent(id, at.Add(time.Duration(i)*time.Minute))})
 	}
 	r.Behaviour([]byte(`{"x":1}`), at, 1)
 	s := r.Snapshot()
@@ -165,7 +165,7 @@ func TestTrimmedDrawsHaveNoSpareCapacity(t *testing.T) {
 	r := NewRecorder(2)
 	at := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i, id := range []string{"a", "b", "c"} {
-		_ = r.After(engine.State{At: at}, []engine.Event{endedEvent(id, at.Add(time.Duration(i)*time.Minute))})
+		_ = r.After(engine.State{At: at, System: engine.SystemUnknown}, []engine.Event{endedEvent(id, at.Add(time.Duration(i)*time.Minute))})
 	}
 	if d := r.Snapshot().Draws; cap(d) != len(d) {
 		t.Errorf("len %d, cap %d", len(d), cap(d))
@@ -181,14 +181,14 @@ func TestTrimmedDrawsHaveNoSpareCapacity(t *testing.T) {
 func TestFailedAfterChangesNothing(t *testing.T) {
 	r := NewRecorder(5)
 	at := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
-	good := engine.State{At: at, Tanks: []engine.TankState{{DeviceID: "t", State: "unknown"}}}
+	good := engine.State{At: at, System: engine.SystemUnknown, Tanks: []engine.TankState{{DeviceID: "t", State: "unknown"}}}
 	if err := r.After(good, []engine.Event{endedEvent("a", at)}); err != nil {
 		t.Fatal(err)
 	}
 	before := r.Snapshot()
 	// The state and the tanks encode; the draw doesn't (NaN litres), so
 	// After fails after they are made.
-	next := engine.State{At: at.Add(time.Minute), Tanks: []engine.TankState{{DeviceID: "t", State: "unknown"}, {DeviceID: "u", State: "unknown"}}}
+	next := engine.State{At: at.Add(time.Minute), System: engine.SystemUnknown, Tanks: []engine.TankState{{DeviceID: "t", State: "unknown"}, {DeviceID: "u", State: "unknown"}}}
 	badDraw := endedEvent("b", at)
 	badDraw.Ended.Litres = math.NaN()
 	if err := r.After(next, []engine.Event{badDraw}); err == nil {
