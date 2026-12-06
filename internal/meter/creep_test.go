@@ -218,3 +218,28 @@ func TestAnOrdinaryDrawBreaksTheRun(t *testing.T) {
 		t.Errorf("a run across an ordinary draw made %d flows, want none", n)
 	}
 }
+
+// TakeCreep copies what it takes: the settling litre, with its closed
+// time, the candidates and the flow are the new consumer's own, so neither
+// consumer can change the other's (tanktemp's review of #32).
+func TestTakeCreepCopies(t *testing.T) {
+	closed := int64(15000)
+	old := &Consumer{
+		pend:  &counted{at: t0, pulses: 1, k: 1, closed: &closed, long: true},
+		cands: []time.Time{t0.Add(-5 * time.Minute)},
+		flow:  &flowState{f: ContinuousFlow{Since: t0, Last: t0, Litres: 1}, secPerL: []float64{300}},
+	}
+	c := &Consumer{}
+	c.TakeCreep(old)
+	if c.pend == nil || c.pend.closed == nil || *c.pend.closed != 15000 || !c.pend.long || !c.pend.at.Equal(t0) {
+		t.Fatalf("taken pend %+v, want old's, closed 15000", c.pend)
+	}
+	*old.pend.closed = 1
+	old.cands[0] = t0
+	old.flow.secPerL[0] = 1
+	old.flow.f.Litres = 9
+	if *c.pend.closed != 15000 || c.pend == old.pend || !c.cands[0].Equal(t0.Add(-5*time.Minute)) ||
+		c.flow.secPerL[0] != 300 || c.flow.f.Litres != 1 {
+		t.Errorf("the taken state shares old's: pend %+v closed %d, cands %v, flow %+v", c.pend, *c.pend.closed, c.cands, c.flow)
+	}
+}
