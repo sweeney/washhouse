@@ -613,3 +613,30 @@ func TestADrawsDipDoesNotSetCold(t *testing.T) {
 		t.Errorf("after the draw has settled: %s, want cooling", s)
 	}
 }
+
+// A reload carries cold's held judgement as well as the room: inside the
+// hysteresis band (cold_on_k < d ≤ cold_on_k + cold_margin_k) the room
+// alone would judge cooling afresh, and a reload would turn a held cold
+// into cooling (tanktemp's review of #25).
+func TestAReloadKeepsColdInsideTheBand(t *testing.T) {
+	c := quickRoom()
+	e := newEngine(t, c)
+	sweepBoth(t, e, t0, t0.Add(time.Minute), 30*time.Second, steady(20), nil)
+	mid := warmest(t, e)
+	at := t0.Add(90 * time.Second)
+	sweepBoth(t, e, at, at.Add(9*time.Minute), 30*time.Second, steady(20), func(time.Time) float64 { return mid - (c.ColdOnK - 1) })
+	band := mid - (c.ColdOnK + c.ColdMarginK/2)
+	at = at.Add(10 * time.Minute)
+	sweepBoth(t, e, at, at.Add(9*time.Minute), 30*time.Second, steady(20), func(time.Time) float64 { return band })
+	if s := e.State().System; s != SystemCold {
+		t.Fatalf("inside the band: %s, want cold held", s)
+	}
+	at = at.Add(9 * time.Minute)
+	n := newEngine(t, c)
+	n.TakeSystem(e)
+	n.Ambient(at, band) // the reload's replay
+	ev := changes(sweepBoth(t, n, at.Add(30*time.Second), at.Add(7*time.Minute), 30*time.Second, steady(20), func(time.Time) float64 { return band }))
+	if len(ev) != 1 || ev[0].System.State != SystemCold {
+		t.Errorf("after the reload, inside the band: changes %+v, want one to cold", ev)
+	}
+}
