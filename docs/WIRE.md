@@ -730,9 +730,12 @@ or vanished.
 - **A behaviour reload is a restart** of everything below, though the
   process and its status carry on: when washhouse applies a changed
   behaviour document (on SIGHUP), its engine starts again, so a draw
-  running at the reload is cut as above, and so is a continuous flow (its
-  `continuous_flow_ended` never comes, and the creep starts again as lone
-  litres). The next state comes from the new engine. It is given the
+  running at the reload is cut as above, and so is a continuous flow: its
+  `continuous_flow_ended` never comes, and the creep's run starts again,
+  so its next four litres are published as one-litre draws (a consumer
+  counting draws as presence counts them) before a new continuous flow
+  starts at the fifth (Continuous flow). The next state comes from the
+  new engine. It is given the
   latest input on each topic, as a restart's retained messages would be,
   so these carry on:
   - the programmer, the room, tanktemp's status and each tank's estimate;
