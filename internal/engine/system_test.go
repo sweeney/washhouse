@@ -680,7 +680,7 @@ func TestAReloadKeepsTheCreep(t *testing.T) {
 		if len(flows) != 1 {
 			t.Fatalf("before the reload: %d continuous_flow_started, want 1", len(flows))
 		}
-		ev = append(ev, settle(e, m, start.Add(32*time.Minute))...)
+		settle(e, m, start.Add(32*time.Minute))
 		at := start.Add(33 * time.Minute)
 		n := reload(e, m, at)
 		after := m.drip(n, start.Add(35*time.Minute), 4)
