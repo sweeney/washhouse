@@ -324,18 +324,14 @@ func TestAStaleTankIsUnknownAtAnyInput(t *testing.T) {
 	at := last.Add(135 * time.Second)
 	for _, c := range []struct {
 		name string
-		// input gives e the input at at, and returns its events, or ok
-		// false for an input that returns none (Status, until #33).
-		input func(e *Engine, m *meterSim) (ev []Event, ok bool)
+		// input gives e the input at at and returns its events.
+		input func(e *Engine, m *meterSim) []Event
 	}{
-		{"a status", func(e *Engine, _ *meterSim) ([]Event, bool) {
-			// TODO(#36): Status returns its events once #36 is merged; then
-			// check them here too, as for the meter message.
-			e.Status(tanktemp.Status{Online: true, Event: tanktemp.EventHeartbeat, Timestamp: &at, Ready: true})
-			return nil, false
+		{"a status", func(e *Engine, _ *meterSim) []Event {
+			return e.Status(tanktemp.Status{Online: true, Event: tanktemp.EventHeartbeat, Timestamp: &at, Ready: true})
 		}},
-		{"a meter message", func(e *Engine, m *meterSim) ([]Event, bool) {
-			return e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen)), true
+		{"a meter message", func(e *Engine, m *meterSim) []Event {
+			return e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen))
 		}},
 	} {
 		e, m := newEngine(t, faultCfg()), &meterSim{since: t0.Add(-time.Hour)}
@@ -344,15 +340,12 @@ func TestAStaleTankIsUnknownAtAnyInput(t *testing.T) {
 		if s := e.State(); s.Tanks[0].State != thermal.StateCooling || s.Tanks[1].State != thermal.StateCooling {
 			t.Fatalf("%s: setup: tanks %s and %s, want both cooling", c.name, s.Tanks[0].State, s.Tanks[1].State)
 		}
-		ev, ok := c.input(e, m)
+		ev := c.input(e, m)
 		for _, tk := range e.State().Tanks {
 			if tk.Fault == nil || tk.Fault.Reason != FaultStale || tk.State != thermal.StateUnknown || tk.PowerKW != nil {
 				t.Errorf("%s: %s is %s, power %s, fault %+v: want unknown, no power, a stale fault", c.name, tk.DeviceID,
 					tk.State, fm(tk.PowerKW, "%.3f"), tk.Fault)
 			}
-		}
-		if !ok {
-			continue
 		}
 		changed := ofType(ev, EventTankStateChanged)
 		if len(changed) != 2 {
