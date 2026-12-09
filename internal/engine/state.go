@@ -40,7 +40,7 @@ type State struct {
 	// SweepPending: the latest input is part of a tanktemp sweep that is
 	// still arriving (its meter reading, or one tank's state while another
 	// that isn't stale, or any after an outage, hasn't swept at that time
-	// yet: sweeney/washhouse#34). Not on the wire: the
+	// yet; sweeney/washhouse#34). Not on the wire: the
 	// publisher holds the state until the sweep is in, so one state goes
 	// out per sweep (the owner, 24 Nov 2026).
 	SweepPending bool

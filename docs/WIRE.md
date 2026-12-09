@@ -81,19 +81,24 @@ is tanktemp's (statehouse's tanktemp adapter would parse it).
 same as tanktemp's. tanktemp sends each sweep as separate messages with one
 timestamp (the meter's reading, then each tank's state); State waits until
 every tank that isn't stale has sent its state for that sweep, so it goes
-out once per sweep, complete. On the first sweep after tanktemp has sent
-none for longer than `thermal.stale_after` (an outage, or a restart), it
-waits for every tank it has heard from, stale or not: they come back
-together, and a tank that is stale only because of the outage is
-expected in that sweep. If a tank's state for a sweep never comes (a
+out once per sweep, complete, unless an input in the sweep makes an event
+(below). On the first sweep after tanktemp has sent none for longer than
+`thermal.stale_after` (an outage, or a restart that long: a quick one is
+shorter), it waits for every tank it has heard from, stale or not: they
+come back together, and a tank that is stale only because of the outage
+is expected in that sweep. If a tank's state for a sweep never comes (a
 lost message, a tank whose clock isn't synced, a sweep cut short at
-shutdown), State is held for at most 2 minutes past the sweep's time
+shutdown, a tank taken out of tanktemp's config during an outage), State
+is held for at most 2 minutes past the sweep's time
 (`thermal.stale_after` in the behaviour document), so size a staleness
 window on State to that, not to the 30 s sweep. tanktemp's status or a
 programmer change ends a hold at once. Tank messages go out as each tank's own state
 arrives. A metered litre, or any event, publishes State at once (the state
 that drops `active_draw` follows `draw_ended` in the same publish), so
-during a draw it goes out with every litre too.
+during a draw it goes out with every litre too. That includes an event
+inside a sweep: after an outage, the first sweep's meter reading reports
+any draw made during it, so State goes out then, before the tanks'
+states are in, and again as they come in.
 
 **Don't de-duplicate on `timestamp` alone.** Two publishes of State can
 still share a `timestamp` with different content: a litre and a sweep in
@@ -787,7 +792,8 @@ or vanished.
 ## Changes
 
 - **2026-12-09, v1, a fix (not of shape):** State goes out once per sweep,
-  complete, on the first sweep after an outage too. That sweep waits for
+  complete, on the first sweep after an outage too, unless an input in it
+  makes an event, as on any sweep. That sweep waits for
   every tank washhouse has heard from (still bounded by
   `thermal.stale_after`), where before it waited only for tanks that
   weren't stale, which after an outage was none. Before, the first tank's
