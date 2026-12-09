@@ -19,7 +19,10 @@
 //   - Meter: a tanktemp meter message, to the meter consumer (package
 //     meter). Its draws become draw_started and draw_updated here, and the
 //     tracker's MeteredDraw; its continuous flows pass through.
-//   - Status: tanktemp's status, recorded (online, version).
+//   - Status: tanktemp's status, recorded (online, version). One with a
+//     timestamp moves event time on, so it returns what comes due then
+//     (a tank_lost or tank_restored, a system state change) like any
+//     other input (sweeney/washhouse#33).
 //   - BoilerEvent and BoilerSystem: the programmer's HW and CH. A switch
 //     event applies, and so does a system message that is a HEARTBEAT with
 //     ready true (boiler.System.ReadyHeartbeat, the one rule the draw

@@ -780,6 +780,13 @@ or vanished.
 
 ## Changes
 
+- **2026-12-09, v1, a fix (not of shape):** a `tank_restored` or
+  `tank_lost` that comes due when tanktemp's status is the next input
+  (between sweeps, often just after an outage) is sent. Before, it was
+  dropped there and never sent at all, so a consumer could see a
+  cylinder's `fault` clear with no `tank_restored`.
+  sweeney/washhouse#33.
+
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps a
   drip's creep run and continuous flow, and a litre still being settled:
   a drip running then no longer shows four one-litre draws after the

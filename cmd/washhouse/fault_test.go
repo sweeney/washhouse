@@ -75,6 +75,53 @@ func TestABlindTankOnHealthAndInTheLog(t *testing.T) {
 	}
 }
 
+// A restore that comes due on tanktemp's status, not on a sweep, is still
+// published and logged (sweeney/washhouse#33). right-bus-lost: reading
+// again from 46:53:23, so restored from 46:55:23 (tank_restore_after 2m).
+// The recording stops just short of that, and a status heartbeat is the
+// first input after it.
+func TestARestoreOnAStatusIsPublished(t *testing.T) {
+	var logged bytes.Buffer
+	lc := localConfig{MQTT: mqttConfig{BaseTopic: "water/hot", TanktempTopic: "water/hot/tanktemp", BoilerTopic: "energy/boiler/sensor"}}
+	fake, c := &mqttpubtest.Fake{}, &clock{}
+	s, err := newService(lc, exampleDoc(t, nil), fake, c.now, log.New(&logged, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	since := start.Add(30*time.Minute + 17*time.Second)
+	due := start.Add(46*time.Hour + 55*time.Minute + 23*time.Second)
+	for _, l := range readLines(t, "../../testdata/fixtures/right-bus-lost.log.gz") {
+		if !l.at.Before(due) {
+			break
+		}
+		c.t = l.at
+		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+	}
+	at := due.Add(2 * time.Second)
+	c.t = at
+	s.handle(mqttpub.Received{Topic: "water/hot/tanktemp/status", Payload: []byte(`{"online":true,"event":"HEARTBEAT",` +
+		`"timestamp":"` + at.Format(time.RFC3339) + `","version":"fixture","ready":true,"uptime_s":425000,` +
+		`"tanks":["hot_water_cylinder_left","hot_water_cylinder_right"],"meters":["hot_water_meter"],` +
+		`"sensors_ok":10,"sensors_failed":0,"unexpected":[],"startup_problems":[]}`)})
+	if h := s.health(); h.feedErrors != 0 {
+		t.Fatalf("%d feed errors: the status wasn't taken", h.feedErrors)
+	}
+	var restored []washhouse.Event
+	for _, m := range fake.Snapshot() {
+		if e, err := washhouse.DecodeEvent([]byte(m.Payload)); m.Topic == "water/hot/events" && err == nil &&
+			e.Event == washhouse.EventTankRestored {
+			restored = append(restored, e)
+		}
+	}
+	if len(restored) != 1 || !restored[0].Timestamp.Equal(at) || !restored[0].TankRestored.LostSince.Equal(since) {
+		t.Errorf("tank_restored %d (%+v), want one at the status, %v, lost since %v", len(restored), restored, at, since)
+	}
+	if !strings.Contains(logged.String(), "hot_water_cylinder_right restored") {
+		t.Errorf("the restore isn't in the log:\n%s", logged.String())
+	}
+}
+
 // A behaviour reload carries the tanks' blind spells (TakeFaults), so a
 // reload mid-fault neither loses the fault nor declares the loss again
 // (sweeney/washhouse#27): tank_lost and tank_restored come once each, at

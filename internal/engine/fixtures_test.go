@@ -120,8 +120,7 @@ func feed(t *testing.T, e *Engine, name string, o feedOpts) run {
 				add(e.Meter(*m.Meter))
 			}
 		case m.Status != nil:
-			e.Status(*m.Status)
-			add(nil)
+			add(e.Status(*m.Status))
 		case m.BoilerEvent != nil:
 			add(e.BoilerEvent(*m.BoilerEvent))
 		case m.BoilerSystem != nil:

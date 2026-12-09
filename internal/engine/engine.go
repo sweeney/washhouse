@@ -560,8 +560,10 @@ func balancedOf(a draw.Attribution) DrawBalanced {
 }
 
 // Status takes a tanktemp status message. The last will says only that
-// tanktemp is offline.
-func (e *Engine) Status(s tanktemp.Status) {
+// tanktemp is offline. A status with a timestamp moves event time on, so
+// a tank's loss or restore, or the system state, can come due here: its
+// events are returned like any other input's (sweeney/washhouse#33).
+func (e *Engine) Status(s tanktemp.Status) []Event {
 	e.sweepAt = time.Time{} // no sweep's: it ends any hold
 	on := s.Online
 	st := TanktempStatus{Online: &on}
@@ -573,7 +575,7 @@ func (e *Engine) Status(s tanktemp.Status) {
 		e.advance(at) // a retained status can be old, as a programmer input
 	}
 	e.tanktemp = st
-	e.done(nil)
+	return e.done(nil)
 }
 
 // BoilerEvent takes a programmer switch event. It applies unless it is
