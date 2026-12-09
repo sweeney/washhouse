@@ -780,6 +780,15 @@ or vanished.
 
 ## Changes
 
+- **2026-12-09, v1, a fix (not of shape):** a cylinder whose sweeps stop
+  is `unknown` from the first input after `thermal.stale_after`, whatever
+  that input is, with its `tank_state_changed` (and `heating_ended` if it
+  was heating), as this document always said. Before, when tanktemp's
+  status or meter was that input, the cylinder was blind but still
+  `cooling` or `heating`. washhouse refused to send that, so the state,
+  the tanks and that input's events were all lost until the next sweep.
+  sweeney/washhouse#35.
+
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps a
   drip's creep run and continuous flow, and a litre still being settled:
   a drip running then no longer shows four one-litre draws after the

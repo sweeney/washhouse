@@ -75,6 +75,54 @@ func TestABlindTankOnHealthAndInTheLog(t *testing.T) {
 	}
 }
 
+// tanktemp's sweeps stop, and its status heartbeat 135 s after the last is
+// the input that crosses thermal.stale_after (2 min). Both tanks are
+// published blind and unknown, with the state beside them. Before, the
+// tanks were blind but still "cooling", the wire refused that, and the
+// whole publish for the input was dropped (sweeney/washhouse#35).
+func TestTanksGoingStaleOnAStatusArePublished(t *testing.T) {
+	s, fake, c := newTestService(t, "water/hot")
+	lastSweep := time.Date(2001, 1, 1, 0, 20, 0, 0, time.UTC)
+	for _, l := range readLines(t, "../../testdata/fixtures/right-bus-lost.log.gz") {
+		if l.at.After(lastSweep.Add(5 * time.Second)) { // after both tanks' 00:20:00 sweep
+			break
+		}
+		c.t = l.at
+		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+	}
+	at := lastSweep.Add(135 * time.Second)
+	c.t = at
+	before := len(fake.Snapshot())
+	s.handle(mqttpub.Received{Topic: "water/hot/tanktemp/status", Payload: []byte(`{"online":true,"event":"HEARTBEAT",` +
+		`"timestamp":"` + at.Format(time.RFC3339) + `","version":"fixture","ready":true,"uptime_s":257700,` +
+		`"tanks":["hot_water_cylinder_left","hot_water_cylinder_right"],"meters":["hot_water_meter"],` +
+		`"sensors_ok":10,"sensors_failed":0,"unexpected":[],"startup_problems":[]}`)})
+	if h := s.health(); h.publishErrors != 0 || h.feedErrors != 0 {
+		t.Fatalf("%d publish errors, %d feed errors, want none", h.publishErrors, h.feedErrors)
+	}
+	tanks, states := map[string]washhouse.Tank{}, 0
+	for _, m := range fake.Snapshot()[before:] {
+		switch {
+		case strings.HasPrefix(m.Topic, "water/hot/tank/"):
+			tk, err := washhouse.DecodeTank([]byte(m.Payload))
+			if err != nil {
+				t.Fatalf("%s: %v", m.Topic, err)
+			}
+			tanks[tk.DeviceID] = tk
+		case m.Topic == "water/hot/state":
+			states++
+		}
+	}
+	if len(tanks) != 2 || states != 1 {
+		t.Fatalf("published %d tank messages and %d states for the status, want both tanks and one state", len(tanks), states)
+	}
+	for id, tk := range tanks {
+		if tk.State != washhouse.StateUnknown || tk.Fault == nil || tk.Fault.Reason != washhouse.FaultStale {
+			t.Errorf("%s: state %s, fault %+v, want unknown with a stale fault", id, tk.State, tk.Fault)
+		}
+	}
+}
+
 // A behaviour reload carries the tanks' blind spells (TakeFaults), so a
 // reload mid-fault neither loses the fault nor declares the loss again
 // (sweeney/washhouse#27): tank_lost and tank_restored come once each, at
