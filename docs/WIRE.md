@@ -780,6 +780,17 @@ or vanished.
 
 ## Changes
 
+- **2026-12-09, v1, a fix (not of shape):** a cylinder whose sweeps stop
+  is `unknown` from the first input after `thermal.stale_after`, whatever
+  that input is, with its `tank_state_changed` (and `heating_ended` if it
+  was heating), as this document always said. Before, when tanktemp's
+  status or meter was that input, the cylinder was blind but still
+  `cooling` or `heating`. washhouse refused to send that, so the state,
+  the tanks and that input's events were all lost until the next sweep.
+  Those events are dated at that input, so they can fall between sweeps
+  (as at a programmer change, or a draw's start or end, already).
+  sweeney/washhouse#35.
+
 - **2026-12-09, v1, a fix (not of shape):** what comes due when
   tanktemp's status is the next input (between sweeps, often just after
   an outage) is sent. Before, a `tank_restored` or `tank_lost`, a

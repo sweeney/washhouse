@@ -44,6 +44,13 @@
 //   - Tick: event time moves on with no input (a draw, a continuous flow
 //     or a pending attribution can end; a tank can go stale).
 //
+// Every input, whatever it is, first settles any tank whose sweeps have
+// gone stale (or whose last sweep was refused) as unknown
+// (thermal.Tracker.ExpireStale), before the system is judged, so a tank
+// is never blind and still cooling or heating, and its change comes out
+// before the system's (sweeney/washhouse#35). Other tanks keep their
+// state until their own next sweep or a Tick.
+//
 // A last will is dated when boiler-sensor connected, so one that fires
 // while washhouse is listening is dated before the latest heartbeat and is
 // ignored like a retained one (quiet-night has one, 4 s before
