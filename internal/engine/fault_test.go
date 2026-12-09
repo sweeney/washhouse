@@ -201,6 +201,55 @@ func TestLostAndRestored(t *testing.T) {
 	}
 }
 
+// tanktemp's status moves event time on, so a tank_restored or tank_lost
+// can come due on one: the status returns it like any other input
+// (sweeney/washhouse#33). Before, Status judged the faults and dropped
+// what it found, and the slot was reset, so the event never went out.
+func TestATankRestoredOnAStatusIsSent(t *testing.T) {
+	e := newEngine(t, faultCfg())
+	sweepEvery(t, e, t0, t0.Add(time.Minute), 60, hot)
+	t1 := t0.Add(90 * time.Second)
+	sweepEvery(t, e, t1, t1.Add(10*time.Minute), 60, blindAt("not_present"))
+	t2 := t1.Add(10*time.Minute + 30*time.Second)
+	// Read again for 90 s: short of tank_restore_after (2 min).
+	if n := len(ofType(sweepEvery(t, e, t2, t2.Add(90*time.Second), 60, hot), EventTankRestored)); n != 0 {
+		t.Fatalf("%d tank_restored before tank_restore_after", n)
+	}
+	at := t2.Add(2*time.Minute + 5*time.Second) // before the next sweep
+	ev := e.Status(tanktemp.Status{Online: true, Event: tanktemp.EventHeartbeat, Timestamp: &at, Ready: true})
+	restored := ofType(ev, EventTankRestored)
+	if len(restored) != 1 {
+		t.Fatalf("the status returned %d tank_restored, want 1 (events %v)", len(restored), ev)
+	}
+	if x := restored[0]; !x.At.Equal(at) || x.Restored.DeviceID != right || !x.Restored.LostSince.Equal(t1) {
+		t.Errorf("tank_restored %+v at %v, want right's at %v, lost since %v", x.Restored, x.At, at, t1)
+	}
+	if f := e.State().Tanks[1].Fault; f != nil {
+		t.Errorf("after the status: fault %+v, want none", f)
+	}
+}
+
+// The same for tank_lost: a blind spell that reaches TankFaultAfter on a
+// status is declared there (sweeney/washhouse#33).
+func TestATankLostOnAStatusIsSent(t *testing.T) {
+	e := newEngine(t, faultCfg())
+	sweepEvery(t, e, t0, t0.Add(time.Minute), 60, hot)
+	t1 := t0.Add(90 * time.Second)
+	// Blind for 4 min 30 s: short of tank_fault_after (5 min).
+	if n := len(ofType(sweepEvery(t, e, t1, t1.Add(270*time.Second), 60, blindAt("bus_low")), EventTankLost)); n != 0 {
+		t.Fatalf("%d tank_lost before tank_fault_after", n)
+	}
+	at := t1.Add(5*time.Minute + 5*time.Second) // before the next sweep
+	ev := e.Status(tanktemp.Status{Online: true, Event: tanktemp.EventHeartbeat, Timestamp: &at, Ready: true})
+	lost := ofType(ev, EventTankLost)
+	if len(lost) != 1 {
+		t.Fatalf("the status returned %d tank_lost, want 1 (events %v)", len(lost), ev)
+	}
+	if x := lost[0]; !x.At.Equal(at) || x.Lost.DeviceID != right || !x.Lost.Since.Equal(t1) || x.Lost.Reason != FaultProbes {
+		t.Errorf("tank_lost %+v at %v, want right's at %v, since %v, for probes", x.Lost, x.At, at, t1)
+	}
+}
+
 // A blind spell shorter than TankFaultAfter sends nothing and leaves no
 // fault behind.
 func TestABriefBlipIsNotALoss(t *testing.T) {
