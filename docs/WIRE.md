@@ -787,6 +787,8 @@ or vanished.
   status or meter was that input, the cylinder was blind but still
   `cooling` or `heating`. washhouse refused to send that, so the state,
   the tanks and that input's events were all lost until the next sweep.
+  Those events are dated at that input, so they can fall between sweeps
+  (as at a programmer change, or a draw's start or end, already).
   sweeney/washhouse#35.
 
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps a
