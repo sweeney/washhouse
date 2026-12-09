@@ -201,6 +201,55 @@ func TestLostAndRestored(t *testing.T) {
 	}
 }
 
+// tanktemp's status moves event time on, so a tank_restored or tank_lost
+// can come due on one: the status returns it like any other input
+// (sweeney/washhouse#33). Before, Status judged the faults and dropped
+// what it found, and the slot was reset, so the event never went out.
+func TestATankRestoredOnAStatusIsSent(t *testing.T) {
+	e := newEngine(t, faultCfg())
+	sweepEvery(t, e, t0, t0.Add(time.Minute), 60, hot)
+	t1 := t0.Add(90 * time.Second)
+	sweepEvery(t, e, t1, t1.Add(10*time.Minute), 60, blindAt("not_present"))
+	t2 := t1.Add(10*time.Minute + 30*time.Second)
+	// Read again for 90 s: short of tank_restore_after (2 min).
+	if n := len(ofType(sweepEvery(t, e, t2, t2.Add(90*time.Second), 60, hot), EventTankRestored)); n != 0 {
+		t.Fatalf("%d tank_restored before tank_restore_after", n)
+	}
+	at := t2.Add(2*time.Minute + 5*time.Second) // before the next sweep
+	ev := e.Status(tanktemp.Status{Online: true, Event: tanktemp.EventHeartbeat, Timestamp: &at, Ready: true})
+	restored := ofType(ev, EventTankRestored)
+	if len(restored) != 1 {
+		t.Fatalf("the status returned %d tank_restored, want 1 (events %v)", len(restored), ev)
+	}
+	if x := restored[0]; !x.At.Equal(at) || x.Restored.DeviceID != right || !x.Restored.LostSince.Equal(t1) {
+		t.Errorf("tank_restored %+v at %v, want right's at %v, lost since %v", x.Restored, x.At, at, t1)
+	}
+	if f := e.State().Tanks[1].Fault; f != nil {
+		t.Errorf("after the status: fault %+v, want none", f)
+	}
+}
+
+// The same for tank_lost: a blind spell that reaches TankFaultAfter on a
+// status is declared there (sweeney/washhouse#33).
+func TestATankLostOnAStatusIsSent(t *testing.T) {
+	e := newEngine(t, faultCfg())
+	sweepEvery(t, e, t0, t0.Add(time.Minute), 60, hot)
+	t1 := t0.Add(90 * time.Second)
+	// Blind for 4 min 30 s: short of tank_fault_after (5 min).
+	if n := len(ofType(sweepEvery(t, e, t1, t1.Add(270*time.Second), 60, blindAt("bus_low")), EventTankLost)); n != 0 {
+		t.Fatalf("%d tank_lost before tank_fault_after", n)
+	}
+	at := t1.Add(5*time.Minute + 5*time.Second) // before the next sweep
+	ev := e.Status(tanktemp.Status{Online: true, Event: tanktemp.EventHeartbeat, Timestamp: &at, Ready: true})
+	lost := ofType(ev, EventTankLost)
+	if len(lost) != 1 {
+		t.Fatalf("the status returned %d tank_lost, want 1 (events %v)", len(lost), ev)
+	}
+	if x := lost[0]; !x.At.Equal(at) || x.Lost.DeviceID != right || !x.Lost.Since.Equal(t1) || x.Lost.Reason != FaultProbes {
+		t.Errorf("tank_lost %+v at %v, want right's at %v, since %v, for probes", x.Lost, x.At, at, t1)
+	}
+}
+
 // A blind spell shorter than TankFaultAfter sends nothing and leaves no
 // fault behind.
 func TestABriefBlipIsNotALoss(t *testing.T) {
@@ -262,6 +311,63 @@ func TestAStaleTankIsBlind(t *testing.T) {
 	e.Status(tanktemp.Status{Online: false})
 	if f := e.State().Tanks[1].Fault; f == nil || f.Reason != FaultTanktempOffline {
 		t.Errorf("tanktemp offline: fault %+v, want tanktemp_offline", f)
+	}
+}
+
+// A tank whose sweeps stop goes unknown at the first input after
+// StaleAfter, whatever that input is, so it is never blind (a fault) and
+// "cooling" at once, which the wire refuses (sweeney/washhouse#35). In
+// production tanktemp's last sweep before an outage was 135 s before the
+// next input, its status heartbeat, and then its meter message.
+func TestAStaleTankIsUnknownAtAnyInput(t *testing.T) {
+	last := t0.Add(10 * time.Minute)
+	at := last.Add(135 * time.Second)
+	for _, c := range []struct {
+		name string
+		// input gives e the input at at and returns its events.
+		input func(e *Engine, m *meterSim) []Event
+	}{
+		{"a status", func(e *Engine, _ *meterSim) []Event {
+			return e.Status(tanktemp.Status{Online: true, Event: tanktemp.EventHeartbeat, Timestamp: &at, Ready: true})
+		}},
+		{"a meter message", func(e *Engine, m *meterSim) []Event {
+			return e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen))
+		}},
+	} {
+		e, m := newEngine(t, faultCfg()), &meterSim{since: t0.Add(-time.Hour)}
+		e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen)) // the baseline
+		sweepEvery(t, e, t0, last, 60, hot)
+		if s := e.State(); s.Tanks[0].State != thermal.StateCooling || s.Tanks[1].State != thermal.StateCooling {
+			t.Fatalf("%s: setup: tanks %s and %s, want both cooling", c.name, s.Tanks[0].State, s.Tanks[1].State)
+		}
+		ev := c.input(e, m)
+		for _, tk := range e.State().Tanks {
+			if tk.Fault == nil || tk.Fault.Reason != FaultStale || tk.State != thermal.StateUnknown || tk.PowerKW != nil {
+				t.Errorf("%s: %s is %s, power %s, fault %+v: want unknown, no power, a stale fault", c.name, tk.DeviceID,
+					tk.State, fm(tk.PowerKW, "%.3f"), tk.Fault)
+			}
+		}
+		changed := ofType(ev, EventTankStateChanged)
+		if len(changed) != 2 {
+			t.Fatalf("%s: tank_state_changed %+v, want both tanks cooling→unknown at %v", c.name, changed, at)
+		}
+		for _, x := range changed {
+			if x.Tank.Prev != thermal.StateCooling || x.Tank.State != thermal.StateUnknown || !x.At.Equal(at) {
+				t.Errorf("%s: %s %s→%s at %v, want cooling→unknown at %v", c.name, x.Tank.DeviceID, x.Tank.Prev, x.Tank.State, x.At, at)
+			}
+		}
+		// The tanks are settled before the system is judged, so their
+		// changes come first, as at a Tick, and a consumer never sees the
+		// system unknown while its tanks still say cooling.
+		var order []EventType
+		for _, x := range ev {
+			if x.Type == EventTankStateChanged || x.Type == EventSystemStateChanged {
+				order = append(order, x.Type)
+			}
+		}
+		if want := []EventType{EventTankStateChanged, EventTankStateChanged, EventSystemStateChanged}; !slices.Equal(order, want) {
+			t.Errorf("%s: events in the order %v, want %v", c.name, order, want)
+		}
 	}
 }
 

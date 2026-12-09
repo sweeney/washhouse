@@ -802,6 +802,33 @@ or vanished.
   same `timestamp`. A behaviour reload keeps whether the latest sweep
   was after an outage. sweeney/washhouse#34.
 
+- **2026-12-09, v1, a fix (not of shape):** a cylinder whose sweeps stop
+  is `unknown` from the first input after `thermal.stale_after`, whatever
+  that input is, with its `tank_state_changed` (and `heating_ended` if it
+  was heating), as this document always said. Before, when tanktemp's
+  status or meter was that input, the cylinder was blind but still
+  `cooling` or `heating`. washhouse refused to send that, so the state,
+  the tanks and that input's events were all lost until the next sweep.
+  Those events are dated at that input, so they can fall between sweeps
+  (as at a programmer change, or a draw's start or end, already).
+  sweeney/washhouse#35.
+
+- **2026-12-09, v1, a fix (not of shape):** what comes due when
+  tanktemp's status is the next input (between sweeps, often just after
+  an outage) is sent. Before, a `tank_restored` or `tank_lost`, a
+  `system_state_changed`, or a `tank_state_changed` from the
+  programmer's silence (its `heat_source` cleared) that came due there
+  was dropped and never sent, while State and the tank messages moved
+  on: a consumer could see a cylinder's `fault` clear with no
+  `tank_restored`, or the system's `state` change with no
+  `system_state_changed`. A status is now also time passing, as when
+  no input comes: a cylinder that has gone stale by it changes there
+  (`tank_state_changed`, and `heating_ended` if it was heating), before
+  the `system_state_changed` that follows from it, where the system's
+  `state` used to change first and the cylinder only at the next tick;
+  and a draw or continuous flow that has ended by it ends there.
+  sweeney/washhouse#33.
+
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps a
   drip's creep run and continuous flow, and a litre still being settled:
   a drip running then no longer shows four one-litre draws after the

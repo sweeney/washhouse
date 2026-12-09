@@ -76,6 +76,101 @@ func TestABlindTankOnHealthAndInTheLog(t *testing.T) {
 	}
 }
 
+// A restore that comes due on tanktemp's status, not on a sweep, is still
+// published and logged (sweeney/washhouse#33). right-bus-lost: reading
+// again from 46:53:23, so restored from 46:55:23 (tank_restore_after 2m).
+// The recording stops just short of that, and a status heartbeat is the
+// first input after it.
+func TestARestoreOnAStatusIsPublished(t *testing.T) {
+	var logged bytes.Buffer
+	lc := localConfig{MQTT: mqttConfig{BaseTopic: "water/hot", TanktempTopic: "water/hot/tanktemp", BoilerTopic: "energy/boiler/sensor"}}
+	fake, c := &mqttpubtest.Fake{}, &clock{}
+	s, err := newService(lc, exampleDoc(t, nil), fake, c.now, log.New(&logged, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	since := start.Add(30*time.Minute + 17*time.Second)
+	due := start.Add(46*time.Hour + 55*time.Minute + 23*time.Second)
+	for _, l := range readLines(t, "../../testdata/fixtures/right-bus-lost.log.gz") {
+		if !l.at.Before(due) {
+			break
+		}
+		c.t = l.at
+		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+	}
+	at := due.Add(2 * time.Second)
+	c.t = at
+	s.handle(mqttpub.Received{Topic: "water/hot/tanktemp/status", Payload: []byte(`{"online":true,"event":"HEARTBEAT",` +
+		`"timestamp":"` + at.Format(time.RFC3339) + `","version":"fixture","ready":true,"uptime_s":425000,` +
+		`"tanks":["hot_water_cylinder_left","hot_water_cylinder_right"],"meters":["hot_water_meter"],` +
+		`"sensors_ok":10,"sensors_failed":0,"unexpected":[],"startup_problems":[]}`)})
+	if h := s.health(); h.feedErrors != 0 {
+		t.Fatalf("%d feed errors: the status wasn't taken", h.feedErrors)
+	}
+	var restored []washhouse.Event
+	for _, m := range fake.Snapshot() {
+		if e, err := washhouse.DecodeEvent([]byte(m.Payload)); m.Topic == "water/hot/events" && err == nil &&
+			e.Event == washhouse.EventTankRestored {
+			restored = append(restored, e)
+		}
+	}
+	if len(restored) != 1 || !restored[0].Timestamp.Equal(at) || !restored[0].TankRestored.LostSince.Equal(since) {
+		t.Errorf("tank_restored %d (%+v), want one at the status, %v, lost since %v", len(restored), restored, at, since)
+	}
+	if !strings.Contains(logged.String(), "hot_water_cylinder_right restored") {
+		t.Errorf("the restore isn't in the log:\n%s", logged.String())
+	}
+}
+
+// tanktemp's sweeps stop, and its status heartbeat 135 s after the last is
+// the input that crosses thermal.stale_after (2 min). Both tanks are
+// published blind and unknown, with the state beside them. Before, the
+// tanks were blind but still "cooling", the wire refused that, and the
+// whole publish for the input was dropped (sweeney/washhouse#35).
+func TestTanksGoingStaleOnAStatusArePublished(t *testing.T) {
+	s, fake, c := newTestService(t, "water/hot")
+	lastSweep := time.Date(2001, 1, 1, 0, 20, 0, 0, time.UTC)
+	for _, l := range readLines(t, "../../testdata/fixtures/right-bus-lost.log.gz") {
+		if l.at.After(lastSweep.Add(5 * time.Second)) { // after both tanks' 00:20:00 sweep
+			break
+		}
+		c.t = l.at
+		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+	}
+	at := lastSweep.Add(135 * time.Second)
+	c.t = at
+	before := len(fake.Snapshot())
+	s.handle(mqttpub.Received{Topic: "water/hot/tanktemp/status", Payload: []byte(`{"online":true,"event":"HEARTBEAT",` +
+		`"timestamp":"` + at.Format(time.RFC3339) + `","version":"fixture","ready":true,"uptime_s":257700,` +
+		`"tanks":["hot_water_cylinder_left","hot_water_cylinder_right"],"meters":["hot_water_meter"],` +
+		`"sensors_ok":10,"sensors_failed":0,"unexpected":[],"startup_problems":[]}`)})
+	if h := s.health(); h.publishErrors != 0 || h.feedErrors != 0 {
+		t.Fatalf("%d publish errors, %d feed errors, want none", h.publishErrors, h.feedErrors)
+	}
+	tanks, states := map[string]washhouse.Tank{}, 0
+	for _, m := range fake.Snapshot()[before:] {
+		switch {
+		case strings.HasPrefix(m.Topic, "water/hot/tank/"):
+			tk, err := washhouse.DecodeTank([]byte(m.Payload))
+			if err != nil {
+				t.Fatalf("%s: %v", m.Topic, err)
+			}
+			tanks[tk.DeviceID] = tk
+		case m.Topic == "water/hot/state":
+			states++
+		}
+	}
+	if len(tanks) != 2 || states != 1 {
+		t.Fatalf("published %d tank messages and %d states for the status, want both tanks and one state", len(tanks), states)
+	}
+	for id, tk := range tanks {
+		if tk.State != washhouse.StateUnknown || tk.Fault == nil || tk.Fault.Reason != washhouse.FaultStale {
+			t.Errorf("%s: state %s, fault %+v, want unknown with a stale fault", id, tk.State, tk.Fault)
+		}
+	}
+}
+
 // After an outage, the first sweep back publishes one state, complete,
 // once both tanks' states are in: not one with the right tank missing and
 // then another (sweeney/washhouse#34). right-bus-lost to its 00:10:00

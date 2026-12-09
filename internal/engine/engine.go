@@ -211,10 +211,16 @@ func (e *Engine) TankState(st tanktemp.State) ([]Event, error) {
 	return e.done(ev), nil
 }
 
-// done finishes an input: the programmer's silence, the tanks' faults,
-// low_hot_water and the system state are judged at the new event time,
-// and the events are sorted.
+// done finishes an input: a tank whose sweeps have gone stale, the
+// programmer's silence, the tanks' faults, low_hot_water and the system
+// state are judged at the new event time, and the events are sorted. A
+// stale tank is settled as unknown whichever input moved event time past
+// its last sweep, so it is never blind and still cooling or heating
+// (sweeney/washhouse#35). That comes before the system is judged: sorted
+// is stable, so the tanks' changes come out before the system's, as at a
+// Tick.
 func (e *Engine) done(ev []Event) []Event {
+	ev = e.thermalEvents(ev, e.thermal.ExpireStale(e.now))
 	ev = e.boilerSilence(ev)
 	ev = e.judgeFaults(ev)
 	e.judgeLow()
@@ -597,8 +603,13 @@ func balancedOf(a draw.Attribution) DrawBalanced {
 }
 
 // Status takes a tanktemp status message. The last will says only that
-// tanktemp is offline.
-func (e *Engine) Status(s tanktemp.Status) {
+// tanktemp is offline. A status with a timestamp moves event time on, and
+// is then taken as time passing (Tick): what comes due by it (a draw's
+// end, a tank going stale, a tank's loss or restore, the programmer's
+// silence, the system state) is returned, the tanks' before the
+// system's (sweeney/washhouse#33; tanktemp's review of #36). The last
+// will moves no time.
+func (e *Engine) Status(s tanktemp.Status) []Event {
 	e.sweepAt = time.Time{} // no sweep's: it ends any hold
 	on := s.Online
 	st := TanktempStatus{Online: &on}
@@ -610,7 +621,7 @@ func (e *Engine) Status(s tanktemp.Status) {
 		e.advance(at) // a retained status can be old, as a programmer input
 	}
 	e.tanktemp = st
-	e.done(nil)
+	return e.Tick(e.now)
 }
 
 // BoilerEvent takes a programmer switch event. It applies unless it is

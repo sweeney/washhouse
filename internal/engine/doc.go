@@ -19,7 +19,12 @@
 //   - Meter: a tanktemp meter message, to the meter consumer (package
 //     meter). Its draws become draw_started and draw_updated here, and the
 //     tracker's MeteredDraw; its continuous flows pass through.
-//   - Status: tanktemp's status, recorded (online, version).
+//   - Status: tanktemp's status, recorded (online, version). One with a
+//     timestamp moves event time on and is then taken as time passing
+//     (Tick), so it returns anything a tick would send: a tank going
+//     stale, a tank_lost or tank_restored, the programmer's silence, a
+//     system state change, a draw's end (sweeney/washhouse#33). The last
+//     will has no timestamp and moves no time.
 //   - BoilerEvent and BoilerSystem: the programmer's HW and CH. A switch
 //     event applies, and so does a system message that is a HEARTBEAT with
 //     ready true (boiler.System.ReadyHeartbeat, the one rule the draw
@@ -38,6 +43,13 @@
 //   - Ambient: a boiler-room temperature, for the tracker's loss fit.
 //   - Tick: event time moves on with no input (a draw, a continuous flow
 //     or a pending attribution can end; a tank can go stale).
+//
+// Every input, whatever it is, first settles any tank whose sweeps have
+// gone stale (or whose last sweep was refused) as unknown
+// (thermal.Tracker.ExpireStale), before the system is judged, so a tank
+// is never blind and still cooling or heating, and its change comes out
+// before the system's (sweeney/washhouse#35). Other tanks keep their
+// state until their own next sweep or a Tick.
 //
 // A last will is dated when boiler-sensor connected, so one that fires
 // while washhouse is listening is dated before the latest heartbeat and is

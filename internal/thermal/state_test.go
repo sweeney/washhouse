@@ -122,6 +122,62 @@ func TestStaleIsUnknown(t *testing.T) {
 	}
 }
 
+// ExpireStale settles a tank whose last sweep has gone stale, as Tick
+// does, and nothing else: a tank still fresh keeps its state until its own
+// next sweep or a Tick, even where a Tick would move it on. The engine
+// calls it at every input, so a tank goes unknown at whichever input
+// crosses StaleAfter (sweeney/washhouse#35).
+func TestExpireStaleSettlesOnlyStaleTanks(t *testing.T) {
+	cfg := planConfig()
+	s := newSynth(t)
+	tr := newTracker(t, cfg)
+	_, leftC := s.ramp(tr, left, t0, 15*time.Minute, 30*time.Second, 40, 3) // heating
+	_, rightC := s.ramp(tr, right, t0, 15*time.Minute, 30*time.Second, 50, -0.1)
+	// A draw. The left tank's sweeps stop a minute into it, the right's
+	// run to its end, so only the left is stale once the draw has settled.
+	start := t0.Add(15 * time.Minute)
+	tr.MeteredDraw(start, true)
+	_, _ = s.ramp(tr, left, start, 70*time.Second, 10*time.Second, leftC, -20)
+	_, _ = s.ramp(tr, right, start, 2*time.Minute, 10*time.Second, rightC, -20)
+	end := start.Add(2 * time.Minute)
+	tr.MeteredDraw(end, false)
+	at := end.Add(cfg.DrawSettle + time.Second) // the draw has settled
+	if l, r := mustStatus(t, tr, left), mustStatus(t, tr, right); at.Sub(l.At) <= cfg.StaleAfter || at.Sub(r.At) > cfg.StaleAfter ||
+		l.State != StateDrawing || r.State != StateDrawing {
+		t.Fatalf("setup: left %s at %v, right %s at %v: want both drawing, only the left stale at %v", l.State, l.At, r.State, r.At, at)
+	}
+
+	ev := tr.ExpireStale(at)
+	if st := lastState(t, tr, left); st != StateUnknown {
+		t.Errorf("left %s, want unknown: its last sweep is stale", st)
+	}
+	sc, he := ofType(ev, EventStateChanged), ofType(ev, EventHeatingEnded)
+	if len(sc) != 1 || sc[0].DeviceID != left || sc[0].Prev != StateDrawing || sc[0].State != StateUnknown || !sc[0].At.Equal(at) ||
+		len(he) != 1 || he[0].DeviceID != left || he[0].PowerKW != nil {
+		t.Errorf("events %+v, want the left's drawing→unknown at %v and its heating_ended, nothing for the right", ev, at)
+	}
+	// Still drawing, past the draw's settle: that is for the right tank's
+	// next sweep (or a Tick) to judge, not ExpireStale.
+	if st := lastState(t, tr, right); st != StateDrawing {
+		t.Errorf("right %s, want drawing: ExpireStale moved a fresh tank on", st)
+	}
+	if ev := tr.ExpireStale(at); len(ev) != 0 {
+		t.Errorf("again at the same time: %+v, want nothing", ev)
+	}
+	// The control: a Tick does judge the right tank, so the check above
+	// can fail.
+	ev = tr.Tick(at)
+	var rightChanged []Event
+	for _, e := range ofType(ev, EventStateChanged) {
+		if e.DeviceID == right {
+			rightChanged = append(rightChanged, e)
+		}
+	}
+	if len(rightChanged) != 1 || rightChanged[0].Prev != StateDrawing || lastState(t, tr, right) != StateCooling {
+		t.Errorf("Tick: right %s, events %+v: want its drawing→cooling", lastState(t, tr, right), ev)
+	}
+}
+
 // Fewer than MinProbes usable probes (after the excluded roles) is unknown.
 func TestTooFewProbesIsUnknown(t *testing.T) {
 	s := newSynth(t)
