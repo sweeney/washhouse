@@ -207,10 +207,12 @@ func (e *Engine) TankState(st tanktemp.State) ([]Event, error) {
 
 // done finishes an input: a tank whose sweeps have gone stale, the
 // programmer's silence, the tanks' faults, low_hot_water and the system
-// state are judged at the new event time, and the events are sorted. The
-// stale tanks come first, so a tank judgeFaults finds blind is already
-// unknown, whichever input moved event time past its last sweep
-// (sweeney/washhouse#35).
+// state are judged at the new event time, and the events are sorted. A
+// stale tank is settled as unknown whichever input moved event time past
+// its last sweep, so it is never blind and still cooling or heating
+// (sweeney/washhouse#35). That comes before the system is judged: sorted
+// is stable, so the tanks' changes come out before the system's, as at a
+// Tick.
 func (e *Engine) done(ev []Event) []Event {
 	ev = e.thermalEvents(ev, e.thermal.ExpireStale(e.now))
 	ev = e.boilerSilence(ev)

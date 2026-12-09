@@ -280,6 +280,8 @@ func TestAStaleTankIsUnknownAtAnyInput(t *testing.T) {
 		input func(e *Engine, m *meterSim) (ev []Event, ok bool)
 	}{
 		{"a status", func(e *Engine, _ *meterSim) ([]Event, bool) {
+			// TODO(#36): Status returns its events once #36 is merged; then
+			// check them here too, as for the meter message.
 			e.Status(tanktemp.Status{Online: true, Event: tanktemp.EventHeartbeat, Timestamp: &at, Ready: true})
 			return nil, false
 		}},
@@ -304,9 +306,25 @@ func TestAStaleTankIsUnknownAtAnyInput(t *testing.T) {
 			continue
 		}
 		changed := ofType(ev, EventTankStateChanged)
-		if len(changed) != 2 || changed[0].Tank.Prev != thermal.StateCooling || changed[0].Tank.State != thermal.StateUnknown ||
-			changed[1].Tank.State != thermal.StateUnknown || !changed[0].At.Equal(at) {
-			t.Errorf("%s: tank_state_changed %+v, want both tanks cooling→unknown at %v", c.name, changed, at)
+		if len(changed) != 2 {
+			t.Fatalf("%s: tank_state_changed %+v, want both tanks cooling→unknown at %v", c.name, changed, at)
+		}
+		for _, x := range changed {
+			if x.Tank.Prev != thermal.StateCooling || x.Tank.State != thermal.StateUnknown || !x.At.Equal(at) {
+				t.Errorf("%s: %s %s→%s at %v, want cooling→unknown at %v", c.name, x.Tank.DeviceID, x.Tank.Prev, x.Tank.State, x.At, at)
+			}
+		}
+		// The tanks are settled before the system is judged, so their
+		// changes come first, as at a Tick, and a consumer never sees the
+		// system unknown while its tanks still say cooling.
+		var order []EventType
+		for _, x := range ev {
+			if x.Type == EventTankStateChanged || x.Type == EventSystemStateChanged {
+				order = append(order, x.Type)
+			}
+		}
+		if want := []EventType{EventTankStateChanged, EventTankStateChanged, EventSystemStateChanged}; !slices.Equal(order, want) {
+			t.Errorf("%s: events in the order %v, want %v", c.name, order, want)
 		}
 	}
 }
