@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"log"
 	"strings"
 	"testing"
@@ -72,6 +73,56 @@ func TestABlindTankOnHealthAndInTheLog(t *testing.T) {
 	}
 	if n, m := strings.Count(out, "hot_water_cylinder_right lost"), strings.Count(out, "hot_water_cylinder_right restored"); n != 1 || m != 1 {
 		t.Errorf("logged the loss %d times and the restore %d, want once each:\n%s", n, m, out)
+	}
+}
+
+// After an outage, the first sweep back publishes one state, complete,
+// once both tanks' states are in: not one with the right tank missing and
+// then another (sweeney/washhouse#34). right-bus-lost to its 00:10:00
+// sweep; then tanktemp is silent, the clock ticking as it does live, until
+// its 00:20:00 sweep.
+func TestTheFirstSweepAfterAnOutagePublishesOneState(t *testing.T) {
+	s, fake, c := newTestService(t, "water/hot")
+	lines := readLines(t, "../../testdata/fixtures/right-bus-lost.log.gz")
+	down, back := time.Date(2001, 1, 1, 0, 10, 5, 0, time.UTC), time.Date(2001, 1, 1, 0, 20, 0, 0, time.UTC)
+	i := 0
+	for ; lines[i].at.Before(down); i++ {
+		c.t = lines[i].at
+		s.handle(mqttpub.Received{Topic: lines[i].topic, Payload: lines[i].payload})
+	}
+	for c.t = down.Add(30 * time.Second); c.t.Before(back); c.t = c.t.Add(30 * time.Second) {
+		s.tick()
+	}
+	for lines[i].at.Before(back) {
+		i++ // the outage: tanktemp sends nothing
+	}
+	before := len(fake.Snapshot())
+	for ; !lines[i].at.After(back.Add(5 * time.Second)); i++ { // its meter reading and both tanks' states
+		c.t = lines[i].at
+		s.handle(mqttpub.Received{Topic: lines[i].topic, Payload: lines[i].payload})
+	}
+	var states []washhouse.State
+	for _, m := range fake.Snapshot()[before:] {
+		if m.Topic == "water/hot/state" {
+			st, err := washhouse.DecodeState([]byte(m.Payload))
+			if err != nil {
+				t.Fatal(err)
+			}
+			states = append(states, st)
+		}
+	}
+	if len(states) != 1 {
+		var parts []string
+		for _, st := range states {
+			parts = append(parts, fmt.Sprintf("partial %+v", st.Partial))
+		}
+		t.Fatalf("%d states for the sweep, want 1 (%s)", len(states), strings.Join(parts, "; "))
+	}
+	if st := states[0]; !st.Timestamp.Equal(back) || st.Partial != nil || len(st.Tanks) != 2 {
+		t.Errorf("the state at %v, partial %+v: want both tanks' sweep at %v, no partial", st.Timestamp, st.Partial, back)
+	}
+	if h := s.health(); h.publishErrors != 0 {
+		t.Errorf("%d publish errors", h.publishErrors)
 	}
 }
 

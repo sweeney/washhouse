@@ -83,6 +83,11 @@ type Engine struct {
 	// sweepAt is the time of the tanktemp sweep the latest input was part
 	// of (its meter reading or a tank's state); zero if it was no sweep's.
 	sweepAt time.Time
+	// lastSweep is the latest sweep's time, never cleared; afterOutage says
+	// the latest sweep came more than Thermal.StaleAfter after the one
+	// before it (or is the first), so every tank is expected in it.
+	lastSweep   time.Time
+	afterOutage bool
 }
 
 // tankSlot is one cylinder's model and its latest sweep.
@@ -186,7 +191,7 @@ func (e *Engine) TankState(st tanktemp.State) ([]Event, error) {
 	sw, err := slot.model.Sweep(st)
 	slot.seen = true
 	slot.errs = errorsOf(st)
-	e.sweepAt = st.Timestamp // a refused state still counts for its sweep
+	e.inSweep(st.Timestamp) // a refused state still counts for its sweep
 	if err != nil {
 		slot.ok = false
 		slot.last = tank.Sweep{DeviceID: st.DeviceID, At: st.Timestamp, ClockSynced: st.ClockSynced,
@@ -344,7 +349,7 @@ func (e *Engine) Meter(m tanktemp.Meter) []Event {
 		}
 		e.sweepAt = time.Time{}
 		if m.Trigger == tanktemp.TriggerSweep && m.ClockSynced {
-			e.sweepAt = m.Timestamp
+			e.inSweep(m.Timestamp)
 		}
 	}
 	out := e.meterEvents(nil, ev)
@@ -491,8 +496,24 @@ func (e *Engine) learnOutlet(r draw.Result) {
 	}
 }
 
+// inSweep notes that the latest input is part of tanktemp's sweep at at.
+// The first input of each sweep says whether it comes after an outage:
+// more than Thermal.StaleAfter after the sweep before it. The first sweep
+// of all counts as one, as its gap from the zero time is the longest
+// Duration; it changes nothing, since no tank has been heard from yet.
+func (e *Engine) inSweep(at time.Time) {
+	e.sweepAt = at
+	if at.After(e.lastSweep) {
+		e.afterOutage = at.Sub(e.lastSweep) > e.cfg.Thermal.StaleAfter
+		e.lastSweep = at
+	}
+}
+
 // sweepPending says whether the sweep the latest input was part of is
 // still arriving: a tank that isn't stale hasn't swept at its time yet.
+// After an outage every tank heard from is waited for, stale or not: they
+// come back together, in this sweep (sweeney/washhouse#34). Otherwise a
+// stale tank isn't, so one that has gone silent can't hold every sweep.
 // The hold lasts at most Thermal.StaleAfter past the sweep's time (event
 // time moves on with later inputs and the clock's ticks), and tanktemp's
 // status or the programmer end it at once (sweepAt cleared), so a sweep
@@ -507,7 +528,8 @@ func (e *Engine) sweepPending() bool {
 		if !slot.seen {
 			continue // never heard: nothing to wait for
 		}
-		if at := slot.last.At; at.Before(e.sweepAt) && e.sweepAt.Sub(at) <= e.cfg.Thermal.StaleAfter {
+		at := slot.last.At
+		if at.Before(e.sweepAt) && (e.afterOutage || e.sweepAt.Sub(at) <= e.cfg.Thermal.StaleAfter) {
 			return true
 		}
 	}

@@ -81,7 +81,11 @@ is tanktemp's (statehouse's tanktemp adapter would parse it).
 same as tanktemp's. tanktemp sends each sweep as separate messages with one
 timestamp (the meter's reading, then each tank's state); State waits until
 every tank that isn't stale has sent its state for that sweep, so it goes
-out once per sweep, complete. If a tank's state for a sweep never comes (a
+out once per sweep, complete. On the first sweep after tanktemp has sent
+none for longer than `thermal.stale_after` (an outage, or a restart), it
+waits for every tank it has heard from, stale or not: they come back
+together, and a tank that is stale only because of the outage is
+expected in that sweep. If a tank's state for a sweep never comes (a
 lost message, a tank whose clock isn't synced, a sweep cut short at
 shutdown), State is held for at most 2 minutes past the sweep's time
 (`thermal.stale_after` in the behaviour document), so size a staleness
@@ -779,6 +783,15 @@ or vanished.
   (Continuous flow); `litres_since_start` starts at 0.
 
 ## Changes
+
+- **2026-12-09, v1, a fix (not of shape):** State goes out once per sweep,
+  complete, on the first sweep after an outage too. That sweep waits for
+  every tank washhouse has heard from (still bounded by
+  `thermal.stale_after`), where before it waited only for tanks that
+  weren't stale, which after an outage was none. Before, the first tank's
+  state after the outage published State with the others `missing` from
+  `partial`, and the next tank's published it again, complete, at the
+  same `timestamp`. sweeney/washhouse#34.
 
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps a
   drip's creep run and continuous flow, and a litre still being settled:
