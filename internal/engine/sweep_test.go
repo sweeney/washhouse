@@ -122,6 +122,48 @@ func TestSweepPendingAfterAnOutageIsBounded(t *testing.T) {
 	}
 }
 
+// Real gaps between tanktemp's sweeps land near StaleAfter (2 min), not
+// at an hour: these are gaps seen on the wire (tanktemp's review of #38).
+// Up to StaleAfter every tank is still fresh, so the normal rule waits for
+// them; past it the outage rule does. Either way the sweep's state waits
+// for the right tank, and the two rules hand over at StaleAfter.
+func TestSweepPendingAcrossTheOutageThreshold(t *testing.T) {
+	for _, c := range []struct {
+		gap    time.Duration
+		outage bool
+	}{
+		{2 * time.Minute, false},  // a few sweeps lost: the normal rule
+		{150 * time.Second, true}, // just past the threshold: the outage rule
+		{211 * time.Second, true}, // a short Wi-Fi drop
+		{450 * time.Second, true},
+	} {
+		e := newEngine(t, planConfig())
+		if e.cfg.Thermal.StaleAfter != 2*time.Minute {
+			t.Fatalf("StaleAfter %v: the gaps are set against 2 min", e.cfg.Thermal.StaleAfter)
+		}
+		m := &meterSim{since: t0.Add(-time.Hour)}
+		lowFeed(t, e, t0, rightLow)
+		at := t0.Add(c.gap)
+		e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen))
+		if e.afterOutage != c.outage {
+			t.Errorf("a %v gap: after an outage %v, want %v", c.gap, e.afterOutage, c.outage)
+		}
+		if _, err := e.TankState(sweep(left, at, f(15), f(20), f(45), f(50), f(55))); err != nil {
+			t.Fatal(err)
+		}
+		if !e.State().SweepPending {
+			t.Errorf("a %v gap, the left tank back, the right not yet: not pending", c.gap)
+		}
+		r := rightLow
+		if _, err := e.TankState(sweep(right, at, &r[0], &r[1], &r[2], &r[3], &r[4])); err != nil {
+			t.Fatal(err)
+		}
+		if e.State().SweepPending {
+			t.Errorf("a %v gap, both tanks back: still pending", c.gap)
+		}
+	}
+}
+
 // A lone meter sweep reading with no tank states after it (a sweep
 // cancelled at shutdown, tanktemp's last reading at SHUTDOWN, a lost tank
 // message) mustn't hold State indefinitely: the hold ends StaleAfter past
