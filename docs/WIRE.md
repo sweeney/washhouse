@@ -780,6 +780,22 @@ or vanished.
 
 ## Changes
 
+- **2026-12-09, v1, a fix (not of shape):** what comes due when
+  tanktemp's status is the next input (between sweeps, often just after
+  an outage) is sent. Before, a `tank_restored` or `tank_lost`, a
+  `system_state_changed`, or a `tank_state_changed` from the
+  programmer's silence (its `heat_source` cleared) that came due there
+  was dropped and never sent, while State and the tank messages moved
+  on: a consumer could see a cylinder's `fault` clear with no
+  `tank_restored`, or the system's `state` change with no
+  `system_state_changed`. A status is now also time passing, as when
+  no input comes: a cylinder that has gone stale by it changes there
+  (`tank_state_changed`, and `heating_ended` if it was heating), before
+  the `system_state_changed` that follows from it, where the system's
+  `state` used to change first and the cylinder only at the next tick;
+  and a draw or continuous flow that has ended by it ends there.
+  sweeney/washhouse#33.
+
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps a
   drip's creep run and continuous flow, and a litre still being settled:
   a drip running then no longer shows four one-litre draws after the

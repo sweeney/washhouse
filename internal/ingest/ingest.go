@@ -259,7 +259,7 @@ func vouched(m Msg) (time.Time, bool) {
 type Engine[E any] interface {
 	TankState(tanktemp.State) ([]E, error)
 	Meter(tanktemp.Meter) []E
-	Status(tanktemp.Status)
+	Status(tanktemp.Status) []E
 	BoilerEvent(boiler.Event) []E
 	BoilerSystem(boiler.System) []E
 	Ambient(at time.Time, tempC float64) []E
@@ -273,8 +273,7 @@ func Feed[E any](e Engine[E], m Msg) ([]E, error) {
 	case m.Meter != nil:
 		return e.Meter(*m.Meter), nil
 	case m.Status != nil:
-		e.Status(*m.Status)
-		return nil, nil
+		return e.Status(*m.Status), nil
 	case m.BoilerEvent != nil:
 		return e.BoilerEvent(*m.BoilerEvent), nil
 	case m.BoilerSystem != nil:
