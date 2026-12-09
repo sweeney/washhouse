@@ -759,7 +759,9 @@ or vanished.
     lost. A tap's first litre between its pulse and its open is kept the
     same way; a draw already running is cut, as above. If the reload
     shortens `creep_window` past the flow's last litre, its
-    `continuous_flow_ended` comes at the next input.
+    `continuous_flow_ended` comes at the next input;
+  - whether the latest sweep was the first after an outage, so State's
+    hold for that sweep's tanks (above) is as it was.
 
   What is learnt over time resets: each tank's `state` is `unknown` with
   `power_kw` `null` until its power is judged again, so the system's
@@ -791,7 +793,8 @@ or vanished.
   weren't stale, which after an outage was none. Before, the first tank's
   state after the outage published State with the others `missing` from
   `partial`, and the next tank's published it again, complete, at the
-  same `timestamp`. sweeney/washhouse#34.
+  same `timestamp`. A behaviour reload keeps whether the latest sweep
+  was after an outage. sweeney/washhouse#34.
 
 - **2026-12-06, v1, a fix (not of shape):** a behaviour reload keeps a
   drip's creep run and continuous flow, and a litre still being settled:

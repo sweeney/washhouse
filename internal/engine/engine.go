@@ -83,9 +83,10 @@ type Engine struct {
 	// sweepAt is the time of the tanktemp sweep the latest input was part
 	// of (its meter reading or a tank's state); zero if it was no sweep's.
 	sweepAt time.Time
-	// lastSweep is the latest sweep's time, never cleared; afterOutage says
-	// the latest sweep came more than Thermal.StaleAfter after the one
-	// before it (or is the first), so every tank is expected in it.
+	// lastSweep is the latest sweep's time, never cleared (a reload takes
+	// it, TakeSweep); afterOutage says the latest sweep came more than
+	// Thermal.StaleAfter after the one before it (or is the first), so
+	// every tank is expected in it.
 	lastSweep   time.Time
 	afterOutage bool
 }
@@ -507,6 +508,20 @@ func (e *Engine) inSweep(at time.Time) {
 		e.afterOutage = at.Sub(e.lastSweep) > e.cfg.Thermal.StaleAfter
 		e.lastSweep = at
 	}
+}
+
+// TakeSweep takes old's latest sweep time, and whether that sweep came
+// after an outage. A reload calls it before its replay: the replayed
+// inputs are no later than that sweep, so they leave both as they were.
+// Without it, a replay whose tanks' states are all minutes old (both gone
+// silent while the meter sweeps on) would take its meter's sweep reading
+// as the first after an outage, and hold State for them (tanktemp's
+// review of #38).
+func (e *Engine) TakeSweep(old *Engine) {
+	if old == nil {
+		return
+	}
+	e.lastSweep, e.afterOutage = old.lastSweep, old.afterOutage
 }
 
 // sweepPending says whether the sweep the latest input was part of is

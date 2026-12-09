@@ -764,6 +764,37 @@ func TestReloadReplaysTheLatestInputs(t *testing.T) {
 	}
 }
 
+// A changed reload carries whether the latest sweep came after an outage
+// (tanktemp's review of #38). right-bus-lost to its 00:10:00 sweep; then
+// both tanks' states stop while the meter's sweeps go on, for longer than
+// stale_after. The replay has the tanks' states from 00:10:00 and the
+// meter's latest sweep reading; taken alone, that looks like the first
+// sweep after an outage, and would hold State for the tanks.
+func TestReloadKeepsWhetherTheSweepIsAfterAnOutage(t *testing.T) {
+	s, _, c := newTestService(t, "water/hot")
+	lines := readLines(t, "../../testdata/fixtures/right-bus-lost.log.gz")
+	silent, reload := time.Date(2001, 1, 1, 0, 10, 5, 0, time.UTC), time.Date(2001, 1, 1, 0, 15, 0, 0, time.UTC)
+	for _, l := range lines {
+		if !l.at.Before(reload) {
+			break
+		}
+		if !l.at.Before(silent) && strings.HasSuffix(l.topic, "/state") {
+			continue // the tanks are silent; the meter sweeps on
+		}
+		c.t = l.at
+		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
+	}
+	if s.eng.State().SweepPending {
+		t.Fatal("before the reload: pending")
+	}
+	if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+		t.Fatal(err)
+	}
+	if s.eng.State().SweepPending {
+		t.Error("after the reload: pending, the replayed sweep taken as after an outage")
+	}
+}
+
 // A changed reload carries the smoothed room that cold is judged against
 // (sweeney/washhouse#25, tanktemp's review): the replay of the latest room
 // reading doesn't seed it afresh.

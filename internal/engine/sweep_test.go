@@ -164,6 +164,33 @@ func TestSweepPendingAcrossTheOutageThreshold(t *testing.T) {
 	}
 }
 
+// A behaviour reload carries whether the latest sweep came after an outage
+// (TakeSweep, tanktemp's review of #38): the replay of the latest inputs
+// doesn't decide it again. Both tanks have gone silent while tanktemp's
+// meter sweeps on; the replay has the tanks' last states, minutes old,
+// then the meter's latest sweep reading, which on its own looks like the
+// first sweep after an outage and would hold State for the tanks.
+func TestAReloadKeepsWhetherTheSweepIsAfterAnOutage(t *testing.T) {
+	c := planConfig()
+	e := newEngine(t, c)
+	m := &meterSim{since: t0.Add(-time.Hour)}
+	lowFeed(t, e, t0, rightLow)
+	var at time.Time
+	for at = t0.Add(30 * time.Second); !at.After(t0.Add(c.Thermal.StaleAfter + 2*time.Minute)); at = at.Add(30 * time.Second) {
+		e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen))
+	}
+	if e.State().SweepPending {
+		t.Fatal("before the reload: pending, with both tanks stale and the meter sweeping")
+	}
+	n := newEngine(t, c)
+	n.TakeSweep(e)
+	lowFeed(t, n, t0, rightLow) // the replay of the latest, in order
+	n.Meter(m.msg(at.Add(-30*time.Second), tanktemp.TriggerSweep, tanktemp.LevelOpen))
+	if n.State().SweepPending {
+		t.Error("after the reload: pending, the replayed sweep taken as after an outage")
+	}
+}
+
 // A lone meter sweep reading with no tank states after it (a sweep
 // cancelled at shutdown, tanktemp's last reading at SHUTDOWN, a lost tank
 // message) mustn't hold State indefinitely: the hold ends StaleAfter past
