@@ -491,7 +491,7 @@ func TestTanktempNeverHeardStillTicks(t *testing.T) {
 	if a := s.eng.State().AmbientC; a == nil || *a != 20 {
 		t.Fatalf("the room reading wasn't read: ambient %v", a)
 	}
-	c.t = c.t.Add(time.Hour)
+	c.t = c.t.Add(90 * time.Minute) // past the room's 60m staleness
 	s.tick()
 	m, ok := fake.Find("water/hot/state")
 	for _, x := range fake.Snapshot() {
@@ -499,7 +499,7 @@ func TestTanktempNeverHeardStillTicks(t *testing.T) {
 			m = x
 		}
 	}
-	if !ok || !strings.Contains(m.Payload, `"ambient_c":null`) || !strings.Contains(m.Payload, `"timestamp":"2001-01-01T01:00:00.000Z"`) {
+	if !ok || !strings.Contains(m.Payload, `"ambient_c":null`) || !strings.Contains(m.Payload, `"timestamp":"2001-01-01T01:30:00.000Z"`) {
 		t.Errorf("last state %s", m.Payload)
 	}
 }
@@ -939,7 +939,7 @@ func TestReloadKeepsLowHotWater(t *testing.T) {
 	level := fmt.Sprintf(`"low_hot_water_l": %.3f,`, lowest+1)
 	doc := func(recent int) document {
 		return exampleDoc(t, func(x string) string {
-			x = replace(`"low_hot_water_l": 60,`, level)(x)
+			x = replace(`"low_hot_water_l": 30,`, level)(x)
 			x = replace(`"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l": 1000,`)(x)
 			return replace(`"recent_draws": 50,`, fmt.Sprintf(`"recent_draws": %d,`, recent))(x)
 		})
@@ -978,7 +978,7 @@ func TestReloadAppliesNewLowHotWaterLevels(t *testing.T) {
 	lines := readLines(t, showerFixture)
 	levels := func(level, margin float64) func(string) string {
 		return func(x string) string {
-			x = replace(`"low_hot_water_l": 60,`, fmt.Sprintf(`"low_hot_water_l": %.3f,`, level))(x)
+			x = replace(`"low_hot_water_l": 30,`, fmt.Sprintf(`"low_hot_water_l": %.3f,`, level))(x)
 			return replace(`"low_hot_water_margin_l": 10,`, fmt.Sprintf(`"low_hot_water_margin_l": %.3f,`, margin))(x)
 		}
 	}

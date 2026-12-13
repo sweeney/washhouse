@@ -84,7 +84,7 @@ test("a duplicate key, ignoring case, is found in the raw text", () => {
   assert.deepEqual(C.findDuplicateKeys(JSON.stringify(SAMPLE)), []);
 });
 test("what differs from the sample is marked", () => {
-  const d = clone(SAMPLE); d.low_hot_water_l = 30; d.tanks[0].prior_outlet_underread = 0.15;
+  const d = clone(SAMPLE); d.low_hot_water_l = 45; d.tanks[0].prior_outlet_underread = 0.15;
   const res = C.review(d, DEFS, SAMPLE);
   assert.equal(res.rows.find(r => r.path === "low_hot_water_l").differs, true);
   assert.equal(res.rows.find(r => r.path === "tanks[0].prior_outlet_underread").differs, true);
