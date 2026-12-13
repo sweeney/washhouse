@@ -21,13 +21,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sweeney/washhouse/internal/draw"
 	"github.com/sweeney/washhouse/internal/engine"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/tank"
-	"github.com/sweeney/washhouse/internal/thermal"
 	"github.com/sweeney/washhouse/internal/vessel"
 )
 
@@ -272,10 +270,7 @@ func (fc Config) Engine() (engine.Config, error) {
 		},
 		Vessel: vessel.Params{CapacityL: fc.Vessel.CapacityL, InnerDiameterMM: fc.Vessel.InnerDiameterMM,
 			DomeDepthMM: fc.Vessel.DomeDepthMM, Z0MM: fc.Vessel.Z0MM},
-		Estimate: estimate.Config{ColdC: fc.ColdC, DrawFromMM: fc.Estimate.DrawFromMM, DrawToMM: fc.Estimate.DrawToMM},
-		Draw: draw.Config{
-			ColdC: fc.ColdC,
-		},
+		Estimate:           estimate.Config{ColdC: fc.ColdC, DrawFromMM: fc.Estimate.DrawFromMM, DrawToMM: fc.Estimate.DrawToMM},
 		LowHotWaterL:       fc.LowHotWaterL,
 		LowHotWaterMarginL: fc.LowHotWaterMarginL,
 	}
@@ -284,11 +279,7 @@ func (fc Config) Engine() (engine.Config, error) {
 		for _, p := range t.Probes {
 			tc.Probes = append(tc.Probes, tank.ProbeConfig{Position: p.Position, Role: profile.Role(p.Role), HeightMM: p.HeightMM})
 		}
-		c.Tanks = append(c.Tanks, tc)
-		c.Thermal.Tanks = append(c.Thermal.Tanks, thermal.TankConfig{DeviceID: t.DeviceID, PriorUAWPerK: t.PriorUAWPerK})
-		c.Draw.Tanks = append(c.Draw.Tanks, t.DeviceID)
-		c.OutletSplit = append(c.OutletSplit, t.OutletSplit)
-		c.Draw.OutletSplit = append(c.Draw.OutletSplit, t.OutletSplit)
+		c.Tanks = append(c.Tanks, engine.TankConfig{Config: tc, PriorUAWPerK: t.PriorUAWPerK, OutletSplit: t.OutletSplit})
 	}
 	return c, c.Validate()
 }

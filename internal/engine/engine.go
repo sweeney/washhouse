@@ -130,7 +130,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 	}
 	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, interval: cfg.BoilerHeartbeat, sys: SystemUnknown}
 	for _, tc := range cfg.Tanks {
-		m, err := tank.New(tc, est)
+		m, err := tank.New(tc.Config, est)
 		if err != nil {
 			return nil, err
 		}
@@ -140,13 +140,13 @@ func newWithTuning(cfg settings) (*Engine, error) {
 	if e.meter, err = meter.New(cfg.Meter); err != nil {
 		return nil, err
 	}
-	if e.thermal, err = thermal.New(cfg.Thermal, est); err != nil {
+	if e.thermal, err = thermal.New(cfg.thermalConfig(), est); err != nil {
 		return nil, err
 	}
 	for _, id := range e.order {
 		e.tanks[id].model.SetRamp(e.thermal.UAQuiet())
 	}
-	if e.attr, err = draw.New(cfg.Draw); err != nil {
+	if e.attr, err = draw.New(cfg.drawConfig()); err != nil {
 		return nil, err
 	}
 	return e, nil

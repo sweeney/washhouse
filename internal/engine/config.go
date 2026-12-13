@@ -16,33 +16,57 @@ import (
 	"github.com/sweeney/washhouse/internal/vessel"
 )
 
-// Config is the house's: each package's own config, the outlet split and
-// the owner's low-water line. It has no defaults; Validate refuses what is
-// missing or inconsistent.
+// Config is the house's: the meter, the cylinders and the owner's
+// low-water line. It has no defaults; Validate refuses what is missing or
+// inconsistent.
 type Config struct {
 	Meter    meter.Config
 	Vessel   vessel.Params // every cylinder's shape (the house's are the same model)
 	Estimate estimate.Config
-	// Tanks: each cylinder's probes. Their order is the order the state,
-	// and every draw's attribution, list them; Thermal.Tanks and
-	// Draw.Tanks must name the same cylinders in the same order, and
-	// Draw.OutletSplit must be OutletSplit.
-	Tanks   []tank.Config
-	Thermal thermal.Config
-	Draw    draw.Config
-	// OutletSplit: a nominal fraction of every litre drawn that each tank
-	// gives, in Tanks order, summing to 1. Only the draw attribution uses
-	// it, as the fallback when a reheat masks the measured shares (package
-	// draw). The real split moves with the tanks' temperatures (a hot tank
-	// takes more), so the system's usable litres don't use it: they are the
-	// tanks' summed (doc.go).
-	OutletSplit []float64
+	// Tanks: the cylinders. Their order is the order the state, and every
+	// draw's attribution, list them.
+	Tanks []TankConfig
 	// LowHotWaterL and LowHotWaterMarginL: low_hot_water sets when the
 	// system's usable_l40_low falls below LowHotWaterL (litres of 40 °C
 	// water) and clears when it rises above LowHotWaterL +
 	// LowHotWaterMarginL, so it doesn't flip on every sweep near the line.
 	LowHotWaterL       float64
 	LowHotWaterMarginL float64
+}
+
+// TankConfig is one cylinder: its probes and outlet (package tank), where
+// its loss fit starts, and its nominal share of a draw.
+type TankConfig struct {
+	tank.Config
+	// PriorUAWPerK: the loss fit's starting value, W/K (package thermal).
+	PriorUAWPerK float64
+	// OutletSplit: a nominal fraction of every litre drawn that this tank
+	// gives; the tanks' sum to 1. Only the draw attribution uses it, as
+	// the fallback when a reheat masks the measured shares (package draw).
+	// The real split moves with the tanks' temperatures (a hot tank takes
+	// more), so the system's usable litres don't use it: they are the
+	// tanks' summed (doc.go).
+	OutletSplit float64
+}
+
+// thermalConfig is the tanks as package thermal takes them.
+func (c Config) thermalConfig() thermal.Config {
+	var tc thermal.Config
+	for _, t := range c.Tanks {
+		tc.Tanks = append(tc.Tanks, thermal.TankConfig{DeviceID: t.DeviceID, PriorUAWPerK: t.PriorUAWPerK})
+	}
+	return tc
+}
+
+// drawConfig is the tanks as package draw takes them, with the
+// estimate's cold, so the two count heat alike.
+func (c Config) drawConfig() draw.Config {
+	dc := draw.Config{ColdC: c.Estimate.ColdC}
+	for _, t := range c.Tanks {
+		dc.Tanks = append(dc.Tanks, t.DeviceID)
+		dc.OutletSplit = append(dc.OutletSplit, t.OutletSplit)
+	}
+	return dc
 }
 
 // tuning is the engine's own judgement: of the programmer, of a tank's
@@ -154,33 +178,17 @@ func (c Config) Validate() error {
 			add(fmt.Errorf("engine: tank %q configured twice", tc.DeviceID))
 		}
 		ids = append(ids, tc.DeviceID)
-	}
-	add(c.Thermal.Validate())
-	var thermalIDs []string
-	for _, tc := range c.Thermal.Tanks {
-		thermalIDs = append(thermalIDs, tc.DeviceID)
-	}
-	if !slices.Equal(thermalIDs, ids) {
-		add(fmt.Errorf("engine: thermal tanks %v must be the tanks %v, in order", thermalIDs, ids))
-	}
-	add(c.Draw.Validate())
-	if !slices.Equal(c.Draw.Tanks, ids) {
-		add(fmt.Errorf("engine: draw tanks %v must be the tanks %v, in order", c.Draw.Tanks, ids))
-	}
-	// The estimate and the attribution count heat alike.
-	if !slices.Equal(c.Draw.OutletSplit, c.OutletSplit) {
-		add(fmt.Errorf("engine: draw outlet split %v must be the outlet split %v", c.Draw.OutletSplit, c.OutletSplit))
-	}
-	if c.Draw.ColdC != c.Estimate.ColdC {
-		add(fmt.Errorf("engine: draw cold %v °C must be the estimate's %v °C", c.Draw.ColdC, c.Estimate.ColdC))
+		if math.IsNaN(tc.PriorUAWPerK) || math.IsInf(tc.PriorUAWPerK, 0) || !(tc.PriorUAWPerK > 0) {
+			add(fmt.Errorf("engine: tank %q: prior UA %v must be finite and above 0 W/K", tc.DeviceID, tc.PriorUAWPerK))
+		}
 	}
 	// Every tank has both probes of every gap the cold-layer check reads
 	// (package draw's, fixed in code: lower and middle), the low one below
 	// the high one.
 	for _, g := range draw.Gaps() {
 		for _, tc := range c.Tanks {
-			lo, okLo := probeAt(tc, g.Low)
-			hi, okHi := probeAt(tc, g.High)
+			lo, okLo := probeAt(tc.Config, g.Low)
+			hi, okHi := probeAt(tc.Config, g.High)
 			for _, x := range []struct {
 				pos string
 				ok  bool
@@ -194,18 +202,16 @@ func (c Config) Validate() error {
 			}
 		}
 	}
-	if len(c.OutletSplit) != len(c.Tanks) {
-		add(fmt.Errorf("engine: OutletSplit has %d fractions for %d tanks", len(c.OutletSplit), len(c.Tanks)))
-	} else {
+	if len(c.Tanks) > 0 {
 		sum := 0.0
-		for _, x := range c.OutletSplit {
-			if math.IsNaN(x) || x < 0 || x > 1 {
-				add(fmt.Errorf("engine: OutletSplit %v: each fraction must be in [0, 1]", c.OutletSplit))
+		for _, tc := range c.Tanks {
+			if !(tc.OutletSplit >= 0 && tc.OutletSplit <= 1) {
+				add(fmt.Errorf("engine: tank %q: OutletSplit %v must be in [0, 1]", tc.DeviceID, tc.OutletSplit))
 			}
-			sum += x
+			sum += tc.OutletSplit
 		}
 		if math.Abs(sum-1) > 1e-9 {
-			add(fmt.Errorf("engine: OutletSplit %v sums to %v, not 1", c.OutletSplit, sum))
+			add(fmt.Errorf("engine: the tanks' OutletSplit sums to %v, not 1", sum))
 		}
 	}
 	if math.IsNaN(c.LowHotWaterL) || math.IsInf(c.LowHotWaterL, 0) || c.LowHotWaterL < 0 {

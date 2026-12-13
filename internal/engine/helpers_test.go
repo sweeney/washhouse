@@ -6,12 +6,10 @@ import (
 	"time"
 
 	"github.com/sweeney/common/wire/tanktemp"
-	"github.com/sweeney/washhouse/internal/draw"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/tank"
-	"github.com/sweeney/washhouse/internal/thermal"
 	"github.com/sweeney/washhouse/internal/vessel"
 )
 
@@ -35,8 +33,7 @@ const (
 //   - Vessel and Estimate: internal/thermal's testEstimator (avail.py's
 //     STI 210, drawable from the cold inlet to the hot outlet).
 //   - Tanks: internal/tank's houseTanks.
-//   - Thermal: internal/thermal's planConfig.
-//   - Draw: internal/draw's testConfig.
+//   - Tanks' starting heat loss: internal/thermal's planConfig.
 //   - OutletSplit 0.11 left, 0.89 right: the right tank's share of the
 //     50 L layered shower, from the balance sweep (internal/draw's
 //     TestFixtureShowerLayered: 0.893; the 12 L evening tap reads 0.902),
@@ -79,22 +76,12 @@ func planConfig() settings {
 		},
 		Vessel:   vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
 		Estimate: estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412},
-		Tanks: []tank.Config{
-			{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16},
-			{DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17},
+		Tanks: []TankConfig{
+			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16},
+				PriorUAWPerK: 4, OutletSplit: 0.11},
+			{Config: tank.Config{DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17},
+				PriorUAWPerK: 17, OutletSplit: 0.89},
 		},
-		Thermal: thermal.Config{
-			Tanks: []thermal.TankConfig{
-				{DeviceID: left, PriorUAWPerK: 4},
-				{DeviceID: right, PriorUAWPerK: 17},
-			},
-		},
-		Draw: draw.Config{
-			Tanks:       []string{left, right},
-			ColdC:       10,
-			OutletSplit: []float64{0.11, 0.89},
-		},
-		OutletSplit:        []float64{0.11, 0.89},
 		LowHotWaterL:       60,
 		LowHotWaterMarginL: 10,
 	}, tuning: tuning{

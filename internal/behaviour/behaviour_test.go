@@ -7,13 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sweeney/washhouse/internal/draw"
 	"github.com/sweeney/washhouse/internal/engine"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/tank"
-	"github.com/sweeney/washhouse/internal/thermal"
 	"github.com/sweeney/washhouse/internal/vessel"
 )
 
@@ -38,11 +36,10 @@ func planConfig() engine.Config {
 			ShowerMinLitres: 20, ShowerMinDuration: 180 * time.Second, ShowerMinFlowLPerMin: 3},
 		Vessel:   vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
 		Estimate: estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412},
-		Tanks:    []tank.Config{{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16}, {DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17}},
-		Thermal: thermal.Config{
-			Tanks: []thermal.TankConfig{{DeviceID: left, PriorUAWPerK: 4}, {DeviceID: right, PriorUAWPerK: 4}}},
-		Draw:               draw.Config{Tanks: []string{left, right}, ColdC: 10, OutletSplit: []float64{0.11, 0.89}},
-		OutletSplit:        []float64{0.11, 0.89},
+		Tanks: []engine.TankConfig{
+			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16}, PriorUAWPerK: 4, OutletSplit: 0.11},
+			{Config: tank.Config{DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17}, PriorUAWPerK: 4, OutletSplit: 0.89},
+		},
 		LowHotWaterL:       30,
 		LowHotWaterMarginL: 10,
 	}

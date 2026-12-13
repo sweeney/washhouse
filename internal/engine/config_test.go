@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/sweeney/washhouse/internal/tank"
-	"github.com/sweeney/washhouse/internal/thermal"
 )
 
 func TestPlanConfigValidates(t *testing.T) {
@@ -29,17 +28,8 @@ func TestConfigRefuses(t *testing.T) {
 		{"no tanks", func(c *settings) { c.Tanks = nil }, "no tanks"},
 		{"tank", func(c *settings) { c.Tanks[0].Probes = nil }, "no probes"},
 		{"tank twice", func(c *settings) { c.Tanks[1] = c.Tanks[0] }, "twice"},
-		{"thermal", func(c *settings) { c.Thermal.Tanks[0].PriorUAWPerK = 0 }, "prior UA"},
-		{"thermal tanks", func(c *settings) {
-			c.Thermal.Tanks = []thermal.TankConfig{c.Thermal.Tanks[0]}
-		}, "thermal tanks"},
-		{"thermal tanks order", func(c *settings) {
-			c.Thermal.Tanks[0], c.Thermal.Tanks[1] = c.Thermal.Tanks[1], c.Thermal.Tanks[0]
-		}, "thermal tanks"},
-		{"draw", func(c *settings) { c.Draw.Tanks = nil }, "Tanks"},
-		{"draw tanks", func(c *settings) { c.Draw.Tanks = []string{right, left} }, "draw tanks"},
-		{"draw cold", func(c *settings) { c.Draw.ColdC = 12 }, "cold"},
-		{"draw split", func(c *settings) { c.Draw.OutletSplit = []float64{0.5, 0.5} }, "draw outlet split"},
+		{"starting heat loss", func(c *settings) { c.Tanks[0].PriorUAWPerK = 0 }, "prior UA"},
+		{"starting heat loss NaN", func(c *settings) { c.Tanks[1].PriorUAWPerK = math.NaN() }, "prior UA"},
 		{"device id with a slash", func(c *settings) { c.Tanks[0].DeviceID = "left/top" }, "[a-z0-9_-]+"},
 		{"device id with a wildcard", func(c *settings) { c.Tanks[1].DeviceID = "right+" }, "[a-z0-9_-]+"},
 		{"device id in capitals", func(c *settings) { c.Tanks[1].DeviceID = "Right" }, "[a-z0-9_-]+"},
@@ -47,10 +37,9 @@ func TestConfigRefuses(t *testing.T) {
 		{"low hot water NaN", func(c *settings) { c.LowHotWaterL = math.NaN() }, "LowHotWaterL"},
 		{"low hot water inf", func(c *settings) { c.LowHotWaterL = math.Inf(1) }, "LowHotWaterL"},
 		{"recent draws", func(c *settings) { c.RecentDraws = 0 }, "RecentDraws"},
-		{"split length", func(c *settings) { c.OutletSplit = []float64{1} }, "OutletSplit"},
-		{"split negative", func(c *settings) { c.OutletSplit = []float64{1.2, -0.2} }, "OutletSplit"},
-		{"split NaN", func(c *settings) { c.OutletSplit = []float64{math.NaN(), 1} }, "OutletSplit"},
-		{"split sum", func(c *settings) { c.OutletSplit = []float64{0.2, 0.7} }, "OutletSplit"},
+		{"split negative", func(c *settings) { c.Tanks[0].OutletSplit, c.Tanks[1].OutletSplit = 1.2, -0.2 }, "OutletSplit"},
+		{"split NaN", func(c *settings) { c.Tanks[0].OutletSplit = math.NaN() }, "OutletSplit"},
+		{"split sum", func(c *settings) { c.Tanks[0].OutletSplit, c.Tanks[1].OutletSplit = 0.2, 0.7 }, "OutletSplit"},
 		{"margin negative", func(c *settings) { c.LowHotWaterMarginL = -1 }, "LowHotWaterMarginL"},
 		{"margin inf", func(c *settings) { c.LowHotWaterMarginL = math.Inf(1) }, "LowHotWaterMarginL"},
 		{"heartbeat zero", func(c *settings) { c.BoilerHeartbeat = 0 }, "BoilerHeartbeat"},

@@ -28,20 +28,14 @@ func tankIDs(n int) []string {
 // draw split evenly.
 func nTankConfig(n int) settings {
 	c := planConfig()
-	base, therm := c.Tanks[0], c.Thermal.Tanks[0]
-	ids := tankIDs(n)
-	c.Tanks, c.Thermal.Tanks, c.Draw.Tanks = nil, nil, ids
-	c.OutletSplit, c.Draw.OutletSplit = nil, nil
-	for _, id := range ids {
+	base := c.Tanks[0]
+	c.Tanks = nil
+	for _, id := range tankIDs(n) {
 		tc := base
 		tc.DeviceID = id
+		tc.OutletSplit = 1 / float64(n)
 		c.Tanks = append(c.Tanks, tc)
-		th := therm
-		th.DeviceID = id
-		c.Thermal.Tanks = append(c.Thermal.Tanks, th)
-		c.OutletSplit = append(c.OutletSplit, 1/float64(n))
 	}
-	c.Draw.OutletSplit = c.OutletSplit
 	return c
 }
 
