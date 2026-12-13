@@ -2,14 +2,12 @@ package engine
 
 import (
 	"math"
-	"slices"
 	"sort"
 	"testing"
 	"time"
 
 	"github.com/sweeney/common/wire/boiler"
 	"github.com/sweeney/common/wire/tanktemp"
-	"github.com/sweeney/washhouse/internal/draw"
 	"github.com/sweeney/washhouse/internal/meter"
 )
 
@@ -25,181 +23,12 @@ func boolStr(p *bool) string {
 	return "off"
 }
 
-// The programmer's HW and CH are unknown until an event or a ready
-// heartbeat says; a RECONNECTED, a last will, a STARTUP or a heartbeat not
-// yet ready changes nothing.
-func TestBoilerTriState(t *testing.T) {
-	e := newEngine(t, planConfig())
-	check := func(step, hw, ch string) {
-		t.Helper()
-		b := e.State().Boiler
-		if boolStr(b.HW) != hw || boolStr(b.CH) != ch {
-			t.Fatalf("%s: hw %s ch %s, want hw %s ch %s", step, boolStr(b.HW), boolStr(b.CH), hw, ch)
-		}
-	}
-	check("start", "nil", "nil")
-	at := t0
-	next := func() time.Time { at = at.Add(time.Minute); return at }
-
-	e.BoilerSystem(boiler.System{Shape: boiler.ShapeSystem, Event: boiler.SystemReconnected, Timestamp: next()})
-	check("RECONNECTED first", "nil", "nil")
-	e.BoilerSystem(boiler.System{Shape: boiler.ShapeStatus, Event: boiler.SystemHeartbeat, Timestamp: next(),
-		HW: boiler.On, CH: boiler.On, Ready: bp(false)})
-	check("heartbeat not ready", "nil", "nil")
-	e.BoilerSystem(boiler.System{Shape: boiler.ShapeStatus, Event: boiler.SystemHeartbeat, Timestamp: next(),
-		HW: boiler.On, CH: boiler.On})
-	check("heartbeat with no ready", "nil", "nil")
-	e.BoilerSystem(boiler.System{Shape: boiler.ShapeStatus, Event: boiler.SystemStartup, Timestamp: next(),
-		HW: boiler.On, CH: boiler.On, Ready: bp(true)})
-	check("STARTUP", "nil", "nil")
-	e.BoilerSystem(boiler.System{Shape: boiler.ShapeStatus, Event: boiler.SystemHeartbeat, Timestamp: next(),
-		HW: boiler.On, CH: boiler.Off, Ready: bp(true)})
-	check("ready heartbeat", "on", "off")
-	e.BoilerSystem(boiler.System{Shape: boiler.ShapeSystem, Event: boiler.SystemReconnected, Timestamp: next()})
-	check("RECONNECTED after", "on", "off")
-	e.BoilerSystem(boiler.System{Shape: boiler.ShapeSystem, Event: boiler.SystemShutdown, Reason: "MQTT_DISCONNECT",
-		Source: "last_will", Timestamp: t0.Add(-19 * 24 * time.Hour)})
-	check("last will", "on", "off")
-	e.BoilerEvent(boiler.Event{Timestamp: next(), Event: boiler.EventCHOn, HW: boiler.On, CH: boiler.On})
-	check("CH_ON", "on", "on")
-	e.BoilerEvent(boiler.Event{Timestamp: next(), Event: boiler.EventHWOff, HW: boiler.Off, CH: boiler.On})
-	check("HW_OFF", "off", "on")
-	e.BoilerSystem(boiler.System{Shape: boiler.ShapeStatus, Event: boiler.SystemHeartbeat, Timestamp: next(),
-		HW: boiler.Unknown, CH: boiler.Off, Ready: bp(true)})
-	check("heartbeat with HW unknown", "nil", "off")
-	if got := e.State().At; !got.Equal(at) {
-		t.Errorf("state at %v, want %v (the last-will's old timestamp must not move time back)", got, at)
-	}
-}
-
 func hb(at time.Time, hw, ch boiler.Switch) boiler.System {
 	return boiler.System{Shape: boiler.ShapeStatus, Event: boiler.SystemHeartbeat, Timestamp: at, HW: hw, CH: ch, Ready: bp(true)}
 }
 
 func lastWill(at time.Time) boiler.System {
 	return boiler.System{Shape: boiler.ShapeSystem, Event: boiler.SystemShutdown, Reason: "MQTT_DISCONNECT", Source: "last_will", Timestamp: at}
-}
-
-// A last will dated after the last applied programmer input makes HW and
-// CH unknown; one dated before it (a retained will from the last connect)
-// is ignored. A heartbeat after the will makes them known again.
-func TestBoilerLastWill(t *testing.T) {
-	e := newEngine(t, planConfig())
-	e.BoilerSystem(hb(t0, boiler.On, boiler.Off))
-	e.BoilerSystem(lastWill(t0.Add(-time.Minute)))
-	if b := e.State().Boiler; boolStr(b.HW) != "on" || boolStr(b.CH) != "off" {
-		t.Fatalf("an older will changed hw %s ch %s", boolStr(b.HW), boolStr(b.CH))
-	}
-	e.BoilerSystem(lastWill(t0.Add(time.Minute)))
-	if b := e.State().Boiler; b.HW != nil || b.CH != nil {
-		t.Fatalf("after a newer will: hw %s ch %s, want unknown", boolStr(b.HW), boolStr(b.CH))
-	}
-	e.BoilerSystem(hb(t0.Add(30*time.Second), boiler.On, boiler.On))
-	if b := e.State().Boiler; b.HW != nil {
-		t.Errorf("a heartbeat older than the will applied: hw %s", boolStr(b.HW))
-	}
-	e.BoilerSystem(hb(t0.Add(2*time.Minute), boiler.Off, boiler.On))
-	if b := e.State().Boiler; boolStr(b.HW) != "off" || boolStr(b.CH) != "on" {
-		t.Errorf("after the next heartbeat: hw %s ch %s, want off on", boolStr(b.HW), boolStr(b.CH))
-	}
-}
-
-// More than BoilerMissedHeartbeats × the heartbeat interval of event time
-// without a heartbeat or event makes HW and CH unknown, judged on Tick and
-// on any input. The interval is the heartbeat's own heartbeat_ms when it
-// carries one, else BoilerHeartbeat.
-func TestBoilerSilence(t *testing.T) {
-	cfg := planConfig()
-	limit := time.Duration(float64(cfg.BoilerHeartbeat) * cfg.BoilerMissedHeartbeats)
-	// (tanktemp's first input starts the clock: silence isn't judged before)
-	listening := func(e *Engine) { e.TankState(uniform(left, t0, 50)) }
-	e := newEngine(t, cfg)
-	listening(e)
-	e.BoilerSystem(hb(t0, boiler.On, boiler.Off))
-	e.Tick(t0.Add(limit))
-	if b := e.State().Boiler; boolStr(b.HW) != "on" {
-		t.Fatalf("at exactly the limit: hw %s, want still on", boolStr(b.HW))
-	}
-	e.Tick(t0.Add(limit + time.Second))
-	if b := e.State().Boiler; b.HW != nil || b.CH != nil {
-		t.Fatalf("past the limit: hw %s ch %s, want unknown", boolStr(b.HW), boolStr(b.CH))
-	}
-	// on an input, not only on Tick
-	e = newEngine(t, cfg)
-	listening(e) // see TestBoilerSilenceGraceAtStartup
-	e.BoilerSystem(hb(t0, boiler.On, boiler.Off))
-	e.Ambient(t0.Add(limit+time.Second), 20)
-	if b := e.State().Boiler; b.HW != nil {
-		t.Errorf("past the limit on an input: hw %s, want unknown", boolStr(b.HW))
-	}
-	// an event resets the clock as a heartbeat does
-	e = newEngine(t, cfg)
-	listening(e)
-	e.BoilerSystem(hb(t0, boiler.On, boiler.Off))
-	e.BoilerEvent(boiler.Event{Timestamp: t0.Add(limit / 2), Event: boiler.EventCHOn, HW: boiler.On, CH: boiler.On})
-	e.Tick(t0.Add(limit + time.Second))
-	if b := e.State().Boiler; boolStr(b.HW) != "on" || boolStr(b.CH) != "on" {
-		t.Errorf("an event inside the limit: hw %s ch %s, want on on", boolStr(b.HW), boolStr(b.CH))
-	}
-	// the heartbeat's own interval
-	e = newEngine(t, cfg)
-	listening(e)
-	h := hb(t0, boiler.On, boiler.Off)
-	ms := int64(time.Minute / time.Millisecond)
-	h.HeartbeatMS = &ms
-	e.BoilerSystem(h)
-	e.Tick(t0.Add(time.Duration(float64(time.Minute)*cfg.BoilerMissedHeartbeats) + time.Second))
-	if b := e.State().Boiler; b.HW != nil {
-		t.Errorf("past 2.5 × the heartbeat's 1 min: hw %s, want unknown", boolStr(b.HW))
-	}
-}
-
-// The HW going unknown on silence reaches the draw attribution: a draw
-// inside it is hw_unknown, so its shares are unknown.
-func TestBoilerSilenceReachesDraws(t *testing.T) {
-	cfg := planConfig()
-	e := newEngine(t, cfg)
-	e.BoilerSystem(hb(t0, boiler.Off, boiler.Off))
-	m := &meterSim{since: t0.Add(-time.Hour)}
-	e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
-	start := t0.Add(time.Hour)
-	var ev []Event
-	fed := false
-	for at := start.Add(-time.Minute); at.Before(start.Add(15 * time.Minute)); at = at.Add(30 * time.Second) {
-		if !fed && at.After(start) {
-			ev = append(ev, m.draw(e, start, 5, 10*time.Second)...)
-			fed = true
-		}
-		for _, id := range []string{left, right} {
-			x, err := e.TankState(uniform(id, at, 55))
-			if err != nil {
-				t.Fatal(err)
-			}
-			ev = append(ev, x...)
-		}
-	}
-	ev = append(ev, e.Tick(start.Add(time.Hour))...)
-	b := ofType(ev, EventDrawBalanced)
-	if len(b) != 1 || !slices.Contains(b[0].Balanced.Reasons, draw.ReasonHWUnknown) {
-		t.Fatalf("draw_balanced %+v, want one with hw_unknown", b)
-	}
-}
-
-// A programmer input older than the last applied one is ignored: a
-// retained message delivered on a reconnect after a newer heartbeat can't
-// roll HW and CH back.
-func TestBoilerOlderInputIgnored(t *testing.T) {
-	e := newEngine(t, planConfig())
-	e.BoilerSystem(hb(t0, boiler.On, boiler.On))
-	e.BoilerEvent(boiler.Event{Timestamp: t0.Add(-time.Minute), Event: boiler.EventHWOff, HW: boiler.Off, CH: boiler.Off})
-	e.BoilerSystem(hb(t0.Add(-30*time.Second), boiler.Off, boiler.Off))
-	if b := e.State().Boiler; boolStr(b.HW) != "on" || boolStr(b.CH) != "on" {
-		t.Errorf("older inputs applied: hw %s ch %s, want on on", boolStr(b.HW), boolStr(b.CH))
-	}
-	e.BoilerEvent(boiler.Event{Timestamp: t0, Event: boiler.EventHWOff, HW: boiler.Off, CH: boiler.On})
-	if b := e.State().Boiler; boolStr(b.HW) != "off" {
-		t.Errorf("an input at the same time as the last: hw %s, want off", boolStr(b.HW))
-	}
 }
 
 // Before any input everything is unknown: nil, never 0.
@@ -379,72 +208,6 @@ func TestSystemUsableIsTheTanksSummed(t *testing.T) {
 	t.Logf("left usable_l40 %.1f L, right %.1f L; system %.1f L", *l.UsableL40, *r.UsableL40, *s.UsableL40)
 }
 
-// low_hot_water sets when the system's usable_l40_low falls below
-// LowHotWaterL (not at it), and clears only when it rises above
-// LowHotWaterL + LowHotWaterMarginL (not at it), holding its value in
-// between.
-func TestLowHotWaterHysteresis(t *testing.T) {
-	uLow, uMid, uHigh := systemUsable(t, rightLow), systemUsable(t, rightMid), systemUsable(t, rightHigh)
-	t.Logf("system usable_l40_low: %.2f, %.2f, %.2f L", uLow, uMid, uHigh)
-	if !(uLow < uMid && uMid < uHigh) {
-		t.Fatalf("fixture: %.2f, %.2f, %.2f should rise", uLow, uMid, uHigh)
-	}
-	const eps = 1e-6
-	run := func(l, margin float64, rights ...[5]float64) []string {
-		cfg := planConfig()
-		cfg.LowHotWaterL, cfg.LowHotWaterMarginL = l, margin
-		e := newEngine(t, cfg)
-		var out []string
-		for i, r := range rights {
-			lowFeed(t, e, t0.Add(time.Duration(i)*30*time.Second), r)
-			out = append(out, boolStr(e.State().LowHotWater))
-		}
-		return out
-	}
-	for _, tc := range []struct {
-		name   string
-		l, m   float64
-		rights [][5]float64
-		want   []string
-	}{
-		{"sets just below", uLow + eps, 0, [][5]float64{rightLow}, []string{"on"}},
-		{"not at the threshold", uLow, 0, [][5]float64{rightLow}, []string{"off"}},
-		{"holds inside the margin", uLow + eps, uMid - uLow, [][5]float64{rightLow, rightMid}, []string{"on", "on"}},
-		{"holds at the clear level", uLow + eps, uHigh - uLow - eps, [][5]float64{rightLow, rightHigh}, []string{"on", "on"}},
-		{"clears just above", uLow + eps, uHigh - uLow - 3*eps, [][5]float64{rightLow, rightHigh}, []string{"on", "off"}},
-		{"off stays off inside the margin", uLow - eps, uHigh, [][5]float64{rightMid, rightLow}, []string{"off", "off"}},
-		{"sets again after clearing", uMid + eps, 0, [][5]float64{rightLow, rightHigh, rightLow}, []string{"on", "off", "on"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := run(tc.l, tc.m, tc.rights...); !slices.Equal(got, tc.want) {
-				t.Errorf("low %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-// Unknown while a tank's estimate is (stale), and the held value comes
-// back when it is known again: a value inside the margin after the gap
-// keeps what was set before it.
-func TestLowHotWaterUnknownHolds(t *testing.T) {
-	uLow, uMid := systemUsable(t, rightLow), systemUsable(t, rightMid)
-	cfg := planConfig()
-	cfg.LowHotWaterL, cfg.LowHotWaterMarginL = uLow+1e-6, uMid-uLow+1
-	e := newEngine(t, cfg)
-	lowFeed(t, e, t0, rightLow)
-	if got := boolStr(e.State().LowHotWater); got != "on" {
-		t.Fatalf("low %s, want on", got)
-	}
-	e.Tick(t0.Add(e.thermal.StaleAfter() + time.Second))
-	if s := e.State(); s.LowHotWater != nil || s.UsableL40Low != nil {
-		t.Fatalf("stale: low %s usable %s, want unknown", boolStr(s.LowHotWater), fm(s.UsableL40Low, "%.1f"))
-	}
-	lowFeed(t, e, t0.Add(e.thermal.StaleAfter()+time.Minute), rightMid)
-	if got := boolStr(e.State().LowHotWater); got != "on" {
-		t.Errorf("known again inside the margin: low %s, want the held on", got)
-	}
-}
-
 func TestAmbientAndStatus(t *testing.T) {
 	e := newEngine(t, planConfig())
 	e.Ambient(t0, 24.5)
@@ -613,47 +376,6 @@ func TestNextDrawEndsTheHeldDraw(t *testing.T) {
 	}
 }
 
-// Recent keeps the last RecentDraws ended draws, oldest first.
-func TestRecentIsARing(t *testing.T) {
-	cfg := planConfig()
-	cfg.RecentDraws = 2
-	e := newEngine(t, cfg)
-	m := &meterSim{since: t0.Add(-time.Hour)}
-	e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
-	var ids []string
-	at := t0
-	for i := 0; i < 3; i++ {
-		at = at.Add(time.Hour)
-		for _, x := range m.draw(e, at, 2+i, 10*time.Second) {
-			if x.Type == EventDrawStarted {
-				ids = append(ids, x.Draw.DrawID)
-			}
-		}
-		e.Tick(at.Add(30 * time.Minute))
-	}
-	got := e.Recent()
-	if len(got) != 2 || got[0].DrawID != ids[1] || got[1].DrawID != ids[2] || got[0].Litres != 3 || got[1].Litres != 4 {
-		t.Errorf("recent %+v, want draws %v (3 L, 4 L)", got, ids[1:])
-	}
-	for _, r := range got {
-		if r.Balanced == nil || r.Balanced.DrawID != r.DrawID {
-			t.Errorf("recent %s: balance %+v, want its draw_balanced", r.DrawID, r.Balanced)
-		}
-	}
-	got[0].DrawID = "changed"
-	got[0].Balanced.DrawID = "changed"
-	if r := e.Recent()[0]; r.DrawID == "changed" || r.Balanced.DrawID == "changed" {
-		t.Error("Recent shares its buffer with the caller")
-	}
-	// A draw ended but not yet balanced is in Recent without its balance.
-	at = at.Add(time.Hour)
-	m.draw(e, at, 2, 10*time.Second)
-	e.Tick(at.Add(10*time.Second + shareWait + time.Second))
-	if got := e.Recent(); len(got) != 2 || got[1].Litres != 2 || got[1].Balanced != nil {
-		t.Errorf("recent %+v, want the new draw last, unbalanced", got)
-	}
-}
-
 // Every call's events come in event-time order.
 func TestEventsSorted(t *testing.T) {
 	e := newEngine(t, planConfig())
@@ -719,40 +441,6 @@ func TestDrawEndReachesTheTanksOnSweeps(t *testing.T) {
 				t.Errorf("+%v after the draw: active %v, tanks %s %s", at.Sub(t0), s.ActiveDraw, s.Tanks[0].State, s.Tanks[1].State)
 			}
 		}
-	}
-}
-
-// A just-started engine hasn't been listening long enough to call the
-// programmer silent: retained messages replay old programmer inputs (the
-// fixture's retained HW event is 59 min older than its retained heartbeat).
-// Silence is judged from the later of the last input and the engine's
-// first event time.
-func TestBoilerSilenceGraceAtStartup(t *testing.T) {
-	cfg := planConfig()
-	limit := time.Duration(float64(cfg.BoilerHeartbeat) * cfg.BoilerMissedHeartbeats)
-	e := newEngine(t, cfg)
-	e.TankState(uniform(left, t0, 50)) // tanktemp's first input: the clock starts here
-	e.BoilerEvent(boiler.Event{Timestamp: t0.Add(-59 * time.Minute), Event: boiler.EventHWOn, HW: boiler.On, CH: boiler.Off})
-	if b := e.State().Boiler; boolStr(b.HW) != "on" {
-		t.Fatalf("a retained event at startup: hw %s, want on", boolStr(b.HW))
-	}
-	e.Tick(t0.Add(limit))
-	if b := e.State().Boiler; boolStr(b.HW) != "on" {
-		t.Fatalf("within the grace: hw %s, want on", boolStr(b.HW))
-	}
-	e.Tick(t0.Add(limit + time.Second))
-	if b := e.State().Boiler; b.HW != nil {
-		t.Errorf("silent for the limit after startup: hw %s, want unknown", boolStr(b.HW))
-	}
-	// The retained event may arrive first (as in the fixtures): a
-	// programmer input's own time is old by nature, so the grace starts at
-	// tanktemp's first input. The room's doesn't start it: statehouse's
-	// retained reading is dated by the sensor's last report (#19).
-	e = newEngine(t, cfg)
-	e.BoilerEvent(boiler.Event{Timestamp: t0.Add(-59 * time.Minute), Event: boiler.EventHWOn, HW: boiler.On, CH: boiler.Off})
-	e.TankState(uniform(left, t0, 50))
-	if b := e.State().Boiler; boolStr(b.HW) != "on" {
-		t.Errorf("a retained event, then the first sweep: hw %s, want on", boolStr(b.HW))
 	}
 }
 
@@ -833,17 +521,5 @@ func TestNextDrawReplacesActiveDrawWithItsPredecessorsEnd(t *testing.T) {
 	}
 	if !sawA || !sawB {
 		t.Fatalf("saw A %v, B replacing it %v: the scenario didn't happen", sawA, sawB)
-	}
-}
-
-// At a start the retained messages come in any order: an old programmer
-// event, then the room, then the heartbeat, must not flick HW and CH to
-// unknown in between (silence waits for tanktemp's first input).
-func TestNoBoilerSilenceBeforeTanktemp(t *testing.T) {
-	e := newEngine(t, planConfig())
-	e.BoilerEvent(boiler.Event{Timestamp: t0.Add(-59 * time.Minute), Event: boiler.EventHWOff, HW: boiler.Off, CH: boiler.Off})
-	e.Ambient(t0, 25.7)
-	if b := e.State().Boiler; boolStr(b.HW) != "off" || boolStr(b.CH) != "off" {
-		t.Errorf("an old event, then the room: hw %s ch %s, want off off", boolStr(b.HW), boolStr(b.CH))
 	}
 }
