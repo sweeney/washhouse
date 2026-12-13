@@ -335,9 +335,9 @@ func TestFixtureQuietNightAlone(t *testing.T) {
 	}
 }
 
-// After a draw the right tank's power is unknown through PowerSettle, then
+// After a draw the right tank's power is unknown through PowerWaitAfterDraw, then
 // known again PowerMinSpan later, before the next draw. (Before the
-// settle's samples were dropped it stayed unknown for PowerSettle +
+// settle's samples were dropped it stayed unknown for PowerWaitAfterDraw +
 // PowerWindow.) shower-layered's 50 L shower showed it until #22 made the
 // litre 15 min after it a draw, too soon for the power to return; so the
 // test takes the first draw with room after it, in shower-layered and then
@@ -345,7 +345,7 @@ func TestFixtureQuietNightAlone(t *testing.T) {
 func TestFixtureShowerPowerReturnsBeforeTheNextDraw(t *testing.T) {
 	const drawEnd = 60 * time.Second // the meter's: a draw ends a minute after its last litre
 	cfg := planConfig()
-	need := cfg.PowerSettle + cfg.PowerMinSpan + time.Minute
+	need := cfg.PowerWaitAfterDraw + cfg.PowerMinSpan + time.Minute
 	var r run
 	var done, next *meter.Draw
 	for _, name := range []string{"shower-layered", "taps-small"} {
@@ -360,7 +360,7 @@ func TestFixtureShowerPowerReturnsBeforeTheNextDraw(t *testing.T) {
 		}
 	}
 	if done == nil {
-		t.Fatal("no fixture draw is followed by PowerSettle + PowerMinSpan with no draw")
+		t.Fatal("no fixture draw is followed by PowerWaitAfterDraw + PowerMinSpan with no draw")
 	}
 	ended := done.End.Add(drawEnd) // when the meter consumer ends it
 	var first *snap
@@ -375,8 +375,8 @@ func TestFixtureShowerPowerReturnsBeforeTheNextDraw(t *testing.T) {
 	}
 	after := first.at.Sub(ended)
 	t.Logf("after a %v L draw, right power known %v after draw_ended: %.2f kW, %s", done.Litres, after, *first.power, first.state)
-	if after < cfg.PowerSettle+cfg.PowerMinSpan || after > cfg.PowerSettle+cfg.PowerMinSpan+time.Minute {
-		t.Errorf("known %v after draw_ended, want PowerSettle + PowerMinSpan (%v) plus at most a minute of sweeps",
-			after, cfg.PowerSettle+cfg.PowerMinSpan)
+	if after < cfg.PowerWaitAfterDraw+cfg.PowerMinSpan || after > cfg.PowerWaitAfterDraw+cfg.PowerMinSpan+time.Minute {
+		t.Errorf("known %v after draw_ended, want PowerWaitAfterDraw + PowerMinSpan (%v) plus at most a minute of sweeps",
+			after, cfg.PowerWaitAfterDraw+cfg.PowerMinSpan)
 	}
 }

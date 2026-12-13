@@ -132,7 +132,7 @@ func TestPointsOverTheFixtures(t *testing.T) {
 			after(ev)
 		}
 		if eng.Pending() {
-			after(eng.Tick(eng.State().At.Add(eng.Settle())))
+			after(eng.Tick(eng.State().At.Add(eng.DrawsDoneAfter())))
 		}
 		for _, w := range rows.Flush() {
 			merge(path, w)

@@ -334,7 +334,7 @@ func TestDrawEndedThenBalanced(t *testing.T) {
 	if n := len(ofType(ev, EventDrawBalanced)); n != 0 {
 		t.Errorf("draw_balanced with draw_ended: %d", n)
 	}
-	ev = e.Tick(last.Add(e.attr.Settle() + time.Second))
+	ev = e.Tick(last.Add(e.attr.DrawsDoneAfter() + time.Second))
 	bal := ofType(ev, EventDrawBalanced)
 	if len(bal) != 1 {
 		t.Fatalf("draw_balanced %d after the attribution's wait, want 1", len(bal))
@@ -411,7 +411,7 @@ func TestEventsSorted(t *testing.T) {
 // A draw's end reaches the tanks from the sweeps alone: with no meter
 // message after the last litre, the meter is ticked to each sweep's time,
 // so the draw ends DrawEnd after its last litre and the tanks stop drawing
-// DrawSettle after that.
+// DrawingHold after that.
 func TestDrawEndReachesTheTanksOnSweeps(t *testing.T) {
 	c := planConfig()
 	e := newEngine(t, c)
@@ -436,7 +436,7 @@ func TestDrawEndReachesTheTanksOnSweeps(t *testing.T) {
 			if s.ActiveDraw == nil || s.Tanks[0].State != "drawing" || s.Tanks[1].State != "drawing" {
 				t.Errorf("+%v during the draw: active %v, tanks %s %s", at.Sub(t0), s.ActiveDraw, s.Tanks[0].State, s.Tanks[1].State)
 			}
-		case at.After(last.Add(e.meter.DrawEnd() + time.Minute)): // and thermal's DrawSettle, a minute
+		case at.After(last.Add(e.meter.DrawEnd() + time.Minute)): // and thermal's DrawingHold, a minute
 			if s.ActiveDraw != nil || s.Tanks[0].State == "drawing" || s.Tanks[1].State == "drawing" {
 				t.Errorf("+%v after the draw: active %v, tanks %s %s", at.Sub(t0), s.ActiveDraw, s.Tanks[0].State, s.Tanks[1].State)
 			}

@@ -82,6 +82,6 @@ func replayInto(t *testing.T, path string, rec *Recorder, each func(*Snapshot)) 
 		after(ev)
 	}
 	if eng.Pending() {
-		after(eng.Tick(eng.State().At.Add(eng.Settle())))
+		after(eng.Tick(eng.State().At.Add(eng.DrawsDoneAfter())))
 	}
 }

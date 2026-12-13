@@ -21,14 +21,14 @@
 //     shows none, and reheats look the same. Over a whole reheat or night
 //     the two energies change alike. When the set of usable probes changes
 //     the energy steps for no physical reason, so the window starts again.
-//     After a draw, power is unknown until PowerSettle has passed (the
+//     After a draw, power is unknown until PowerWaitAfterDraw has passed (the
 //     inlet plume settling and the probes' lag, 12 min from the 50 L
 //     shower); then the window starts again from there, so power is known
 //     again PowerMinSpan later (17–18 min after the draw's end).
 //   - state: unknown while the tank's input is stale (no sweep for
 //     StaleAfter) or too thin (fewer than MinProbes usable probes), or
 //     before its power has first been judged; else drawing while a metered
-//     draw runs and for DrawSettle after it (the probes lag the meter by up
+//     draw runs and for DrawingHold after it (the probes lag the meter by up
 //     to 43 s); else heating or cooling, from the power with hysteresis
 //     (heating from HeatingOnKW, until it falls below HeatingOffKW).
 //   - a draw is the system's: both tanks supply it through the merged
@@ -150,26 +150,26 @@ type tuning struct {
 	// CH both on) passes 0.5 kW; the gap is hysteresis.
 	HeatingOnKW  float64
 	HeatingOffKW float64
-	// HeatingOnAfterDrawKW: inside PowerSettle, while the power is still
+	// HeatingOnAfterDrawKW: inside PowerWaitAfterDraw, while the power is still
 	// unknown, a tank not yet heating is judged heating if HW is on now
-	// and its energy, from the sweeps after DrawSettle, rises at least this
+	// and its energy, from the sweeps after DrawingHold, rises at least this
 	// fast over PowerMinSpan. A draw's settling looked like up to 0.72 kW
 	// with no heat going in; reheats show 2–9 kW. 1.5 kW calls a reheat
 	// about 6 min after a draw rather than 17. Cooling still waits for the
 	// whole window. At least HeatingOnKW.
 	HeatingOnAfterDrawKW float64
-	// DrawSettle: a tank is drawing for this long after a metered draw
+	// DrawingHold: a tank is drawing for this long after a metered draw
 	// ends. The inlet probe sees a draw 1–43 s after its litres.
-	DrawSettle time.Duration
-	// PowerSettle: after a metered draw ends, the bulk probes keep falling
+	DrawingHold time.Duration
+	// PowerWaitAfterDraw: after a metered draw ends, the bulk probes keep falling
 	// for a while. No more cold water arrives once the flow stops; what
 	// they see is the inlet plume settling, and their own lag. That is not
 	// heat lost, so power is unknown, and heating isn't judged, until the
 	// power window starts this long after the draw's end (after a 50 L
 	// shower the bulk energy kept falling for 10–12 min with no flow); at
-	// least DrawSettle. Once a sweep is past it, the samples from inside it
-	// are dropped, so power returns after about PowerSettle + PowerMinSpan.
-	PowerSettle time.Duration
+	// least DrawingHold. Once a sweep is past it, the samples from inside it
+	// are dropped, so power returns after about PowerWaitAfterDraw + PowerMinSpan.
+	PowerWaitAfterDraw time.Duration
 	// SourceHold: with both channels off, heating is still the source of
 	// the channel that switched off up to this long ago. Heat keeps
 	// reaching the probes after the programmer switches off (a tank has
@@ -206,8 +206,8 @@ var defaultTuning = tuning{
 	HeatingOnKW:          0.5,
 	HeatingOffKW:         0.3,
 	HeatingOnAfterDrawKW: 1.5,
-	DrawSettle:           60 * time.Second,
-	PowerSettle:          12 * time.Minute,
+	DrawingHold:          60 * time.Second,
+	PowerWaitAfterDraw:   12 * time.Minute,
 	SourceHold:           30 * time.Minute,
 	HeatLossTau:          24 * time.Hour,
 	HeatLossQuiet:        60 * time.Minute,
@@ -225,7 +225,7 @@ func (tu tuning) validate() error {
 		v    time.Duration
 	}{
 		{"power window", tu.PowerWindow}, {"power min span", tu.PowerMinSpan},
-		{"stale after", tu.StaleAfter}, {"draw settle", tu.DrawSettle}, {"power settle", tu.PowerSettle},
+		{"stale after", tu.StaleAfter}, {"drawing hold", tu.DrawingHold}, {"power wait after draw", tu.PowerWaitAfterDraw},
 		{"source hold", tu.SourceHold}, {"heat-loss tau", tu.HeatLossTau}, {"heat-loss quiet", tu.HeatLossQuiet},
 		{"room stale", tu.RoomStale},
 	} {
@@ -233,8 +233,8 @@ func (tu tuning) validate() error {
 			errs = append(errs, fmt.Errorf("thermal: %s must be above 0, got %v", d.name, d.v))
 		}
 	}
-	if tu.PowerSettle < tu.DrawSettle {
-		errs = append(errs, fmt.Errorf("thermal: power settle %v must be at least the draw settle %v", tu.PowerSettle, tu.DrawSettle))
+	if tu.PowerWaitAfterDraw < tu.DrawingHold {
+		errs = append(errs, fmt.Errorf("thermal: power settle %v must be at least the draw settle %v", tu.PowerWaitAfterDraw, tu.DrawingHold))
 	}
 	if tu.PowerMinSpan > tu.PowerWindow {
 		errs = append(errs, fmt.Errorf("thermal: power min span %v must be within the power window %v", tu.PowerMinSpan, tu.PowerWindow))
@@ -283,8 +283,8 @@ func Tuning() map[string]any {
 		"power_window_s": tu.PowerWindow.Seconds(), "power_min_span_s": tu.PowerMinSpan.Seconds(),
 		"power_min_samples": tu.PowerMinSamples, "power_exclude": exclude, "min_probes": tu.MinProbes,
 		"stale_after_s": tu.StaleAfter.Seconds(), "heating_on_kw": tu.HeatingOnKW, "heating_off_kw": tu.HeatingOffKW,
-		"heating_on_after_draw_kw": tu.HeatingOnAfterDrawKW, "draw_settle_s": tu.DrawSettle.Seconds(),
-		"power_settle_s": tu.PowerSettle.Seconds(), "source_hold_s": tu.SourceHold.Seconds(),
+		"heating_on_after_draw_kw": tu.HeatingOnAfterDrawKW, "draw_settle_s": tu.DrawingHold.Seconds(),
+		"power_settle_s": tu.PowerWaitAfterDraw.Seconds(), "source_hold_s": tu.SourceHold.Seconds(),
 		"ua_tau_s": tu.HeatLossTau.Seconds(), "ua_quiet_s": tu.HeatLossQuiet.Seconds(), "ua_min_delta_k": tu.HeatLossMinDeltaK,
 		"ambient_stale_s": tu.RoomStale.Seconds(), "prior_hours": tu.PriorHours,
 	}
@@ -412,15 +412,15 @@ type Tracker struct {
 }
 
 // drawing says whether a metered draw runs at at, or ended no more than
-// DrawSettle before it (the probes lag the meter).
+// DrawingHold before it (the probes lag the meter).
 func (t *Tracker) drawing(at time.Time) bool {
-	return t.drawRunning || (t.drawEnded && at.Sub(t.drawEnd) <= t.cfg.DrawSettle)
+	return t.drawRunning || (t.drawEnded && at.Sub(t.drawEnd) <= t.cfg.DrawingHold)
 }
 
 // clear says whether a power window starting at from holds no drawing,
-// nor the probes' catch-up after one (PowerSettle).
+// nor the probes' catch-up after one (PowerWaitAfterDraw).
 func (t *Tracker) clear(from time.Time) bool {
-	return !t.drawRunning && (!t.drawEnded || from.Sub(t.drawEnd) > t.cfg.PowerSettle)
+	return !t.drawRunning && (!t.drawEnded || from.Sub(t.drawEnd) > t.cfg.PowerWaitAfterDraw)
 }
 
 // channel is one programmer channel: its state, and when it last switched
@@ -568,7 +568,7 @@ func (t *Tracker) Sweep(sw tank.Sweep) ([]Event, error) {
 		tk.samples = append(tk.samples, sample{at: sw.At, kwh: kwh, meanC: meanC})
 	}
 	from := sw.At.Add(-t.cfg.PowerWindow)
-	if settled := t.drawEnd.Add(t.cfg.PowerSettle); t.drawEnded && !t.drawRunning && sw.At.After(settled) && !from.After(settled) {
+	if settled := t.drawEnd.Add(t.cfg.PowerWaitAfterDraw); t.drawEnded && !t.drawRunning && sw.At.After(settled) && !from.After(settled) {
 		// Past the settle, its samples only hold the window back from
 		// clearing: drop them, as for a probe-set change.
 		from = settled.Add(time.Nanosecond)
@@ -661,7 +661,7 @@ func (t *Tracker) decay(tk *tankTrack, at time.Time) {
 }
 
 // judgeAfterDraw judges a tank heating, after a draw and until its power is
-// judged again, from the sweeps since DrawSettle after it, if HW is on now
+// judged again, from the sweeps since DrawingHold after it, if HW is on now
 // and they rise at HeatingOnAfterDrawKW or more (Config). HW, on now: the
 // coil's afterglow after HW switches off reached 1.5 kW, with CH on too, and
 // CH heats neither tank since the right's valve was replaced (tanktemp's
@@ -670,7 +670,7 @@ func (t *Tracker) judgeAfterDraw(tk *tankTrack, at time.Time) {
 	if !t.drawEnded || t.drawRunning || (tk.power != nil && t.clear(tk.powerFrom)) || t.hw.sw != boiler.On {
 		return // not after a draw, or the power is judged again already
 	}
-	from := t.drawEnd.Add(t.cfg.DrawSettle)
+	from := t.drawEnd.Add(t.cfg.DrawingHold)
 	var ss []sample
 	for _, s := range tk.samples {
 		if s.at.After(from) {

@@ -33,7 +33,7 @@ func TestConfigValidate(t *testing.T) {
 		"HeatingOffKW above on":     func(c *settings) { c.HeatingOffKW = c.HeatingOnKW + 0.1 },
 		"HeatingOffKW NaN":          func(c *settings) { c.HeatingOffKW = math.NaN() },
 		"HeatingOffKW -Inf":         func(c *settings) { c.HeatingOffKW = math.Inf(-1) },
-		"DrawSettle zero":           func(c *settings) { c.DrawSettle = 0 },
+		"DrawingHold zero":          func(c *settings) { c.DrawingHold = 0 },
 		"SourceHold zero":           func(c *settings) { c.SourceHold = 0 },
 		"UATau zero":                func(c *settings) { c.HeatLossTau = 0 },
 		"UAQuiet zero":              func(c *settings) { c.HeatLossQuiet = 0 },

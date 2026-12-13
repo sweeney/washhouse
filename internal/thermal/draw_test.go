@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// A metered draw makes every tank drawing from its start until DrawSettle
+// A metered draw makes every tank drawing from its start until DrawingHold
 // after its end.
 func TestDrawingWhileMeteredAndSettling(t *testing.T) {
 	cfg := planConfig()
@@ -34,10 +34,10 @@ func TestDrawingWhileMeteredAndSettling(t *testing.T) {
 	if ev := tr.MeteredDraw(end, false); len(ev) != 0 {
 		t.Fatalf("draw end, inside settle: %+v", ev)
 	}
-	if ev := tr.Tick(end.Add(cfg.DrawSettle)); len(ev) != 0 || lastState(t, tr, left) != StateDrawing {
+	if ev := tr.Tick(end.Add(cfg.DrawingHold)); len(ev) != 0 || lastState(t, tr, left) != StateDrawing {
 		t.Fatalf("at the end of settle: %s %+v", lastState(t, tr, left), ev)
 	}
-	ev = tr.Tick(end.Add(cfg.DrawSettle + time.Second))
+	ev = tr.Tick(end.Add(cfg.DrawingHold + time.Second))
 	sc = ofType(ev, EventStateChanged)
 	if len(sc) != 2 || sc[0].State != StateCooling || sc[0].Prev != StateDrawing {
 		t.Fatalf("after settle: %+v", ev)
@@ -124,9 +124,9 @@ func TestNoHeatingJudgedFromADrawWindow(t *testing.T) {
 	if hs := ofType(ev, EventHeatingStarted); len(hs) != 0 {
 		t.Fatalf("heating judged from a window with the draw in it: %+v", hs)
 	}
-	// Once the window is clear of the draw and its catch-up (PowerSettle),
+	// Once the window is clear of the draw and its catch-up (PowerWaitAfterDraw),
 	// a real gain is heating.
-	ev, _ = s.ramp(tr, left, end.Add(30*time.Second+cfg.PowerWindow), cfg.PowerSettle+5*time.Minute, 10*time.Second, c+2/kwhPerK*cfg.PowerWindow.Hours(), 2)
+	ev, _ = s.ramp(tr, left, end.Add(30*time.Second+cfg.PowerWindow), cfg.PowerWaitAfterDraw+5*time.Minute, 10*time.Second, c+2/kwhPerK*cfg.PowerWindow.Hours(), 2)
 	if hs := ofType(ev, EventHeatingStarted); len(hs) != 1 {
 		t.Fatalf("no heating once clear: %+v", ev)
 	}
@@ -137,7 +137,7 @@ func TestNoHeatingJudgedFromADrawWindow(t *testing.T) {
 // energy fell 1 kWh in the 12 minutes after the 50 L shower). That isn't
 // heat lost, so power is
 // unknown, and heating isn't judged, until the power window starts
-// PowerSettle after the draw's end. During the draw too: its extraction is
+// PowerWaitAfterDraw after the draw's end. During the draw too: its extraction is
 // the draw's energy, reported by the draw attribution, not a tank power.
 func TestPowerUnknownWhileItsWindowHoldsADrawOrItsCatchUp(t *testing.T) {
 	cfg := planConfig()
@@ -156,12 +156,12 @@ func TestPowerUnknownWhileItsWindowHoldsADrawOrItsCatchUp(t *testing.T) {
 	end := start.Add(5 * time.Minute)
 	tr.MeteredDraw(end, false)
 	// The catch-up: still falling fast after the meter stopped.
-	_, c = s.ramp(tr, right, end, cfg.PowerSettle, 30*time.Second, c, -6)
+	_, c = s.ramp(tr, right, end, cfg.PowerWaitAfterDraw, 30*time.Second, c, -6)
 	if st := mustStatus(t, tr, right); st.PowerKW != nil || st.State == StateCooling && st.PowerKW != nil {
-		t.Errorf("power %v inside PowerSettle, want unknown", *st.PowerKW)
+		t.Errorf("power %v inside PowerWaitAfterDraw, want unknown", *st.PowerKW)
 	}
-	// A full window after PowerSettle: known again, and the real loss.
-	s.ramp(tr, right, end.Add(cfg.PowerSettle), cfg.PowerWindow+time.Minute, 30*time.Second, c, -0.1)
+	// A full window after PowerWaitAfterDraw: known again, and the real loss.
+	s.ramp(tr, right, end.Add(cfg.PowerWaitAfterDraw), cfg.PowerWindow+time.Minute, 30*time.Second, c, -0.1)
 	st := mustStatus(t, tr, right)
 	if st.PowerKW == nil || *st.PowerKW < -0.3 || *st.PowerKW > 0 {
 		t.Errorf("after the settle: power %v, want about -0.1 kW", st.PowerKW)
@@ -171,9 +171,9 @@ func TestPowerUnknownWhileItsWindowHoldsADrawOrItsCatchUp(t *testing.T) {
 	}
 }
 
-// Once a sweep is past the draw's end + PowerSettle, the samples from inside
+// Once a sweep is past the draw's end + PowerWaitAfterDraw, the samples from inside
 // the settle are dropped, as for a probe-set change, so power returns after
-// about PowerSettle + PowerMinSpan, not PowerSettle + PowerWindow. With the
+// about PowerWaitAfterDraw + PowerMinSpan, not PowerWaitAfterDraw + PowerWindow. With the
 // plan config and 30 s sweeps from the draw's end: the first sample kept is
 // at end + 12.5 min, so the first known power is at end + 17.5 min.
 func TestPowerReturnsAfterSettlePlusMinSpan(t *testing.T) {
@@ -186,9 +186,9 @@ func TestPowerReturnsAfterSettlePlusMinSpan(t *testing.T) {
 	_, c = s.ramp(tr, right, start, 5*time.Minute, 30*time.Second, c, -20)
 	end := start.Add(5 * time.Minute)
 	tr.MeteredDraw(end, false)
-	_, c = s.ramp(tr, right, end, cfg.PowerSettle+30*time.Second, 30*time.Second, c, -6)
+	_, c = s.ramp(tr, right, end, cfg.PowerWaitAfterDraw+30*time.Second, 30*time.Second, c, -6)
 	var first time.Time
-	for at := end.Add(cfg.PowerSettle + 30*time.Second); at.Before(end.Add(cfg.PowerSettle + cfg.PowerWindow + time.Minute)); at = at.Add(30 * time.Second) {
+	for at := end.Add(cfg.PowerWaitAfterDraw + 30*time.Second); at.Before(end.Add(cfg.PowerWaitAfterDraw + cfg.PowerWindow + time.Minute)); at = at.Add(30 * time.Second) {
 		c -= 0.1 / kwhPerK / 120
 		if _, err := tr.Sweep(s.sweep(right, at, c)); err != nil {
 			t.Fatal(err)
@@ -203,7 +203,7 @@ func TestPowerReturnsAfterSettlePlusMinSpan(t *testing.T) {
 		}
 		break
 	}
-	want := cfg.PowerSettle + 30*time.Second + cfg.PowerMinSpan
+	want := cfg.PowerWaitAfterDraw + 30*time.Second + cfg.PowerMinSpan
 	if first.IsZero() || first.Sub(end) != want {
 		t.Fatalf("power first known %v after the draw's end, want %v", first.Sub(end), want)
 	}
@@ -239,7 +239,7 @@ func TestJudgementHoldsUnderDrawing(t *testing.T) {
 		}
 		end := start.Add(2 * time.Minute)
 		tr.MeteredDraw(end, false)
-		tr.Tick(end.Add(cfg.DrawSettle / 2))
+		tr.Tick(end.Add(cfg.DrawingHold / 2))
 		if st := mustStatus(t, tr, left); st.State != StateDrawing || st.Judgement != c.want {
 			t.Errorf("%s: in the settle: state %s judgement %s, want drawing and %s", c.name, st.State, st.Judgement, c.want)
 		}

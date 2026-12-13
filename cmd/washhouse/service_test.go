@@ -129,8 +129,8 @@ func TestServicePublishesWhatWashreplayWould(t *testing.T) {
 		c.t = l.at
 		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
 	}
-	if s.eng.Pending() { // washreplay's last tick: the last input's time plus Settle, if a draw is pending
-		c.t = s.lastWall.Add(s.eng.Settle())
+	if s.eng.Pending() { // washreplay's last tick: the last input's time plus DrawsDoneAfter, if a draw is pending
+		c.t = s.lastWall.Add(s.eng.DrawsDoneAfter())
 		s.tick()
 	}
 	if got := wireLines(fake.Snapshot()); got != string(want) {
@@ -185,7 +185,7 @@ func TestSilenceMovesEventTimeOn(t *testing.T) {
 	if len(fake.Snapshot()) != n {
 		t.Fatalf("published before the silence: %s", wireLines(fake.Snapshot()[n:]))
 	}
-	c.t = arrived.Add(offset + silence + s.eng.Settle())
+	c.t = arrived.Add(offset + silence + s.eng.DrawsDoneAfter())
 	s.tick()
 	var ended bool
 	for _, m := range fake.Snapshot()[n:] {
@@ -197,7 +197,7 @@ func TestSilenceMovesEventTimeOn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if want := last.Add(silence + s.eng.Settle()); !st.Timestamp.Equal(want) {
+			if want := last.Add(silence + s.eng.DrawsDoneAfter()); !st.Timestamp.Equal(want) {
 				t.Errorf("state dated %v, want %v (event time moved on)", st.Timestamp.Time, want)
 			}
 			if st.ActiveDraw != nil {
@@ -608,7 +608,7 @@ func TestServiceRecordsForTheAPI(t *testing.T) {
 		c.t = l.at
 		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
 	}
-	c.t = s.lastWall.Add(s.eng.Settle() + s.fresh.Silence)
+	c.t = s.lastWall.Add(s.eng.DrawsDoneAfter() + s.fresh.Silence)
 	s.tick()
 	snap := s.rec.Snapshot()
 	states := fake.All("water/hot/state")

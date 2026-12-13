@@ -30,18 +30,18 @@ type Config struct {
 // fields keep the names they had as config. The package doc gives the
 // evidence for each.
 type tuning struct {
-	// ShareSettle: the share sweep is each tank's first sweep at or after
-	// the last litre + ShareSettle: long enough for the probes' 1–43 s
+	// ShareSweepDelay: the share sweep is each tank's first sweep at or after
+	// the last litre + ShareSweepDelay: long enough for the probes' 1–43 s
 	// lag. Outlet peaks and inlet drops come from it, the draw's end is
 	// given once every tank has it (StageEnded), and the shares fall back
 	// to it when the balance sweep is cut short (shares_early).
-	ShareSettle time.Duration
-	// BalanceSettle: the balance sweep is each tank's first sweep at or
-	// after the last litre + BalanceSettle, at least ShareSettle. The
+	ShareSweepDelay time.Duration
+	// BalanceSweepDelay: the balance sweep is each tank's first sweep at or
+	// after the last litre + BalanceSweepDelay, at least ShareSweepDelay. The
 	// shares, the energy used and the heat-balance volume come from it: a
 	// tank's lower probe keeps falling for minutes after a big draw, so the
 	// heat lost reads short (and the split wrong) until then.
-	BalanceSettle time.Duration
+	BalanceSweepDelay time.Duration
 	// MaxSweepGap: a tank whose before sweep is older than this before the
 	// first litre, or whose share or balance sweep comes more than this
 	// after its target, is not reporting for that sweep (four missed 30 s
@@ -66,8 +66,8 @@ type tuning struct {
 }
 
 var defaultTuning = tuning{
-	ShareSettle:       60 * time.Second,
-	BalanceSettle:     8 * time.Minute,
+	ShareSweepDelay:   60 * time.Second,
+	BalanceSweepDelay: 8 * time.Minute,
 	MaxSweepGap:       2 * time.Minute,
 	MinReliableLitres: 20,
 	GainKWh:           0.05,
@@ -84,7 +84,7 @@ func Tuning() map[string]any {
 		gaps = append(gaps, map[string]string{"low": g.Low, "high": g.High})
 	}
 	return map[string]any{
-		"share_settle_s": tu.ShareSettle.Seconds(), "balance_settle_s": tu.BalanceSettle.Seconds(),
+		"share_settle_s": tu.ShareSweepDelay.Seconds(), "balance_settle_s": tu.BalanceSweepDelay.Seconds(),
 		"max_sweep_gap_s": tu.MaxSweepGap.Seconds(), "min_reliable_litres": tu.MinReliableLitres,
 		"gain_kwh": tu.GainKWh, "thermocline_c": tu.ThermoclineC, "gaps": gaps,
 	}
@@ -136,11 +136,11 @@ func (c settings) Validate() error {
 		return true
 	}
 	finite("ColdC", c.ColdC)
-	if c.ShareSettle <= 0 {
-		errs = append(errs, fmt.Errorf("ShareSettle %v: must be > 0", c.ShareSettle))
+	if c.ShareSweepDelay <= 0 {
+		errs = append(errs, fmt.Errorf("ShareSweepDelay %v: must be > 0", c.ShareSweepDelay))
 	}
-	if c.BalanceSettle < c.ShareSettle {
-		errs = append(errs, fmt.Errorf("BalanceSettle %v: must be at least ShareSettle %v", c.BalanceSettle, c.ShareSettle))
+	if c.BalanceSweepDelay < c.ShareSweepDelay {
+		errs = append(errs, fmt.Errorf("BalanceSweepDelay %v: must be at least ShareSweepDelay %v", c.BalanceSweepDelay, c.ShareSweepDelay))
 	}
 	if c.MaxSweepGap <= 0 {
 		errs = append(errs, fmt.Errorf("MaxSweepGap %v: must be > 0", c.MaxSweepGap))

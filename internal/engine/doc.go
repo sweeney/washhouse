@@ -59,7 +59,7 @@
 // boiler-sensor dropping out.
 //
 // At the end of a replay, Pending says whether a draw is still running or
-// waiting for its attribution, and a Tick Settle after the last input ends
+// waiting for its attribution, and a Tick DrawsDoneAfter after the last input ends
 // and attributes it.
 //
 // Each input returns the events it decided, sorted by event time. Across
@@ -76,7 +76,7 @@
 //     ended_at, duration and the meter seq range), with none of the
 //     attribution. It is emitted once the meter has ended the draw (DrawEnd
 //     after its last litre) and every tank's share sweep is in (the last
-//     litre + Draw.ShareSettle), or the wait for those runs out (that +
+//     litre + Draw.ShareSweepDelay), or the wait for those runs out (that +
 //     MaxSweepGap), or the next draw starts: about a minute after the last
 //     litre with the plan's values. Until then the draw stays in
 //     active_draw (the meter forgets it at its end), and it leaves
@@ -87,8 +87,8 @@
 //     energy and the heat-balance cross-check with its reliability and
 //     reasons, and masked_by_reheat. It is emitted when the attribution is
 //     complete: once every tank has its balance sweep (the last litre +
-//     Draw.BalanceSettle, 8 min), or the next draw cuts it short, or the
-//     wait runs out (BalanceSettle + MaxSweepGap after the last litre).
+//     Draw.BalanceSweepDelay, 8 min), or the next draw cuts it short, or the
+//     wait runs out (BalanceSweepDelay + MaxSweepGap after the last litre).
 //   - continuous_flow_started and continuous_flow_ended: drip (package
 //     meter). Never a draw.
 //   - heating_started, heating_ended and tank_state_changed: the thermal

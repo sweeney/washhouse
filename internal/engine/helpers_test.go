@@ -20,7 +20,7 @@ const (
 
 // What package draw's tuning makes of a draw, as these tests read it: a
 // draw ends once every tank has a sweep a minute after its last litre,
-// waiting up to two minutes past that (ShareSettle + MaxSweepGap); below
+// waiting up to two minutes past that (ShareSweepDelay + MaxSweepGap); below
 // 20 L its heat balance is unreliable (MinReliableLitres).
 const (
 	shareWait         = 3 * time.Minute

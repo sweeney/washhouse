@@ -41,13 +41,13 @@
 // tanks after the flow stops but the secondary loop and the shared
 // manifolds, and neither moves 0.2 kWh in minutes). So the sweep whose
 // total closes is the one to read the split from: at the balance sweep
-// (BalanceSettle, 8 min) the right's share is 0.89, against 0.76 at one
+// (BalanceSweepDelay, 8 min) the right's share is 0.89, against 0.76 at one
 // minute (tanktemp's review of PR #2; the bulk-probe energy at one minute,
 // which leaves out the inlet fitting, also gives 0.89).
 //
 // So the balance sweep gives the shares, the tanks' litres, each tank's
 // LostKWh, the energy used and the heat balance. The share sweep
-// (ShareSettle, 60 s after the last litre, past the probes' lag) gives the
+// (ShareSweepDelay, 60 s after the last litre, past the probes' lag) gives the
 // outlet peaks and inlet drops (the outlet re-warming after a draw, +1–2
 // °C/min from the fitting, is outside the peak's window, which ends
 // there), EarlyLostKWh, and the fallback shares: a next draw starting

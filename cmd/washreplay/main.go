@@ -115,13 +115,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	s := e.State()
 	if p.pub != nil {
 		if e.Pending() {
-			ev := e.Tick(s.At.Add(e.Settle()))
+			ev := e.Tick(s.At.Add(e.DrawsDoneAfter()))
 			p.wire(e.State(), ev)
 		}
 	} else {
 		p.state(s)
 		if e.Pending() {
-			p.events(e.Tick(s.At.Add(e.Settle())))
+			p.events(e.Tick(s.At.Add(e.DrawsDoneAfter())))
 		}
 	}
 	if p.err != nil {

@@ -141,7 +141,7 @@ func TestExpireStaleSettlesOnlyStaleTanks(t *testing.T) {
 	_, _ = s.ramp(tr, right, start, 2*time.Minute, 10*time.Second, rightC, -20)
 	end := start.Add(2 * time.Minute)
 	tr.MeteredDraw(end, false)
-	at := end.Add(cfg.DrawSettle + time.Second) // the draw has settled
+	at := end.Add(cfg.DrawingHold + time.Second) // the draw has settled
 	if l, r := mustStatus(t, tr, left), mustStatus(t, tr, right); at.Sub(l.At) <= cfg.StaleAfter || at.Sub(r.At) > cfg.StaleAfter ||
 		l.State != StateDrawing || r.State != StateDrawing {
 		t.Fatalf("setup: left %s at %v, right %s at %v: want both drawing, only the left stale at %v", l.State, l.At, r.State, r.At, at)

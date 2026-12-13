@@ -132,17 +132,17 @@ type Attribution struct {
 // Each tank's sweeps are chosen so:
 //   - before: the last sweep before the first litre, no older than
 //     MaxSweepGap;
-//   - share: the first sweep at or after the last litre + ShareSettle, no
+//   - share: the first sweep at or after the last litre + ShareSweepDelay, no
 //     later than MaxSweepGap past that;
-//   - balance: the first sweep at or after the last litre + BalanceSettle,
+//   - balance: the first sweep at or after the last litre + BalanceSweepDelay,
 //     likewise; or, if the next draw (w.Cut) starts first, the last sweep
 //     before it (ReasonInterrupted), and never earlier than the share
 //     sweep.
 func Attribute(cfg settings, d meter.Draw, w Window) Attribution {
 	a := Attribution{Draw: d}
 	var reasons reasonSet
-	shareTarget := d.End.Add(cfg.ShareSettle)
-	balTarget := d.End.Add(cfg.BalanceSettle)
+	shareTarget := d.End.Add(cfg.ShareSweepDelay)
+	balTarget := d.End.Add(cfg.BalanceSweepDelay)
 	missing := false
 	sels := make([]selection, len(cfg.Tanks))
 	for k, id := range cfg.Tanks {

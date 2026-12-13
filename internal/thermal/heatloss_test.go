@@ -158,7 +158,7 @@ func TestUAQuietAfterADraw(t *testing.T) {
 	end := start.Add(5 * time.Minute)
 	tr.MeteredDraw(end, false)
 	// Cooling again after the settle; the quiet runs UAQuiet from there.
-	resume := end.Add(cfg.DrawSettle + time.Second)
+	resume := end.Add(cfg.DrawingHold + time.Second)
 	short := cfg.HeatLossQuiet - time.Minute
 	c = night(t, s, tr, left, resume, short, c, 20, 4)
 	if u := uaOf(t, tr, left); u.EvidenceHours != before.EvidenceHours || u.WPerK != before.WPerK {

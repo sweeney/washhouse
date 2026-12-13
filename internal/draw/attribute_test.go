@@ -172,7 +172,7 @@ func TestSharesEarlyFallback(t *testing.T) {
 	}{
 		{"interrupted", func(w *Window) { w.Cut = d.End.Add(5 * time.Minute) }, []Reason{ReasonInterrupted, ReasonSharesEarly}},
 		{"a balance sweep late", func(w *Window) {
-			w.Sweeps[left][4].At = d.End.Add(cfg.BalanceSettle + cfg.MaxSweepGap + time.Second)
+			w.Sweeps[left][4].At = d.End.Add(cfg.BalanceSweepDelay + cfg.MaxSweepGap + time.Second)
 		}, []Reason{ReasonTankMissing, ReasonSharesEarly}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -480,8 +480,8 @@ func TestStaleSweepsAreMissing(t *testing.T) {
 	}{
 		{"before too old", func(ss []tank.Sweep) { ss[0].At = d.Start.Add(-cfg.MaxSweepGap - time.Second) }, false, false},
 		{"before at the limit", func(ss []tank.Sweep) { ss[0].At = d.Start.Add(-cfg.MaxSweepGap) }, true, true},
-		{"share sweep late", func(ss []tank.Sweep) { ss[3].At = d.End.Add(cfg.ShareSettle + cfg.MaxSweepGap + time.Second) }, false, false},
-		{"balance sweep late", func(ss []tank.Sweep) { ss[4].At = d.End.Add(cfg.BalanceSettle + cfg.MaxSweepGap + time.Second) }, true, false},
+		{"share sweep late", func(ss []tank.Sweep) { ss[3].At = d.End.Add(cfg.ShareSweepDelay + cfg.MaxSweepGap + time.Second) }, false, false},
+		{"balance sweep late", func(ss []tank.Sweep) { ss[4].At = d.End.Add(cfg.BalanceSweepDelay + cfg.MaxSweepGap + time.Second) }, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := bigShower()
@@ -527,14 +527,14 @@ func TestNextDrawInterruptsBalance(t *testing.T) {
 	if !near(a.EnergyKWh, 0.7+1.9, 1e-9) {
 		t.Errorf("energy %v, want 2.6", show(a.EnergyKWh))
 	}
-	w.Cut = d.End.Add(cfg.BalanceSettle + time.Second)
+	w.Cut = d.End.Add(cfg.BalanceSweepDelay + time.Second)
 	reasonsOf(t, Attribute(cfg, d, w))
 }
 
 // A next draw inside the share window spoils the split as well.
 func TestNextDrawBeforeShareSweep(t *testing.T) {
 	cfg := testConfig()
-	cfg.ShareSettle = 2 * time.Minute
+	cfg.ShareSweepDelay = 2 * time.Minute
 	d := shower()
 	w := bigShower()
 	for _, id := range []string{left, right} {

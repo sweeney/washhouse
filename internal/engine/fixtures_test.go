@@ -129,7 +129,7 @@ func feed(t *testing.T, e *Engine, name string, o feedOpts) run {
 			add(e.RoomTemperature(m.Room.At, m.Room.TempC))
 		}
 	}
-	collect(e.Tick(last.Add(e.meter.DrawEnd() + e.attr.Settle() + time.Second)))
+	collect(e.Tick(last.Add(e.meter.DrawEnd() + e.attr.DrawsDoneAfter() + time.Second)))
 	return r
 }
 

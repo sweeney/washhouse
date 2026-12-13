@@ -324,11 +324,11 @@ func (e *Engine) Tick(t time.Time) []Event {
 	return e.finishInput(ev)
 }
 
-// Settle is how long after the last input a Tick must come for every draw
+// DrawsDoneAfter is how long after the last input a Tick must come for every draw
 // to have ended and been attributed: the meter's DrawEnd, then the
 // attribution's longest wait.
-func (e *Engine) Settle() time.Duration {
-	return e.meter.DrawEnd() + e.attr.Settle() + time.Second
+func (e *Engine) DrawsDoneAfter() time.Duration {
+	return e.meter.DrawEnd() + e.attr.DrawsDoneAfter() + time.Second
 }
 
 // Pending says whether a draw is running or waiting for its attribution.
