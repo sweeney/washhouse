@@ -41,8 +41,7 @@ const (
 	ReasonInterrupted Reason = "interrupted"
 	// ReasonSharesEarly: some tank had no uninterrupted balance sweep, so
 	// the shares come from the share sweep's losses, which read the split
-	// before the probes have settled (on the 50 L shower, 0.76 right against
-	// 0.89 settled).
+	// before the probes have settled.
 	ReasonSharesEarly Reason = "shares_early"
 	// ReasonNoLoss: the tanks lost no heat, so there is no split and no
 	// volume.

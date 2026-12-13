@@ -4,27 +4,25 @@
 // litres).
 //
 // Roles come from config, by position: they say what fitting each probe
-// sits on (docs/HOT-WATER-SYSTEM.md §1), e.g. the right tank's upper probe
-// is on the secondary return. Heights come from tanktemp's payload, with the
-// config's as the fallback. A failed read is unknown; so is a suspect one
-// (85c_unverified) unless the config trusts suspects (package profile).
+// sits on (docs/HOT-WATER-SYSTEM.md §1), such as a secondary return.
+// Heights come from tanktemp's payload, with the config's as the fallback.
+// A failed read is unknown; so is a suspect one (85c_unverified) unless
+// the tuning trusts suspects (package profile).
 //
 // The hot-outlet probe is heat-sunk by its pipe: at rest it reads low, and
 // only while water flows does it read the water's true temperature (the
-// outlet's internal pipe reaches the top of the dome, so a draw brings the
-// hottest water past it; the owner, 24 Nov 2026). How low scales with how
-// far the water is above the cold feed: on 24 Nov the left read 8.5 °C low
-// at 62 °C and the right 6 at 46, both 0.16–0.17 of the way down to the
-// 10 °C feed. So the tank keeps that fraction, k: Config.PriorOutletUnderread
-// until it has learned some (LearnOutletUnderread, from the engine: a rested
-// draw's outlet peak and the reading just before it), then the median of the
-// last OffsetWindow learned, with the prior counted as one until that many
-// are learned, so one odd draw can't replace a good value (tanktemp's
-// reviews of #12). For the estimate the outlet reads
-// k/(1−k) × (its reading − the cold feed) higher, so a cold tank gets none:
-// none while water flows (Flow), and after a draw it ramps in over SetRamp's
-// time as the pipe cools. The sweep's probes stay raw, since the draw
-// attribution reads their peaks.
+// outlet draws from the top of the dome, so a draw brings the hottest
+// water past it). How low scales with how far the water is above the cold
+// feed, so the tank keeps that fraction, k: Config.PriorOutletUnderread
+// until it has learned some (LearnOutletUnderread, from the engine: a
+// rested draw's outlet peak and the reading just before it), then the
+// median of the last OffsetWindow learned, with the starting value counted
+// as one until that many are learned, so one odd draw can't replace a good
+// value. For the estimate the outlet reads k/(1−k) × (its reading − the
+// cold feed) higher, so a cold tank gets none: none while water flows
+// (Flow), and after a draw it ramps in over SetRamp's time as the pipe
+// cools. The sweep's probes stay raw, since the draw attribution reads
+// their peaks. docs/DECISIONS.md has the measurements.
 //
 // It is pure: no I/O and no clock. The time of a sweep is tanktemp's.
 package tank

@@ -25,7 +25,7 @@ type Engine struct {
 	// message): the programmer's silence, a never-heard tank's grace and a
 	// draw's rest are judged from no earlier. Neither the programmer nor
 	// the room starts it: their retained messages are dated by their last
-	// report, which can be half an hour old at a start (sweeney/washhouse#19).
+	// report, which can be half an hour old at a start.
 	started time.Time
 	tanks   map[string]*tankRecord
 	order   []string
@@ -183,7 +183,7 @@ func (e *Engine) TankState(st tanktemp.State) ([]Event, error) {
 // state are judged at the new event time, and the events are sorted. A
 // stale tank is settled as unknown whichever input moved event time past
 // its last sweep, so it is never blind and still cooling or heating
-// (sweeney/washhouse#35). That comes before the system is judged: sorted
+// . That comes before the system is judged: sorted
 // is stable, so the tanks' changes come out before the system's, as at a
 // Tick.
 func (e *Engine) finishInput(ev []Event) []Event {
@@ -227,8 +227,7 @@ func (e *Engine) Meter(m tanktemp.Meter) []Event {
 // is then taken as time passing (Tick): what comes due by it (a draw's
 // end, a tank going stale, a tank's loss or restore, the programmer's
 // silence, the system state) is returned, the tanks' before the
-// system's (sweeney/washhouse#33; tanktemp's review of #36). The last
-// will moves no time.
+// system's. The last will moves no time.
 func (e *Engine) Status(s tanktemp.Status) []Event {
 	e.sweep.end() // no sweep's: it ends any hold
 	on := s.Online
@@ -299,7 +298,7 @@ func (e *Engine) boilerSilence(out []Event) []Event {
 // RoomTemperature takes a boiler-room temperature read at at. One older than the
 // latest is ignored. It moves event time on but doesn't start the clock
 // (started): statehouse's retained reading is dated by the sensor's last
-// report (tanktemp's review of #21).
+// report.
 func (e *Engine) RoomTemperature(at time.Time, tempC float64) []Event {
 	if !e.room.take(at, tempC) {
 		return e.finishInput(nil)

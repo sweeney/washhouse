@@ -9,8 +9,7 @@ import (
 // outletLearnLitres: a tank teaches its outlet under-read only from a draw it
 // gave at least this much of itself. Two litres is what a flow needs (the
 // meter's); a tank the other supplies sees too little through its own
-// outlet to bring the dome water past the probe (tanktemp's review of #12:
-// the cool right tank showed 1.1 and 1.5 °C).
+// outlet to bring the dome water past the probe.
 const outletLearnLitres = 2.0
 
 // outletLearner learns the outlet probes' heat-sink offset: when the last

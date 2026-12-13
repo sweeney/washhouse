@@ -6,26 +6,21 @@
 //
 // Plug flow is assumed: the top water leaves first and none of it mixes
 // with the cold water entering below. Real draws mix the thermocline, so
-// UsableL40Low applies a factor (0.85) to UsableL40.
+// UsableL40Low applies a factor (the tuning's lowFactor) to UsableL40.
 //
 // Only water between DrawFromMM and DrawToMM is drawable: plug flow can't
-// push out water below the cold inlet. The hot outlet has an internal pipe
-// up to the top of the dome (the owner, 24 Nov 2026), so the band runs to
-// the top of the water: 281 to 1412 mm on the STI 210, with 17 L below it.
-// avail.py counted the whole vessel; its parity test sets the band to it.
+// push out water below the cold inlet, and the hot outlet draws from the
+// top of the dome, so the band runs from the cold inlet to the top of the
+// water. avail.py counted the whole cylinder; its parity test sets the band
+// to it.
 //
-// ColdC is configured, and 10 °C matches the inlet probes' minimum during
-// long draws in Nov 2026, but mains water cools through winter. The plan is
-// to measure it: probe 1's minimum during a long metered draw.
+// ColdC, the cold feed, is configured. Mains water cools through winter;
+// the inlet probe's minimum during a long metered draw measures it.
 //
-// kWh here comes from the strat profile over the cylinder's slices (avail.py).
-// tanktemp's own kWh reports take the top layer from probe 4 instead of the
-// heat-sunk probe 5, so the two differ by a few tenths of a kWh.
-//
-// TODO(phase 2): TopC is the profile's value at the top of the water. The
-// plan is for it to use the outlet probe's last draw peak, decayed; that
-// enters through the outlet probe's reading when the profile is built (see
-// package profile), so Assess needs no new input.
+// kWh here comes from the strat profile over the cylinder's slices
+// (avail.py). tanktemp's own kWh reports take the top layer from the probe
+// below the heat-sunk outlet instead, so the two differ by a few tenths of
+// a kWh.
 package estimate
 
 import (

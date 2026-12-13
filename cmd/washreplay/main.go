@@ -21,8 +21,8 @@
 // draw gets its draw_ended and its draw_balanced. The last state line is
 // printed before that.
 //
-// It is the tuning and test tool PLAN.md describes, not the service: it
-// reads files and writes to stdout.
+// It is the tuning and test tool, not the service: it reads files and
+// writes to stdout.
 package main
 
 import (

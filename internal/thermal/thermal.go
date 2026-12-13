@@ -1,93 +1,54 @@
 // Package thermal follows each cylinder's heat: its power (dE/dt), its state
 // (heating, drawing, cooling or unknown), the source of any heating (the
-// programmer's HW or CH channel), and an online fit of its standing loss in
+// programmer's HW or CH channel), and an online fit of its heat loss in
 // W/K against the boiler room.
 //
 // It is pure: no I/O, no goroutines, no wall clock. Time is event time, from
 // the inputs: tanktemp's sweep timestamps, the programmer's switch times, the
-// boiler-room climate readings and the meter's draw times (and Tick, which
-// the caller drives). Feed inputs in arrival order; each call returns the
-// events it decided. The thresholds are the package's tuning (defaultTuning).
+// room readings and the meter's draw times (and Tick, which the caller
+// drives). Feed inputs in arrival order; each call returns the events it
+// decided. The thresholds are the package's tuning (defaultTuning).
 //
-// The rules, and where they come from:
+// The rules (docs/DECISIONS.md has the evidence for each):
 //   - power: the least-squares slope of the tank's energy over the last
-//     PowerWindow of sweeps (they come every 10–30 s, quantised to 1/16 °C).
-//     The energy is the estimate's, but from the probes whose roles are not
-//     in PowerExclude: the inlet (probe 1) and outlet (probe 5) sit on
-//     fittings and answer to flow, sub-litre draws the meter can't count
-//     included, more than to heat in the water (HOT-WATER-SYSTEM.md §1).
-//     With them in, a CH-only spell that heats nothing (ch-only-no-heat)
-//     shows +1.5–2 kW on the right tank after small draws; without them it
-//     shows none, and reheats look the same. Over a whole reheat or night
-//     the two energies change alike. When the set of usable probes changes
-//     the energy steps for no physical reason, so the window starts again.
-//     After a draw, power is unknown until PowerWaitAfterDraw has passed (the
-//     inlet plume settling and the probes' lag, 12 min from the 50 L
-//     shower); then the window starts again from there, so power is known
-//     again PowerMinSpan later (17–18 min after the draw's end).
+//     PowerWindow of sweeps, from the probes whose roles aren't in
+//     PowerExclude: the inlet and outlet probes sit on fittings and answer
+//     to flow more than to the water's heat. When the set of usable probes
+//     changes the energy steps for no physical reason, so the window starts
+//     again. After a draw, power is unknown until PowerWaitAfterDraw has
+//     passed (the inlet plume settling and the probes' lag); the window
+//     starts again from there.
 //   - state: unknown while the tank's input is stale (no sweep for
 //     StaleAfter) or too thin (fewer than MinProbes usable probes), or
 //     before its power has first been judged; else drawing while a metered
-//     draw runs and for DrawingHold after it (the probes lag the meter by up
-//     to 43 s); else heating or cooling, from the power with hysteresis
-//     (heating from HeatingOnKW, until it falls below HeatingOffKW).
-//   - a draw is the system's: both tanks supply it through the merged
-//     outlet, so both are drawing.
-//   - heating is judged only from a power window clear of draws (no draw
-//     running or settling at any point in it). Until then the last judgement
-//     holds: a reheat interrupted by a bath is heating again after it with
-//     no heating_ended between, and a tank that was cooling stays cooling.
-//     After a 4 L tap the right tank's bulk energy recovers at up to
-//     0.8 kW (its return-fitting probe re-warming) with no heat put in, so a
-//     window holding a draw can't say heating. The price: during a reheat
-//     with draws every few minutes (bath-in-reheat) the window never clears,
-//     and a tank whose heating wasn't yet judged is unknown between draws.
-//   - source: only a tank judged heating has one, so no source is ever
-//     assumed from the programmer alone (the right tank heated on CH-only
-//     calls until its valve was replaced on 19 Nov, and since then CH-only
-//     spells heat neither tank). HW on is hw; HW off and CH on is ch; with
-//     both off, the channel that switched off within SourceHold (HW first),
-//     since the coil's heat keeps reaching the probes for a while (17
-//     minutes after CH_OFF on 8 Nov); else null. HW unknown is never ch.
-//     A channel going unknown is a break, not a switch-off: it ends any
-//     hold, so a dropped boiler sensor doesn't keep the source for
-//     SourceHold.
-//   - loss fit: heat loss (W/K) = loss / (T_mean − T_room), loss = −dE/dt, both from the
-//     power's energy, sampled at each sweep while the tank has been cooling
-//     for HeatLossQuiet, its power window is clear of draws, the room reading is
-//     no older than RoomStale, and the tank is at least HeatLossMinDeltaK above
-//     the room. Each sample is weighted by the hours since the previous one;
-//     the fit is the weighted mean, seeded with the configured prior worth
-//     PriorHours, and every weight decays by exp(−Δt/HeatLossTau) in event time.
-//     The prior and old evidence decay alike, so time alone never moves the
-//     fit; it only makes room for new evidence. With HeatLossTau a day, a night
-//     after a step carries about 3/4 of the fit and two nights about 9/10.
-//     No room reading, no fit.
-//   - the loss fit's room is the boiler room, as specified. The right
-//     tank's return loop sheds its heat to the house's pipework instead:
-//     with the loop running its loss fits 18 W/K × (T − 14 °C), so against
-//     the boiler room (23–28 °C overnight) it reads 33–39 W/K, about twice
-//     PLAN.md's 15–19 W/K. That is the loop's signature, not a fault.
-//     The offset's direction says why: a pumpless loop's flow rises with
-//     temperature, so its loss is superlinear in T, and a line through
-//     superlinear points would put the reference above the room. It comes
-//     out about 10 °C below, which points to a cold sink (pipework through
-//     colder parts of the house), not to the thermosiphon's curve. Two
-//     cautions: the boiler room isn't an independent ambient (the tanks and
-//     boiler heat it, so a fit against it partly regresses the tank on
-//     itself), and over one night T and the house fall together, so the
-//     14 °C intercept is an extrapolation across a narrow range, weakly
-//     pinned.
-//   - the right tank's P4 (upper, role return) sits on the return fitting
-//     and reads the return water while the loop runs: T4 − mean(T3,T5) is
-//     about −5.6 K then, against about +2.5 K with the loop stopped. Kept in
-//     the energy, it lowers meanC by a few K while the loop runs, inflating
-//     the loop-running heat loss by roughly 10% (power, a slope, is barely moved),
-//     and steps the energy when the loop changes state. With the return
-//     valve closed the right tank should read about 6 W/K against the
-//     boiler room (as on the airlocked nights), with the left (3.6–4.7 W/K)
-//     as the control; the difference, about 2 W/K, is the stopped loop's
-//     stubs and fitting.
+//     draw runs and for DrawingHold after it (the probes lag the meter);
+//     else heating or cooling, from the power with hysteresis (heating from
+//     HeatingOnKW, until it falls below HeatingOffKW).
+//   - a draw is the system's: every tank supplies it through the merged
+//     outlet, so every tank is drawing.
+//   - heating is judged only from a power window clear of draws, since a
+//     probe re-warming after a draw looks like heat going in. Until then
+//     the last judgement holds. The exception: with HW on now, the sweeps
+//     since the draw say heating at HeatingOnAfterDrawKW, well above what
+//     a draw's settling shows.
+//   - source: only a tank judged heating has one; none is assumed from the
+//     programmer alone. HW on is hw; HW off and CH on is ch; with both off,
+//     the channel that switched off within SourceHold (HW first), since the
+//     coil's heat keeps reaching the probes for a while; else none. HW
+//     unknown is never ch. A channel going unknown is a break, not a
+//     switch-off: it ends any hold.
+//   - heat-loss fit: heat loss (W/K) = loss / (T_mean − T_room), loss =
+//     −dE/dt, both from the power's energy, sampled at each sweep while the
+//     tank has been cooling for HeatLossQuiet, its power window is clear of
+//     draws, the room reading is no older than RoomStale, and the tank is at
+//     least HeatLossMinDeltaK above the room. Each sample is weighted by the
+//     hours since the previous one; the fit is the weighted mean, seeded with
+//     the tank's starting value worth PriorHours, and every weight decays by
+//     exp(−Δt/HeatLossTau) in event time. The starting value and old evidence
+//     decay alike, so time alone never moves the fit; it only makes room for
+//     new evidence. No room reading, no fit. A tank with a running
+//     secondary return loop fits high: the loop sheds heat into the
+//     pipework, not the room.
 //   - sweeps with an unsynced clock, or no later than the tank's last, are
 //     skipped. A metered draw is known only once the meter consumer decides
 //     it (seconds after its first litre); sweeps before that were judged
@@ -595,9 +556,8 @@ func (t *Tracker) Sweep(sw tank.Sweep) ([]Event, error) {
 // Blind takes a sweep of tank id at at that couldn't be estimated (its
 // probes unreadable): the tank knows nothing from then, so its state is
 // unknown at once, not only once its last good sweep goes stale, and a
-// heating spell ends (sweeney/washhouse#17: a dead bus left the right tank
-// "heating" for 9 minutes). Skipped as Sweep skips: unsynced, or no later
-// than the tank's last.
+// heating spell ends, rather than a blind tank still reading heating.
+// Skipped as Sweep skips: unsynced, or no later than the tank's last.
 func (t *Tracker) Blind(id string, at time.Time, clockSynced bool) ([]Event, error) {
 	tk := t.tanks[id]
 	if tk == nil {
@@ -662,10 +622,9 @@ func (t *Tracker) decay(tk *tankTrack, at time.Time) {
 
 // judgeAfterDraw judges a tank heating, after a draw and until its power is
 // judged again, from the sweeps since DrawingHold after it, if HW is on now
-// and they rise at HeatingOnAfterDrawKW or more (Config). HW, on now: the
-// coil's afterglow after HW switches off reached 1.5 kW, with CH on too, and
-// CH heats neither tank since the right's valve was replaced (tanktemp's
-// reviews of #15); a CH-only rise waits for the power.
+// and they rise at HeatingOnAfterDrawKW or more. HW, on now: the coil's
+// afterglow after HW switches off can reach that, and CH alone isn't taken
+// as heating a tank; a CH-only rise waits for the power.
 func (t *Tracker) judgeAfterDraw(tk *tankTrack, at time.Time) {
 	if !t.drawEnded || t.drawRunning || (tk.power != nil && t.clear(tk.powerFrom)) || t.hw.sw != boiler.On {
 		return // not after a draw, or the power is judged again already
@@ -841,7 +800,7 @@ func (t *Tracker) Tick(at time.Time) []Event { return t.evaluateAll(at) }
 // probes), as Tick would, and leaves every other tank to its next sweep or
 // Tick. The engine calls it at every input, so a tank goes unknown at
 // whichever input crosses StaleAfter, not only at a sweep or a Tick
-// (sweeney/washhouse#35), and no fresh tank's state moves on an input that
+// , and no fresh tank's state moves on an input that
 // isn't its own. A tank never swept is skipped, as in evaluateAll: it is
 // unknown already, and there is nothing to settle.
 func (t *Tracker) ExpireStale(at time.Time) []Event {

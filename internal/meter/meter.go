@@ -7,7 +7,7 @@
 // Feed it decoded messages in arrival order; each call returns the events it
 // decided. A replay of a recording is a loop over Feed and a final Tick.
 //
-// The rules, and where they come from:
+// The rules (docs/DECISIONS.md has the evidence for each):
 //   - runs and de-duplication (WIRE.md): a message is keyed on
 //     (counting_since, seq). A new counting_since is a new run (a restart),
 //     and litres add across runs. A seq at or below the run's highest seen is
@@ -31,28 +31,23 @@
 //     again from the first synced message. (Simpler than tracking the
 //     last litre per run, and it also covers a clock that is ahead.)
 //   - draws: a draw ends DrawEnd (event time) after its last litre, so a
-//     litre less than DrawEnd after the previous one joins it. One rule, not
-//     two: PLAN.md's 36 s join gap split a real bath at a 40.7 s pause, and
-//     tools/meter_audit.py uses the same single rule. Flow is from the median
+//     litre less than DrawEnd after the previous one joins it: one rule, as
+//     tools/meter_audit.py has it. Flow is from the median
 //     interval between litres, as meter_audit.py computes it. Kind: bath at
 //     BathFlowLPerMin and BathMinLitres or more, else shower at
 //     ShowerMinFlowLPerMin, ShowerMinLitres and ShowerMinDuration or more,
 //     else tap. A steady flow with litres under DrawEnd apart is a draw
 //     however slow (1.2 L/min is one), so the shower's minimum flow is what
 //     keeps a dribbling tap from reading as a long shower.
-//   - drip (sweeney/washhouse#22): a litre that would start a draw, but
-//     whose reed stayed closed DripClosed or longer, and that no litre
-//     follows within DrawEnd, is a candidate: a one-litre draw, unless it
-//     continues a continuous flow or completes a regular run of
-//     DripMinLitres candidates, which starts one. A long closure alone is
-//     the pointer resting on the magnet after a small draw: tanktemp's
-//     eight-day replay found 36 such litres, none overnight, all real
-//     one-litre draws. (The DrawEnd clause is a judgement from live data:
-//     a slow-opening tap held the first litre of a 5 L draw closed for
-//     13.7 s, and the next litre came 23 s after it.) A continuous flow ends
-//     DripWindow after its last drip litre. The candidates before the
-//     one that completed the run were already given as one-litre draws:
-//     a draw is never taken back.
+//   - drip: a litre that would start a draw, but whose reed stayed closed
+//     DripClosed or longer, and that no litre follows within DrawEnd, is a
+//     candidate: a one-litre draw, unless it continues a continuous flow or
+//     completes a regular run of DripMinLitres candidates, which starts
+//     one. A long closure alone is the pointer resting on the magnet after
+//     a small draw, so it isn't enough. A continuous flow ends DripWindow
+//     after its last drip litre. The candidates before the one that
+//     completed the run were already given as one-litre draws: a draw is
+//     never taken back.
 //
 // The thresholds are the package's tuning (defaultTuning).
 package meter
@@ -172,7 +167,7 @@ const (
 type EventType string
 
 // Event types. The draw and continuous-flow names are washhouse's
-// `water/hot/events` names (PLAN.md).
+// `water/hot/events` names (docs/WIRE.md).
 const (
 	EventLitre                 EventType = "litre"
 	EventDrawStarted           EventType = "draw_started"

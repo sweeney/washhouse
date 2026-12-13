@@ -33,11 +33,11 @@ func (g *sweepGroup) end() { g.at = time.Time{} }
 // arriving at now, given each heard-from tank's latest sweep: a tank that
 // isn't stale hasn't swept at its time yet. After an outage every tank
 // heard from is waited for, stale or not: they come back together, in
-// this sweep (sweeney/washhouse#34). Otherwise a stale tank isn't, so one
+// this sweep. Otherwise a stale tank isn't, so one
 // that has gone silent can't hold every sweep. The hold lasts at most
 // stale past the sweep's time, and an input that is no sweep's ends it,
 // so a sweep that never completes (one cancelled at shutdown, a lost
-// message) can't hold State indefinitely (tanktemp's review of #14).
+// message) can't hold State indefinitely.
 func (g *sweepGroup) pending(now time.Time, tanks []time.Time) bool {
 	if g.at.IsZero() || now.Sub(g.at) > g.stale {
 		return false

@@ -33,7 +33,7 @@ type pointWriter interface {
 
 // influxSink writes what washhouse publishes to Influx (internal/influx's
 // measurements). It never blocks the loop: the client's WritePoint can
-// wait on a synchronous POST (statehouse's review of #8), so points go
+// wait on a synchronous POST, so points go
 // through a bounded queue to a goroutine of their own, and what the queue
 // can't hold is dropped and counted. A write that fails is counted and
 // shown on /healthz, never retried here; the client keeps a retry buffer

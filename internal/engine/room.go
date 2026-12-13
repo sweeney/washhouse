@@ -25,9 +25,9 @@ func newRoom(tau time.Duration) room { return room{tau: tau} }
 // says whether it did. The smoothing: the first reading seeds it; each
 // later one moves it 1 − exp(−Δt/τ) of the way, Δt the time since the
 // previous reading, capped at τ so a reading after a long gap doesn't
-// replace it (tanktemp's review of #25). Weighted by time, not by
+// replace it. Weighted by time, not by
 // reading: the sensor reports on change, so readings bunch when the room
-// moves (statehouse's review of #25).
+// moves.
 func (r *room) take(at time.Time, tempC float64) bool {
 	if r.readOK && at.Before(r.readAt) {
 		return false

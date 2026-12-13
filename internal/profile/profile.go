@@ -14,7 +14,7 @@
 //
 //   - RoleOutlet (probe 5, the hot outlet) is heat-sunk by the copper pipe
 //     and reads low at rest; strat already lifts it to the water below.
-//   - RoleReturn (right probe 4, the secondary return) reads the return
+//   - RoleReturn (a probe on a secondary return fitting) reads the return
 //     water, below the tank; strat already lifts it too.
 //   - RoleInlet (probe 1, the cold inlet) reads the bottom water and is the
 //     first to see a draw; it is kept as it is.
@@ -22,18 +22,13 @@
 //
 // A suspect reading (tanktemp's 85c_unverified: exactly 85 °C, which is
 // also the DS18B20's power-on value) is unknown unless Options.TrustSuspect.
-// WIRE.md calls it probably real, but no cylinder here gets near 85 °C, and
-// strat would spread a false 85 up the whole tank (a suspect bottom 85 over
+// WIRE.md calls it probably real, but a domestic cylinder rarely gets near
+// 85 °C, and strat would spread a false 85 up the whole tank (a suspect bottom 85 over
 // 40, 60, 60, 60 doubles the stored energy). avail.py had no such rule.
 //
 // Options.Exclude is the opt-in extra: probes with an excluded role are
 // dropped as if unknown (useful for the raw profile, which strat does not
 // correct). A probe with no reading (TempC nil) is always skipped.
-//
-// TODO(phase 2): the top temperature should come from the outlet probe's
-// last draw peak, decayed, rather than its resting value. The seam is the
-// caller: the engine substitutes that value for the RoleOutlet probe's TempC
-// before calling New, so no change is needed here.
 package profile
 
 import (

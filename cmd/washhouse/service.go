@@ -270,7 +270,7 @@ func (s *service) handle(r mqttpub.Received) {
 	ev, err := ingest.Feed[engine.Event](s.eng, m)
 	if err != nil && !errors.Is(err, engine.ErrBlindSweep) {
 		// A blind tank's sweeps are refused every time; its fault, its
-		// tank_lost and /healthz say so, once (sweeney/washhouse#17).
+		// tank_lost and /healthz say so, once.
 		s.count(func(h *healthStats) { h.feedErrors++ })
 		s.log.Printf("%s: %v", r.Topic, err)
 	}
@@ -306,7 +306,8 @@ func (s *service) send(st engine.State, ev []engine.Event) {
 
 // tick moves event time on once tanktemp has been silent for the silence
 // (no synced sweep or meter message; a room reading moves event time but
-// ends no draw, PR #5 review): to the latest input's time plus the wall
+// ends no draw, and the room reports often): to the latest input's time
+// plus the wall
 // time since it arrived, so a draw still ends and the tanks still go
 // stale when tanktemp has stopped. Never before the first input.
 func (s *service) tick() {

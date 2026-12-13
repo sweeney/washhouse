@@ -339,7 +339,7 @@ func (c *Consumer) evidence(ev []Event, m tanktemp.Meter) []Event {
 
 // settle decides the waiting litre: drip, or the first litre of a draw.
 // candidate says it is a lone long-closed litre: drip only if it continues
-// a continuous flow or completes a regular run (#22), else a one-litre
+// a continuous flow or completes a regular run, else a one-litre
 // draw.
 func (c *Consumer) settle(ev []Event, candidate bool, closed *int64) []Event {
 	p := c.waitingLitre
@@ -350,7 +350,7 @@ func (c *Consumer) settle(ev []Event, candidate bool, closed *int64) []Event {
 	}
 	if !candidate {
 		// An ordinary draw: people, not a drip, so any run starts again
-		// (tanktemp's review of #23).
+		//.
 		c.dripCandidates = c.dripCandidates[:0]
 	}
 	c.draw = &drawState{

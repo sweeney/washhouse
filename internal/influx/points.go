@@ -17,8 +17,8 @@
 //   - hot_water_continuous_flow: a row per run of drip, at its since.
 //
 // An unknown value (null) is left out. A boolean is written as 0 or 1, so
-// a mean over a window is the fraction of it (greenhouse's review); field
-// types never change within a series (statehouse's review): quantities are
+// a mean over a window is the fraction of it; field
+// types never change within a series: quantities are
 // float64 even when whole, counts int64, words strings.
 package influx
 

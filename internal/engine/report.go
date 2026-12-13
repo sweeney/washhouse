@@ -55,9 +55,8 @@ type systemTotals struct {
 
 // system is the totals, if every tank's estimate is known: the stored
 // energy and the usable litres, each the tanks' summed. The usable litres
-// are summed, not drawn at a fixed split: the owner's experience is that
-// with one tank cold and the other hot the taps still run hot (24 Nov
-// 2026), so the hot tank's water reaches the tap.
+// are summed, not drawn at a fixed split: with one tank cold and another
+// hot the taps still run hot, so the hot tank's water reaches the tap.
 func (e *Engine) system() (systemTotals, bool) {
 	var out systemTotals
 	if len(e.order) == 0 {

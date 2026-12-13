@@ -24,8 +24,7 @@ func fixturesDir() string {
 
 // DripFixture writes a synthetic recording of a steady drip, in the
 // fixtures' format, and returns its path: no recorded fixture has real
-// drip (sweeney/washhouse#22: what looked like drip was one-litre draws),
-// so a test that needs a continuous flow uses this. Six lone litres 10
+// drip (what looked like drip was one-litre draws), so a test that needs a continuous flow uses this. Six lone litres 10
 // min apart, each closed 2 min, with sweeps every 30 s; each message is a
 // recorded meter message with its fields moved, so the shape is tanktemp's.
 func DripFixture(t testing.TB) string {

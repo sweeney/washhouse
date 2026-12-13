@@ -10,7 +10,7 @@ import (
 // the fields it carries replace the old, and the fields it leaves out are
 // kept. washhouse publishes a topic more than once at one timestamp (both
 // tanks' sweeps share one, WIRE.md), and a field that went unknown is left
-// out, so Influx would keep the stale value (tanktemp's review of #8). So
+// out, so Influx would keep the stale value. So
 // the tank and system series hold their latest point until a later time
 // arrives, and Flush writes what is held at shutdown: a row is written
 // one publish late, and a crash loses at most the held one per series.

@@ -40,9 +40,8 @@ type State struct {
 	// SweepPending: the latest input is part of a tanktemp sweep that is
 	// still arriving (its meter reading, or one tank's state while another
 	// that isn't stale, or any after an outage, hasn't swept at that time
-	// yet; sweeney/washhouse#34). Not on the wire: the
-	// publisher holds the state until the sweep is in, so one state goes
-	// out per sweep (the owner, 24 Nov 2026).
+	// yet). Not on the wire: the publisher holds the state until the
+	// sweep is in, so one state goes out per sweep.
 	SweepPending bool
 	Boiler       Boiler
 	// RoomC is the boiler room's latest reading, unknown once older
@@ -232,7 +231,7 @@ type TankShare struct {
 // EventType says what an Event reports.
 type EventType string
 
-// The event types: washhouse's water/hot/events names (PLAN.md).
+// The event types: washhouse's water/hot/events names (docs/WIRE.md).
 const (
 	EventDrawStarted           EventType = "draw_started"
 	EventDrawUpdated           EventType = "draw_updated"
