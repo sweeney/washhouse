@@ -210,7 +210,7 @@ func TestStateMapping(t *testing.T) {
 	s := engine.State{
 		At: t0, StoredKWh: f(21.79), UsableL40: f(263.5), UsableL40Low: f(223.975), LowHotWater: bp(false),
 		System: engine.SystemDrawing, SystemSince: &sweep,
-		Boiler: engine.Boiler{HW: bp(true)}, AmbientC: f(25.7),
+		Boiler: engine.Boiler{HW: bp(true)}, RoomC: f(25.7),
 		ActiveDraw: &engine.ActiveDraw{DrawID: "a-1", StartedAt: t0, LastLitreAt: t0, LitresSoFar: 1, Kind: meter.KindTap},
 		Meter: engine.MeterState{At: &t0, Count: &count, CountingSince: &sweep, Litres: f(54),
 			ContinuousFlow: &engine.Flow{Since: sweep, Last: t0, Litres: 2, FlowLPerMin: 0.1}},

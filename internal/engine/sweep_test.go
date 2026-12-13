@@ -199,7 +199,7 @@ func TestSweepPendingIsBounded(t *testing.T) {
 	}
 	// A room reading doesn't end it; the bound does.
 	e = setup()
-	e.Ambient(t0.Add(31*time.Second), 18)
+	e.RoomTemperature(t0.Add(31*time.Second), 18)
 	if !e.State().SweepPending {
 		t.Error("a room reading ended the hold")
 	}

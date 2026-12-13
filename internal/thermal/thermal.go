@@ -55,7 +55,7 @@
 //   - loss fit: heat loss (W/K) = loss / (T_mean − T_room), loss = −dE/dt, both from the
 //     power's energy, sampled at each sweep while the tank has been cooling
 //     for HeatLossQuiet, its power window is clear of draws, the room reading is
-//     no older than AmbientStale, and the tank is at least HeatLossMinDeltaK above
+//     no older than RoomStale, and the tank is at least HeatLossMinDeltaK above
 //     the room. Each sample is weighted by the hours since the previous one;
 //     the fit is the weighted mean, seeded with the configured prior worth
 //     PriorHours, and every weight decays by exp(−Δt/HeatLossTau) in event time.
@@ -187,10 +187,10 @@ type tuning struct {
 	// HeatLossMinDeltaK: no evidence from a tank less than this above the room:
 	// below it, the room sensor's 1 °C steps are 20 %.
 	HeatLossMinDeltaK float64
-	// AmbientStale: a room reading older than this is no use. statehouse
+	// RoomStale: a room reading older than this is no use. statehouse
 	// republishes the reading, dated by the sensor's last report, and the
 	// sensor reports at least hourly.
-	AmbientStale time.Duration
+	RoomStale time.Duration
 	// PriorHours: how many hours of evidence each tank's starting loss is
 	// worth: one, so a single night outweighs it.
 	PriorHours float64
@@ -212,7 +212,7 @@ var defaultTuning = tuning{
 	HeatLossTau:          24 * time.Hour,
 	HeatLossQuiet:        60 * time.Minute,
 	HeatLossMinDeltaK:    5,
-	AmbientStale:         60 * time.Minute,
+	RoomStale:            60 * time.Minute,
 	PriorHours:           1,
 }
 
@@ -227,7 +227,7 @@ func (tu tuning) validate() error {
 		{"power window", tu.PowerWindow}, {"power min span", tu.PowerMinSpan},
 		{"stale after", tu.StaleAfter}, {"draw settle", tu.DrawSettle}, {"power settle", tu.PowerSettle},
 		{"source hold", tu.SourceHold}, {"heat-loss tau", tu.HeatLossTau}, {"heat-loss quiet", tu.HeatLossQuiet},
-		{"ambient stale", tu.AmbientStale},
+		{"room stale", tu.RoomStale},
 	} {
 		if d.v <= 0 {
 			errs = append(errs, fmt.Errorf("thermal: %s must be above 0, got %v", d.name, d.v))
@@ -286,7 +286,7 @@ func Tuning() map[string]any {
 		"heating_on_after_draw_kw": tu.HeatingOnAfterDrawKW, "draw_settle_s": tu.DrawSettle.Seconds(),
 		"power_settle_s": tu.PowerSettle.Seconds(), "source_hold_s": tu.SourceHold.Seconds(),
 		"ua_tau_s": tu.HeatLossTau.Seconds(), "ua_quiet_s": tu.HeatLossQuiet.Seconds(), "ua_min_delta_k": tu.HeatLossMinDeltaK,
-		"ambient_stale_s": tu.AmbientStale.Seconds(), "prior_hours": tu.PriorHours,
+		"ambient_stale_s": tu.RoomStale.Seconds(), "prior_hours": tu.PriorHours,
 	}
 }
 
@@ -406,9 +406,9 @@ type Tracker struct {
 	drawEnded   bool      // a metered draw has ended
 	drawEnd     time.Time // when the last one ended
 
-	ambOK bool // a room temperature has been read
-	ambAt time.Time
-	ambC  float64
+	roomOK bool // a room temperature has been read
+	roomAt time.Time
+	roomC  float64
 }
 
 // drawing says whether a metered draw runs at at, or ended no more than
@@ -494,8 +494,8 @@ func (t *Tracker) StaleAfter() time.Duration { return t.cfg.StaleAfter }
 // HeatLossQuiet is how long a tank cools before the loss fit takes evidence.
 func (t *Tracker) HeatLossQuiet() time.Duration { return t.cfg.HeatLossQuiet }
 
-// AmbientStale is the age past which a room reading is no use.
-func (t *Tracker) AmbientStale() time.Duration { return t.cfg.AmbientStale }
+// RoomStale is the age past which a room reading is no use.
+func (t *Tracker) RoomStale() time.Duration { return t.cfg.RoomStale }
 
 func New(c Config, est *estimate.Estimator) (*Tracker, error) {
 	return newWithTuning(settings{c, defaultTuning}, est)
@@ -622,10 +622,10 @@ func (t *Tracker) fit(tk *tankTrack) {
 	n := len(tk.samples)
 	ok := tk.state == StateCooling && !tk.quietSince.IsZero() && at.Sub(tk.quietSince) >= t.cfg.HeatLossQuiet &&
 		tk.power != nil && t.clear(tk.powerFrom) && n > 0 &&
-		t.ambOK && math.Abs(at.Sub(t.ambAt).Hours()) <= t.cfg.AmbientStale.Hours()
+		t.roomOK && math.Abs(at.Sub(t.roomAt).Hours()) <= t.cfg.RoomStale.Hours()
 	var dT float64
 	if ok {
-		dT = tk.samples[n-1].meanC - t.ambC
+		dT = tk.samples[n-1].meanC - t.roomC
 		ok = dT >= t.cfg.HeatLossMinDeltaK
 	}
 	if !ok {
@@ -812,13 +812,13 @@ func (t *Tracker) evaluateAll(at time.Time) []Event {
 	return ev
 }
 
-// Ambient takes a boiler-room temperature reading. A reading that isn't
+// RoomTemperature takes a boiler-room temperature reading. A reading that isn't
 // finite is ignored.
-func (t *Tracker) Ambient(at time.Time, tempC float64) {
-	if !finite(tempC) || (t.ambOK && at.Before(t.ambAt)) {
+func (t *Tracker) RoomTemperature(at time.Time, tempC float64) {
+	if !finite(tempC) || (t.roomOK && at.Before(t.roomAt)) {
 		return
 	}
-	t.ambOK, t.ambAt, t.ambC = true, at, tempC
+	t.roomOK, t.roomAt, t.roomC = true, at, tempC
 }
 
 // MeteredDraw says a metered draw started (running true) or ended at at:

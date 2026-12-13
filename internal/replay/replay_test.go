@@ -14,7 +14,7 @@ const sample = `2001-01-01T00:00:00+0000 water/hot/tanktemp/meter {"device_id":"
 `
 
 func TestReadDecodesInOrderAndSkipsOtherTopics(t *testing.T) {
-	msgs, err := Read(strings.NewReader(sample), Options{Ambient: "house/state/devices/climate_groundfloor_boiler-room"})
+	msgs, err := Read(strings.NewReader(sample), Options{Room: "house/state/devices/climate_groundfloor_boiler-room"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestReadDecodesInOrderAndSkipsOtherTopics(t *testing.T) {
 	if msgs[0].Meter == nil || msgs[0].Meter.Seq != 1 {
 		t.Errorf("meter %+v", msgs[0])
 	}
-	if a := msgs[1].Ambient; a == nil || a.TempC != 18.5 || !a.At.Equal(time.Date(2001, 1, 1, 0, 0, 4, 0, time.UTC)) {
+	if a := msgs[1].Room; a == nil || a.TempC != 18.5 || !a.At.Equal(time.Date(2001, 1, 1, 0, 0, 4, 0, time.UTC)) {
 		t.Errorf("ambient %+v", msgs[1])
 	}
 	if msgs[2].BoilerEvent == nil || msgs[2].BoilerEvent.Event != "HW_ON" {
@@ -48,7 +48,7 @@ func TestReadRefusesABadLine(t *testing.T) {
 }
 
 func TestReadFixture(t *testing.T) {
-	msgs, err := ReadFile("../../testdata/fixtures/quiet-night.log.gz", Options{Ambient: "house/state/devices/climate_groundfloor_boiler-room"})
+	msgs, err := ReadFile("../../testdata/fixtures/quiet-night.log.gz", Options{Room: "house/state/devices/climate_groundfloor_boiler-room"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestReadFixture(t *testing.T) {
 			n["state"]++
 		case m.Meter != nil:
 			n["meter"]++
-		case m.Ambient != nil:
+		case m.Room != nil:
 			n["ambient"]++
 		case m.BoilerSystem != nil:
 			n["system"]++

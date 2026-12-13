@@ -25,8 +25,8 @@ func (e *Engine) State() State {
 		}
 	}
 	s.Boiler = Boiler{HW: switchOf(e.prog.hw), CH: switchOf(e.prog.ch)}
-	if c, ok := e.room.latest(e.now, e.thermal.AmbientStale()); ok {
-		s.AmbientC = &c
+	if c, ok := e.room.latest(e.now, e.thermal.RoomStale()); ok {
+		s.RoomC = &c
 	}
 	s.ActiveDraw = e.activeDraw()
 	s.System = e.sys.state

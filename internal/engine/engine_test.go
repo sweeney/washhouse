@@ -36,7 +36,7 @@ func TestNothingKnownIsNil(t *testing.T) {
 	e := newEngine(t, planConfig())
 	s := e.State()
 	if s.StoredKWh != nil || s.UsableL40 != nil || s.UsableL40Low != nil || s.LowHotWater != nil ||
-		s.AmbientC != nil || s.ActiveDraw != nil || s.Boiler.HW != nil || s.Boiler.CH != nil {
+		s.RoomC != nil || s.ActiveDraw != nil || s.Boiler.HW != nil || s.Boiler.CH != nil {
 		t.Errorf("system state %+v: want every value nil", s)
 	}
 	m := s.Meter
@@ -208,11 +208,11 @@ func TestSystemUsableIsTheTanksSummed(t *testing.T) {
 	t.Logf("left usable_l40 %.1f L, right %.1f L; system %.1f L", *l.UsableL40, *r.UsableL40, *s.UsableL40)
 }
 
-func TestAmbientAndStatus(t *testing.T) {
+func TestRoomAndStatus(t *testing.T) {
 	e := newEngine(t, planConfig())
-	e.Ambient(t0, 24.5)
-	if s := e.State(); s.AmbientC == nil || *s.AmbientC != 24.5 || !s.At.Equal(t0) {
-		t.Errorf("ambient %v at %v", s.AmbientC, s.At)
+	e.RoomTemperature(t0, 24.5)
+	if s := e.State(); s.RoomC == nil || *s.RoomC != 24.5 || !s.At.Equal(t0) {
+		t.Errorf("room %v at %v", s.RoomC, s.At)
 	}
 	ts := t0.Add(time.Minute)
 	e.Status(tanktemp.Status{Online: true, Event: tanktemp.EventHeartbeat, Timestamp: &ts, Version: "fixture", Ready: true})
@@ -226,14 +226,14 @@ func TestAmbientAndStatus(t *testing.T) {
 	if s.Tanktemp.Online == nil || *s.Tanktemp.Online || s.Tanktemp.Version != nil || s.Tanktemp.At != nil {
 		t.Errorf("after the last will: %+v, want offline with no version or time", s.Tanktemp)
 	}
-	// The room reading is unknown once older than AmbientStale.
-	e.Tick(t0.Add(e.thermal.AmbientStale()))
-	if s := e.State(); s.AmbientC == nil {
-		t.Error("ambient unknown at exactly AmbientStale")
+	// The room reading is unknown once older than RoomStale.
+	e.Tick(t0.Add(e.thermal.RoomStale()))
+	if s := e.State(); s.RoomC == nil {
+		t.Error("room unknown at exactly RoomStale")
 	}
-	e.Tick(t0.Add(e.thermal.AmbientStale() + time.Second))
-	if s := e.State(); s.AmbientC != nil {
-		t.Errorf("ambient %v after AmbientStale, want nil", *s.AmbientC)
+	e.Tick(t0.Add(e.thermal.RoomStale() + time.Second))
+	if s := e.State(); s.RoomC != nil {
+		t.Errorf("room %v after RoomStale, want nil", *s.RoomC)
 	}
 }
 

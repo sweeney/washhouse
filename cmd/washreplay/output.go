@@ -173,7 +173,7 @@ func stateText(s engine.State) string {
 	}
 	fmt.Fprintf(&b, "state %s since=%s stored=%s usable_l40=%s usable_l40_low=%s low_hot_water=%s hw=%s ch=%s ambient=%s",
 		s.System, since, num(s.StoredKWh, 2), num(s.UsableL40, 1), num(s.UsableL40Low, 1), onOff(s.LowHotWater),
-		onOff(s.Boiler.HW), onOff(s.Boiler.CH), num(s.AmbientC, 1))
+		onOff(s.Boiler.HW), onOff(s.Boiler.CH), num(s.RoomC, 1))
 	if a := s.ActiveDraw; a != nil {
 		fmt.Fprintf(&b, " draw=%s:%.0fL", a.DrawID, a.LitresSoFar)
 	} else {
@@ -373,7 +373,7 @@ type stateOut struct {
 	System       string      `json:"state"`
 	SystemSince  *string     `json:"state_since"`
 	Boiler       boilerOut   `json:"boiler"`
-	AmbientC     *jnum       `json:"ambient_c"`
+	RoomC        *jnum       `json:"ambient_c"`
 	ActiveDraw   *activeOut  `json:"active_draw"`
 	Meter        meterOut    `json:"meter"`
 	Tanktemp     tanktempOut `json:"tanktemp"`
@@ -419,7 +419,7 @@ type tankOut struct {
 func stateJSON(s engine.State) stateOut {
 	out := stateOut{Type: "state", At: ts(s.At), StoredKWh: jn(s.StoredKWh), UsableL40: jn(s.UsableL40),
 		UsableL40Low: jn(s.UsableL40Low), LowHotWater: s.LowHotWater, System: string(s.System), SystemSince: jt(s.SystemSince), Boiler: boilerOut{HW: s.Boiler.HW, CH: s.Boiler.CH},
-		AmbientC: jn(s.AmbientC), ActiveDraw: activeJSON(s.ActiveDraw),
+		RoomC: jn(s.RoomC), ActiveDraw: activeJSON(s.ActiveDraw),
 		Meter: meterOut{At: jt(s.Meter.At), Count: s.Meter.Count, CountingSince: jt(s.Meter.CountingSince),
 			Litres: jn(s.Meter.Litres), ContinuousFlow: flowJSON(s.Meter.ContinuousFlow)},
 		Tanktemp: tanktempOut{At: jt(s.Tanktemp.At), Online: s.Tanktemp.Online, Version: s.Tanktemp.Version},

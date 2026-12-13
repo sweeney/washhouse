@@ -175,10 +175,10 @@ func secureURL(s string) error {
 	return fmt.Errorf("%q must be an https URL (or http to this host)", s)
 }
 
-// sources are the topics washhouse reads; ambient comes from the
+// sources are the topics washhouse reads; the room comes from the
 // behaviour document.
-func (c localConfig) sources(ambient string) ingest.Sources {
-	return ingest.Sources{Tanktemp: []string{c.MQTT.TanktempTopic}, Boiler: c.MQTT.BoilerTopic, Ambient: ambient}
+func (c localConfig) sources(room string) ingest.Sources {
+	return ingest.Sources{Tanktemp: []string{c.MQTT.TanktempTopic}, Boiler: c.MQTT.BoilerTopic, Room: room}
 }
 
 // influxConfig is where the history goes; the section is optional.

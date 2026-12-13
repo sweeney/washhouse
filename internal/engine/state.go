@@ -45,9 +45,9 @@ type State struct {
 	// out per sweep (the owner, 24 Nov 2026).
 	SweepPending bool
 	Boiler       Boiler
-	// AmbientC is the boiler room's latest reading, unknown once older
-	// than Thermal.AmbientStale.
-	AmbientC *float64
+	// RoomC is the boiler room's latest reading, unknown once older
+	// than Thermal.RoomStale.
+	RoomC *float64
 	// ActiveDraw is the running draw, or one the meter has ended whose
 	// draw_ended hasn't been given yet; nil when neither.
 	ActiveDraw *ActiveDraw

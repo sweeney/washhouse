@@ -92,7 +92,7 @@ func (e *Engine) updateSystemState(out []Event) []Event {
 			in.warmest = math.Max(in.warmest, slot.last.Estimate.MeanC)
 		}
 	}
-	in.room, in.roomOK = e.Room()
+	in.room, in.roomOK = e.SmoothedRoom()
 	if d := e.activeDraw(); d != nil {
 		in.drawing, in.drawStart = true, d.StartedAt
 	}

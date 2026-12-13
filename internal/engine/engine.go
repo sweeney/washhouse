@@ -84,7 +84,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 		return nil, err
 	}
 	e := &Engine{cfg: cfg, tanks: map[string]*tankRecord{}, est: est, sys: newSystemJudge(cfg.ColdOnK, cfg.ColdMarginK),
-		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats), room: newRoom(cfg.ColdAmbientTau),
+		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats), room: newRoom(cfg.ColdRoomTau),
 		recent: newRecentDraws(cfg.RecentDraws), low: newLowLatch(cfg.LowHotWaterL, cfg.LowHotWaterMarginL)}
 	for _, tc := range cfg.Tanks {
 		m, err := tank.New(tc.Config, est)
@@ -296,22 +296,22 @@ func (e *Engine) boilerSilence(out []Event) []Event {
 	return out
 }
 
-// Ambient takes a boiler-room temperature read at at. One older than the
+// RoomTemperature takes a boiler-room temperature read at at. One older than the
 // latest is ignored. It moves event time on but doesn't start the clock
 // (started): statehouse's retained reading is dated by the sensor's last
 // report (tanktemp's review of #21).
-func (e *Engine) Ambient(at time.Time, tempC float64) []Event {
+func (e *Engine) RoomTemperature(at time.Time, tempC float64) []Event {
 	if !e.room.take(at, tempC) {
 		return e.finishInput(nil)
 	}
 	e.advanceTo(at)
-	e.thermal.Ambient(at, tempC)
+	e.thermal.RoomTemperature(at, tempC)
 	return e.finishInput(nil)
 }
 
-// Room is the smoothed room cold is judged against, ok false before the
+// SmoothedRoom is the smoothed room cold is judged against, ok false before the
 // first reading since the engine started.
-func (e *Engine) Room() (float64, bool) { return e.room.smoothed() }
+func (e *Engine) SmoothedRoom() (float64, bool) { return e.room.smoothed() }
 
 // Tick moves event time to t (never back) with no input, and returns what
 // that ends: draws, continuous flows, attributions waiting on sweeps, a

@@ -90,15 +90,15 @@ type tuning struct {
 	TankFaultAfter   time.Duration
 	TankRestoreAfter time.Duration
 	// The system is cold when every tank's mean is at most ColdOnK above
-	// the room, smoothed with time constant ColdAmbientTau, and stays cold
+	// the room, smoothed with time constant ColdRoomTau, and stays cold
 	// until one is more than ColdOnK + ColdMarginK above it. The boiler
 	// room swings 5 K within three hours, and a tank answers it over about
 	// two days, so the room is smoothed over half a day. ColdOnK and
 	// ColdMarginK are provisional until a tank has been seen at room
 	// temperature.
-	ColdOnK        float64
-	ColdMarginK    float64
-	ColdAmbientTau time.Duration
+	ColdOnK     float64
+	ColdMarginK float64
+	ColdRoomTau time.Duration
 }
 
 var defaultTuning = tuning{
@@ -109,7 +109,7 @@ var defaultTuning = tuning{
 	TankRestoreAfter:       2 * time.Minute,
 	ColdOnK:                3,
 	ColdMarginK:            2,
-	ColdAmbientTau:         12 * time.Hour,
+	ColdRoomTau:            12 * time.Hour,
 }
 
 // Tuning is every core package's tuning by name, durations in seconds, as
@@ -123,7 +123,7 @@ func Tuning() map[string]any {
 			"boiler_heartbeat_s": tu.BoilerHeartbeat.Seconds(), "boiler_missed_heartbeats": tu.BoilerMissedHeartbeats,
 			"recent_draws": tu.RecentDraws, "tank_fault_after_s": tu.TankFaultAfter.Seconds(),
 			"tank_restore_after_s": tu.TankRestoreAfter.Seconds(), "cold_on_k": tu.ColdOnK,
-			"cold_margin_k": tu.ColdMarginK, "cold_ambient_tau_s": tu.ColdAmbientTau.Seconds(),
+			"cold_margin_k": tu.ColdMarginK, "cold_ambient_tau_s": tu.ColdRoomTau.Seconds(),
 		},
 	}
 }
@@ -157,8 +157,8 @@ func (tu tuning) validate() error {
 	if math.IsNaN(tu.ColdMarginK) || math.IsInf(tu.ColdMarginK, 0) || tu.ColdMarginK < 0 {
 		add(fmt.Errorf("engine: ColdMarginK %v must be finite and at or above 0", tu.ColdMarginK))
 	}
-	if tu.ColdAmbientTau <= 0 {
-		add(fmt.Errorf("engine: ColdAmbientTau %v must be above 0", tu.ColdAmbientTau))
+	if tu.ColdRoomTau <= 0 {
+		add(fmt.Errorf("engine: ColdRoomTau %v must be above 0", tu.ColdRoomTau))
 	}
 	if tu.RecentDraws < 1 {
 		add(fmt.Errorf("engine: RecentDraws %d must be at least 1", tu.RecentDraws))

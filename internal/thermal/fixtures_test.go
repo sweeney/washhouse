@@ -15,11 +15,11 @@ import (
 // wire them: tanktemp states become sweeps; the meter consumer's
 // draw_started and draw_ended become MeteredDraw; programmer events and
 // heartbeats (never a RECONNECTED or a last will, which carry no switch
-// states) become Programmer; the boiler-room climate becomes Ambient.
+// states) become Programmer; the boiler-room climate becomes RoomTemperature.
 
 const (
-	fixtureDir   = "../../testdata/fixtures"
-	ambientTopic = "house/state/devices/climate_groundfloor_boiler-room"
+	fixtureDir = "../../testdata/fixtures"
+	roomTopic  = "house/state/devices/climate_groundfloor_boiler-room"
 )
 
 // snap is a tank's status just after one of its sweeps.
@@ -31,18 +31,18 @@ type snap struct {
 }
 
 type run struct {
-	snaps    map[string][]snap
-	events   []Event
-	draws    []meter.Draw // ended draws, in fixture time
-	ambients int
-	end      time.Time
+	snaps        map[string][]snap
+	events       []Event
+	draws        []meter.Draw // ended draws, in fixture time
+	roomReadings int
+	end          time.Time
 }
 
 // feed replays a fixture into tr, every time moved by shift (so fixtures,
 // which all start at the same fake epoch, can follow one another).
 func feed(t *testing.T, tr *Tracker, name string, shift time.Duration) run {
 	t.Helper()
-	msgs, err := replay.ReadFile(filepath.Join(fixtureDir, name+".log.gz"), replay.Options{Ambient: ambientTopic})
+	msgs, err := replay.ReadFile(filepath.Join(fixtureDir, name+".log.gz"), replay.Options{Room: roomTopic})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,9 +92,9 @@ func feed(t *testing.T, tr *Tracker, name string, shift time.Duration) run {
 			if s.IsHeartbeat() && (s.Ready == nil || *s.Ready) {
 				r.events = append(r.events, tr.Programmer(s.Timestamp.Add(shift), s.HW, s.CH)...)
 			}
-		case m.Ambient != nil:
-			tr.Ambient(m.Ambient.At.Add(shift), m.Ambient.TempC)
-			r.ambients++
+		case m.Room != nil:
+			tr.RoomTemperature(m.Room.At.Add(shift), m.Room.TempC)
+			r.roomReadings++
 		}
 	}
 	return r
@@ -283,8 +283,8 @@ func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 		name string
 		r    run
 	}{{"night-loop-stopped", r1}, {"quiet-night", r2}} {
-		if x.r.ambients == 0 {
-			t.Errorf("%s: no %s readings", x.name, ambientTopic)
+		if x.r.roomReadings == 0 {
+			t.Errorf("%s: no %s readings", x.name, roomTopic)
 		}
 		if len(x.r.events) == 0 {
 			t.Errorf("%s: no events at all", x.name)

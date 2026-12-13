@@ -564,15 +564,15 @@ func TestFixtureRightBusLost(t *testing.T) {
 // (sweeney/washhouse#19).
 func TestAnOldRoomReadingDoesNotStartTheClock(t *testing.T) {
 	e := newEngine(t, faultCfg())
-	e.Ambient(t0.Add(-30*time.Minute), 21)
+	e.RoomTemperature(t0.Add(-30*time.Minute), 21)
 	if _, err := e.TankState(uniform(left, t0, 60)); err != nil {
 		t.Fatal(err)
 	}
 	if f := e.State().Tanks[1].Fault; f != nil {
 		t.Errorf("right not yet heard, a moment after the start: fault %+v, want none", f)
 	}
-	if a := e.State().AmbientC; a == nil || *a != 21 {
-		t.Errorf("the room reading, 30 min old: %v, want 21 (AmbientStale is 60 min)", fm(a, "%v"))
+	if a := e.State().RoomC; a == nil || *a != 21 {
+		t.Errorf("the room reading, 30 min old: %v, want 21 (RoomStale is 60 min)", fm(a, "%v"))
 	}
 }
 
@@ -582,7 +582,7 @@ func TestAnOldRoomReadingDoesNotStartTheClock(t *testing.T) {
 func TestAnOldRoomReadingDoesNotMakeARest(t *testing.T) {
 	cfg := faultCfg()
 	e := newEngine(t, cfg)
-	e.Ambient(t0.Add(-35*time.Minute), 21)
+	e.RoomTemperature(t0.Add(-35*time.Minute), 21)
 	e.TankState(uniform(left, t0, 60))
 	e.TankState(uniform(right, t0, 60))
 	if !e.started.Equal(t0) {

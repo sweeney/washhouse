@@ -18,7 +18,7 @@ func night(t *testing.T, s *synth, tr *Tracker, id string, start time.Time, d ti
 	for at := start; at.Before(start.Add(d)); at = at.Add(30 * time.Second) {
 		el := at.Sub(start)
 		if el%(15*time.Minute) == 0 {
-			tr.Ambient(at, ambC)
+			tr.RoomTemperature(at, ambC)
 		}
 		c = ambC + (fromC-ambC)*math.Exp(-ua*el.Hours()/cwhPerK)
 		if _, err := tr.Sweep(s.sweep(id, at, c)); err != nil {
@@ -98,8 +98,8 @@ func TestUAFollowsAStep(t *testing.T) {
 }
 
 // With no room temperature there is no fit; nor with one older than
-// AmbientStale.
-func TestUANeedsAFreshAmbient(t *testing.T) {
+// RoomStale.
+func TestHeatLossNeedsAFreshRoom(t *testing.T) {
 	cfg := planConfig()
 	s := newSynth(t)
 	tr := newTracker(t, cfg)
@@ -111,19 +111,19 @@ func TestUANeedsAFreshAmbient(t *testing.T) {
 		}
 	}
 	if u := uaOf(t, tr, left); u.EvidenceHours != 0 || u.WPerK != 4 {
-		t.Fatalf("no ambient: %+v", u)
+		t.Fatalf("no room reading: %+v", u)
 	}
-	// One reading, then silence: evidence for AmbientStale after it only.
+	// One reading, then silence: evidence for RoomStale after it only.
 	at0 := t0.Add(4 * time.Hour)
-	tr.Ambient(at0, 20)
+	tr.RoomTemperature(at0, 20)
 	for at := at0; at.Before(at0.Add(2 * time.Hour)); at = at.Add(30 * time.Second) {
 		c -= 0.005
 		if _, err := tr.Sweep(s.sweep(left, at, c)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if u := uaOf(t, tr, left); !near(u.EvidenceHours, cfg.AmbientStale.Hours(), 0.02) {
-		t.Fatalf("evidence %.3f h, want %.3f (AmbientStale)", u.EvidenceHours, cfg.AmbientStale.Hours())
+	if u := uaOf(t, tr, left); !near(u.EvidenceHours, cfg.RoomStale.Hours(), 0.02) {
+		t.Fatalf("evidence %.3f h, want %.3f (RoomStale)", u.EvidenceHours, cfg.RoomStale.Hours())
 	}
 }
 

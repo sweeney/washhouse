@@ -427,7 +427,7 @@ func TestRoomReadingsDoNotHideTanktempsSilence(t *testing.T) {
 		s.handle(roomReading(c.t, 20))
 		s.tick()
 	}
-	if a := s.eng.State().AmbientC; a == nil || *a != 20 {
+	if a := s.eng.State().RoomC; a == nil || *a != 20 {
 		t.Fatalf("the room readings weren't read: ambient %v", a)
 	}
 	var ended bool
@@ -483,7 +483,7 @@ func TestTanktempNeverHeardStillTicks(t *testing.T) {
 	s, fake, c := newTestService(t, "water/hot")
 	c.t = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 	s.handle(roomReading(c.t, 20))
-	if a := s.eng.State().AmbientC; a == nil || *a != 20 {
+	if a := s.eng.State().RoomC; a == nil || *a != 20 {
 		t.Fatalf("the room reading wasn't read: ambient %v", a)
 	}
 	c.t = c.t.Add(90 * time.Minute) // past the room's 60m staleness

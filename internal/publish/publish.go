@@ -167,7 +167,7 @@ func State(s engine.State) ([]byte, error) {
 		LowHotWater: s.LowHotWater,
 		State:       washhouse.SystemState(s.System), StateSince: tm(s.SystemSince),
 		Boiler:     washhouse.Boiler{HW: s.Boiler.HW, CH: s.Boiler.CH},
-		AmbientC:   n(s.AmbientC),
+		AmbientC:   n(s.RoomC),
 		ActiveDraw: active(s.ActiveDraw),
 		Meter: washhouse.Meter{Timestamp: tm(s.Meter.At), CountingSince: tm(s.Meter.CountingSince),
 			Count: s.Meter.Count, LitresSinceStart: n(s.Meter.Litres), ContinuousFlow: flow(s.Meter.ContinuousFlow)},

@@ -24,7 +24,7 @@ func sweepBoth(t *testing.T, e *Engine, from, to time.Time, step time.Duration,
 	var ev []Event
 	for at := from; !at.After(to); at = at.Add(step) {
 		if room != nil {
-			ev = append(ev, e.Ambient(at, room(at))...)
+			ev = append(ev, e.RoomTemperature(at, room(at))...)
 		}
 		for _, id := range []string{left, right} {
 			x, err := e.TankState(uniform(id, at, temp(id, at)))
@@ -67,7 +67,7 @@ func sinceOf(s State) string {
 // smoothed room is the reading, for tests of the thresholds alone.
 func quickRoom() settings {
 	c := planConfig()
-	c.ColdAmbientTau = time.Second
+	c.ColdRoomTau = time.Second
 	return c
 }
 
@@ -309,7 +309,7 @@ func TestColdThroughTheRoomsSwings(t *testing.T) {
 		var ev []Event
 		for at := t0; at.Before(t0.Add(4 * 24 * time.Hour)); at = at.Add(90 * time.Second) {
 			if at.Sub(t0)%(10*time.Minute) == 0 {
-				ev = append(ev, e.Ambient(at, room(at))...)
+				ev = append(ev, e.RoomTemperature(at, room(at))...)
 			}
 			for _, id := range []string{left, right} {
 				x, _ := e.TankState(uniform(id, at, 20))
@@ -332,15 +332,15 @@ func TestColdThroughTheRoomsSwings(t *testing.T) {
 func TestTheRoomIsWeightedByTime(t *testing.T) {
 	c := planConfig()
 	busy, quiet := newEngine(t, c), newEngine(t, c)
-	busy.Ambient(t0, 0)
-	quiet.Ambient(t0, 0)
+	busy.RoomTemperature(t0, 0)
+	quiet.RoomTemperature(t0, 0)
 	for i := 1; i <= 30; i++ {
-		busy.Ambient(t0.Add(time.Duration(i)*time.Minute), 10)
+		busy.RoomTemperature(t0.Add(time.Duration(i)*time.Minute), 10)
 	}
-	quiet.Ambient(t0.Add(30*time.Minute), 10)
-	want := 10 * (1 - math.Exp(-30*time.Minute.Seconds()/c.ColdAmbientTau.Seconds()))
+	quiet.RoomTemperature(t0.Add(30*time.Minute), 10)
+	want := 10 * (1 - math.Exp(-30*time.Minute.Seconds()/c.ColdRoomTau.Seconds()))
 	for name, e := range map[string]*Engine{"busy": busy, "quiet": quiet} {
-		if got, ok := e.Room(); !ok || math.Abs(got-want) > 1e-9 {
+		if got, ok := e.SmoothedRoom(); !ok || math.Abs(got-want) > 1e-9 {
 			t.Errorf("%s: room %v (%v), want %v", name, got, ok, want)
 		}
 	}
@@ -353,17 +353,17 @@ func TestTheRoomIsWeightedByTime(t *testing.T) {
 func TestTheRoomsGapIsCapped(t *testing.T) {
 	c := planConfig()
 	e := newEngine(t, c)
-	if _, ok := e.Room(); ok {
+	if _, ok := e.SmoothedRoom(); ok {
 		t.Fatal("a room before any reading")
 	}
-	e.Ambient(t0, 0)
-	e.Ambient(t0.Add(3*c.ColdAmbientTau), 10)
+	e.RoomTemperature(t0, 0)
+	e.RoomTemperature(t0.Add(3*c.ColdRoomTau), 10)
 	want := 10 * (1 - math.Exp(-1))
-	if got, _ := e.Room(); math.Abs(got-want) > 1e-9 {
+	if got, _ := e.SmoothedRoom(); math.Abs(got-want) > 1e-9 {
 		t.Errorf("after 3τ: room %v, want %v", got, want)
 	}
-	e.Ambient(t0.Add(3*c.ColdAmbientTau), 30)
-	if got, _ := e.Room(); math.Abs(got-want) > 1e-9 {
+	e.RoomTemperature(t0.Add(3*c.ColdRoomTau), 30)
+	if got, _ := e.SmoothedRoom(); math.Abs(got-want) > 1e-9 {
 		t.Errorf("a second reading at the same time moved the room to %v", got)
 	}
 }
@@ -385,9 +385,9 @@ func TestColdIsJudgedWhileTheRoomIsSilent(t *testing.T) {
 	t1 := t0.Add(2*time.Hour + 90*time.Second)
 	ev := changes(sweepBoth(t, e, t1, t0.Add(4*24*time.Hour), 90*time.Second, cool, nil))
 	s := e.State()
-	if s.AmbientC != nil || s.System != SystemCold || len(ev) != 1 {
+	if s.RoomC != nil || s.System != SystemCold || len(ev) != 1 {
 		t.Errorf("after days with no room reading: ambient %v, %s, changes %+v; want null ambient and one change to cold",
-			s.AmbientC, s.System, ev)
+			s.RoomC, s.System, ev)
 	}
 }
 
@@ -430,7 +430,7 @@ func TestHeatingClearsCold(t *testing.T) {
 	for end := at.Add(30 * time.Minute); at.Before(end); at = at.Add(30 * time.Second) {
 		e.TankState(uniform(left, at, temp(left, at)))
 		e.TankState(uniform(right, at, temp(right, at)))
-		e.Ambient(at, warmest(t, e)-4)
+		e.RoomTemperature(at, warmest(t, e)-4)
 		heated = heated || e.State().System == SystemHeating
 	}
 	if s := e.State(); !heated || s.System != SystemCooling || s.Tanks[1].State != thermal.StateCooling {
@@ -497,8 +497,8 @@ func TestColdConfigIsValidated(t *testing.T) {
 		"margin -1":  func(c *settings) { c.ColdMarginK = -1 },
 		"margin NaN": func(c *settings) { c.ColdMarginK = math.NaN() },
 		"margin Inf": func(c *settings) { c.ColdMarginK = math.Inf(1) },
-		"tau 0":      func(c *settings) { c.ColdAmbientTau = 0 },
-		"tau -1s":    func(c *settings) { c.ColdAmbientTau = -time.Second },
+		"tau 0":      func(c *settings) { c.ColdRoomTau = 0 },
+		"tau -1s":    func(c *settings) { c.ColdRoomTau = -time.Second },
 	} {
 		c := planConfig()
 		edit(&c)

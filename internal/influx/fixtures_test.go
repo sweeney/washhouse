@@ -75,7 +75,7 @@ func TestPointsOverTheFixtures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		msgs, err := replay.ReadFile(path, replay.Options{Ambient: bc.RoomTemperatureTopic})
+		msgs, err := replay.ReadFile(path, replay.Options{Room: bc.RoomTemperatureTopic})
 		if err != nil {
 			t.Fatal(err)
 		}

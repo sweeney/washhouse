@@ -26,8 +26,8 @@ import (
 // service will feed it.
 
 const (
-	fixtureDir   = "../../testdata/fixtures"
-	ambientTopic = "house/state/devices/climate_groundfloor_boiler-room"
+	fixtureDir = "../../testdata/fixtures"
+	roomTopic  = "house/state/devices/climate_groundfloor_boiler-room"
 )
 
 var allFixtures = []string{"shower-layered", "bath-in-reheat", "bath-87", "taps-small", "creep-evening",
@@ -64,7 +64,7 @@ type feedOpts struct {
 // for every draw to be attributed.
 func feed(t *testing.T, e *Engine, name string, o feedOpts) run {
 	t.Helper()
-	msgs, err := replay.ReadFile(filepath.Join(fixtureDir, name+".log.gz"), replay.Options{Ambient: ambientTopic})
+	msgs, err := replay.ReadFile(filepath.Join(fixtureDir, name+".log.gz"), replay.Options{Room: roomTopic})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +125,8 @@ func feed(t *testing.T, e *Engine, name string, o feedOpts) run {
 			add(e.BoilerEvent(*m.BoilerEvent))
 		case m.BoilerSystem != nil:
 			add(e.BoilerSystem(*m.BoilerSystem))
-		case m.Ambient != nil:
-			add(e.Ambient(m.Ambient.At, m.Ambient.TempC))
+		case m.Room != nil:
+			add(e.RoomTemperature(m.Room.At, m.Room.TempC))
 		}
 	}
 	collect(e.Tick(last.Add(e.meter.DrawEnd() + e.attr.Settle() + time.Second)))
@@ -158,8 +158,8 @@ func shiftMsg(m *replay.Msg, d time.Duration) {
 	case m.BoilerSystem != nil:
 		mv(&m.BoilerSystem.Timestamp)
 		mv(m.BoilerSystem.StartTime)
-	case m.Ambient != nil:
-		mv(&m.Ambient.At)
+	case m.Room != nil:
+		mv(&m.Room.At)
 	}
 }
 

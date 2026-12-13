@@ -24,20 +24,20 @@ import (
 
 // Options say which topics to read beyond the fixed ones.
 type Options struct {
-	Ambient string // the boiler-room climate topic; "" skips it
+	Room string // the boiler-room climate topic; "" skips it
 }
 
 // Msg is one decoded message, as ingest decodes it.
 type Msg = ingest.Msg
 
-// Ambient is one boiler-room temperature reading.
-type Ambient = ingest.Ambient
+// RoomReading is one boiler-room temperature reading.
+type RoomReading = ingest.RoomReading
 
 // sources are the topics a recording may hold: tanktemp under both its
 // prefixes, since recordings made before the move have the old one.
 func sources(o Options) ingest.Sources {
 	return ingest.Sources{Tanktemp: []string{"water/hot/tanktemp", "energy/hot_water"},
-		Boiler: "energy/boiler/sensor", Ambient: o.Ambient}
+		Boiler: "energy/boiler/sensor", Room: o.Room}
 }
 
 // ReadFile reads a recording, gunzipping it if its name ends in .gz.

@@ -40,7 +40,7 @@ func TestConfigValidate(t *testing.T) {
 		"UAQuiet under window":      func(c *settings) { c.HeatLossQuiet = c.PowerWindow - time.Second },
 		"UAMinDeltaK zero":          func(c *settings) { c.HeatLossMinDeltaK = 0 },
 		"UAMinDeltaK NaN":           func(c *settings) { c.HeatLossMinDeltaK = math.NaN() },
-		"AmbientStale zero":         func(c *settings) { c.AmbientStale = 0 },
+		"RoomStale zero":            func(c *settings) { c.RoomStale = 0 },
 		"no tanks":                  func(c *settings) { c.Tanks = nil },
 		"tank id empty":             func(c *settings) { c.Tanks[0].DeviceID = "" },
 		"tank twice":                func(c *settings) { c.Tanks[1].DeviceID = c.Tanks[0].DeviceID },

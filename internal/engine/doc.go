@@ -40,7 +40,7 @@
 //     limit; the interval is the heartbeat's own config.heartbeat_ms when
 //     it carries one, else BoilerHeartbeat. Unknown stays unknown (nil in
 //     the state) until a heartbeat or event says otherwise.
-//   - Ambient: a boiler-room temperature, for the tracker's loss fit.
+//   - RoomTemperature: a boiler-room temperature, for the tracker's loss fit.
 //   - Tick: event time moves on with no input (a draw, a continuous flow
 //     or a pending attribution can end; a tank can go stale).
 //
@@ -106,7 +106,7 @@
 // Unknown is nil, never 0. A tank whose last sweep is older than
 // Thermal.StaleAfter, or whose last sweep couldn't be estimated, has an
 // unknown estimate; the totals are unknown unless every tank's estimate is
-// known. The room reading is unknown once older than Thermal.AmbientStale.
+// known. The room reading is unknown once older than Thermal.RoomStale.
 //
 // The totals: stored_kwh, usable_l40 and usable_l40_low are the tanks'
 // summed. The tanks are in parallel on one outlet, and the split between

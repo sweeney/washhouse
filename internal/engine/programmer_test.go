@@ -167,7 +167,7 @@ func TestBoilerSilence(t *testing.T) {
 	e = newEngine(t, cfg)
 	listening(e) // see TestBoilerSilenceGraceAtStartup
 	e.BoilerSystem(hb(t0, boiler.On, boiler.Off))
-	e.Ambient(t0.Add(limit+time.Second), 20)
+	e.RoomTemperature(t0.Add(limit+time.Second), 20)
 	if b := e.State().Boiler; b.HW != nil {
 		t.Errorf("past the limit on an input: hw %s, want unknown", boolStr(b.HW))
 	}
@@ -281,7 +281,7 @@ func TestBoilerSilenceGraceAtStartup(t *testing.T) {
 func TestNoBoilerSilenceBeforeTanktemp(t *testing.T) {
 	e := newEngine(t, planConfig())
 	e.BoilerEvent(boiler.Event{Timestamp: t0.Add(-59 * time.Minute), Event: boiler.EventHWOff, HW: boiler.Off, CH: boiler.Off})
-	e.Ambient(t0, 25.7)
+	e.RoomTemperature(t0, 25.7)
 	if b := e.State().Boiler; boolStr(b.HW) != "off" || boolStr(b.CH) != "off" {
 		t.Errorf("an old event, then the room: hw %s ch %s, want off off", boolStr(b.HW), boolStr(b.CH))
 	}

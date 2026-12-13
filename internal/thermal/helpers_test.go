@@ -19,11 +19,11 @@ const (
 
 // planConfig is what the tests run with: the house's two tanks (priors
 // left 4 W/K and right 17 W/K, HOT-WATER-SYSTEM.md §3) and the default
-// tuning, but for AmbientStale: these tests were written against 40 min,
+// tuning, but for RoomStale: these tests were written against 40 min,
 // when the boiler-room sensor reported about every 15 minutes.
 func planConfig() settings {
 	tu := defaultTuning
-	tu.AmbientStale = 40 * time.Minute
+	tu.RoomStale = 40 * time.Minute
 	return settings{
 		Config: Config{Tanks: []TankConfig{
 			{DeviceID: left, StartingHeatLossWPerK: 4},
