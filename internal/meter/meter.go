@@ -64,17 +64,15 @@ import (
 	"github.com/sweeney/common/wire/tanktemp"
 )
 
-// Config holds every threshold the consumer uses. It has no defaults: the
-// values come from washhouse's config, and Validate refuses a zero.
+// Config is the house's: which meter, and what makes a draw a bath or a
+// shower (the owner's choices). It has no defaults; Validate refuses a
+// zero.
 type Config struct {
 	// DeviceID: the meter this consumer reads (its device_id, tanktemp's
 	// key in devices_<site>). tanktemp's meters are a list, and runs are
 	// keyed on counting_since alone, so a message from any other device_id
 	// is refused (Health.OtherDevices), never merged into this one's counts.
 	DeviceID string
-	// DrawEnd: a draw ends this long after its last litre (60 s); a litre
-	// less than this after the last joins the draw.
-	DrawEnd time.Duration
 	// BathFlowLPerMin and BathMinLitres: a draw at this median flow or
 	// more, and of at least these litres, is a bath (10 L/min, 20 L; real
 	// baths here are 72–87 L). The litres keep a short full-flow hot tap (a
@@ -89,29 +87,49 @@ type Config struct {
 	ShowerMinLitres      float64
 	ShowerMinDuration    time.Duration
 	ShowerMinFlowLPerMin float64
-	// CreepClosed: a litre whose reed stayed closed this long or longer,
-	// while no draw is running, and that no litre follows within DrawEnd, is
-	// a creep candidate (10 s). On its own it is a one-litre draw: a long
+}
+
+// tuning is how litres become draws and drips.
+type tuning struct {
+	// drawEnd: a draw ends this long after its last litre; a litre less
+	// than this after the last joins the draw. A minute bridges a tap
+	// turned off and on again.
+	drawEnd time.Duration
+	// creepClosed: a litre whose reed stayed closed this long or longer,
+	// while no draw is running, and that no litre follows within drawEnd,
+	// is a drip candidate. On its own it is a one-litre draw: a long
 	// closure is usually the pointer resting on the magnet after a small
-	// draw, not slow flow (sweeney/washhouse#22).
-	CreepClosed time.Duration
-	// CreepMinLitres and CreepSpread: that many candidates in a row, each
-	// within CreepWindow of the last, whose gaps are all within CreepSpread
+	// draw, not slow flow.
+	creepClosed time.Duration
+	// creepMinLitres and creepSpread: that many candidates in a row, each
+	// within creepWindow of the last, whose gaps are all within creepSpread
 	// (a fraction) of the gaps' median, are a steady flow: the last of them
-	// starts a continuous flow (5, 0.3). People's small draws aren't that
-	// regular; a dripping tap is.
-	CreepMinLitres int
-	CreepSpread    float64
-	// CreepWindow: a candidate more than this after the last breaks the run;
-	// a continuous flow takes the candidates that come within this of its
-	// last litre, and ends this long after it (2700 s).
-	CreepWindow time.Duration
-	// StaleAfter: the meter is stale once its last message is older than
-	// this (90 s: 3 × tanktemp's 30 s sweep).
-	StaleAfter time.Duration
-	// UpdateEvery: while a draw runs, a draw_updated event at most this
-	// often, on a litre. 0 turns draw_updated off.
-	UpdateEvery time.Duration
+	// starts a continuous flow. People's small draws aren't that regular;
+	// a dripping tap is. creepMinLitres at least 2, creepSpread in (0, 1].
+	creepMinLitres int
+	creepSpread    float64
+	// creepWindow: a candidate more than this after the last breaks the
+	// run; a continuous flow takes the candidates that come within this of
+	// its last litre, and ends this long after it.
+	creepWindow time.Duration
+	// staleAfter: the meter is stale once its last message is older than
+	// this: three of tanktemp's 30 s sweeps.
+	staleAfter time.Duration
+	// updateEvery: while a draw runs, a draw_updated event at most this
+	// often, on a litre; 0 turns draw_updated off. statehouse refreshes a
+	// draw's expiry on it, and once a minute is plenty against its
+	// 30-minute safety.
+	updateEvery time.Duration
+}
+
+var defaultTuning = tuning{
+	drawEnd:        60 * time.Second,
+	creepClosed:    10 * time.Second,
+	creepMinLitres: 5,
+	creepSpread:    0.3,
+	creepWindow:    45 * time.Minute,
+	staleAfter:     90 * time.Second,
+	updateEvery:    60 * time.Second,
 }
 
 // Ref names one meter message: the de-duplication key.

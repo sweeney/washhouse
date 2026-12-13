@@ -27,17 +27,11 @@ const fixtureDir = "../../testdata/fixtures"
 func planMeterConfig() meter.Config {
 	return meter.Config{
 		DeviceID:             "hot_water_meter",
-		DrawEnd:              60 * time.Second,
 		BathFlowLPerMin:      10,
 		BathMinLitres:        20,
 		ShowerMinLitres:      20,
 		ShowerMinDuration:    180 * time.Second,
 		ShowerMinFlowLPerMin: 3,
-		CreepClosed:          10 * time.Second,
-		CreepMinLitres:       5,
-		CreepSpread:          0.3,
-		CreepWindow:          2700 * time.Second,
-		StaleAfter:           90 * time.Second,
 	}
 }
 

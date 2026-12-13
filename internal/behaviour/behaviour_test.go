@@ -36,9 +36,8 @@ func planConfig() engine.Config {
 		}
 	}
 	return engine.Config{
-		Meter: meter.Config{DeviceID: "hot_water_meter", DrawEnd: 60 * time.Second, BathFlowLPerMin: 10, BathMinLitres: 20,
-			ShowerMinLitres: 20, ShowerMinDuration: 180 * time.Second, ShowerMinFlowLPerMin: 3, CreepClosed: 10 * time.Second, CreepMinLitres: 5, CreepSpread: 0.3,
-			CreepWindow: 2700 * time.Second, StaleAfter: 90 * time.Second, UpdateEvery: 60 * time.Second},
+		Meter: meter.Config{DeviceID: "hot_water_meter", BathFlowLPerMin: 10, BathMinLitres: 20,
+			ShowerMinLitres: 20, ShowerMinDuration: 180 * time.Second, ShowerMinFlowLPerMin: 3},
 		Vessel:   vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
 		Estimate: estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412},
 		Tanks:    []tank.Config{{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16}, {DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17}},
@@ -106,8 +105,8 @@ func TestConfigIsStrict(t *testing.T) {
 		{"missing nested key", `"gain_kwh": 0.05,`, ``, "gain_kwh"},
 		{"missing probe key", `{"position": "top", "role": "outlet", "height_mm": 1215}`, `{"position": "top", "role": "outlet"}`, "height_mm"},
 		{"integer with a fraction", `"power_min_samples": 3,`, `"power_min_samples": 3.5,`, "power_min_samples"},
-		{"duration as a number", `"draw_end": "60s",`, `"draw_end": 60,`, "draw_end"},
-		{"bad duration", `"draw_end": "60s",`, `"draw_end": "a minute",`, "draw_end"},
+		{"duration as a number", `"shower_min_duration": "180s",`, `"shower_min_duration": 180,`, "shower_min_duration"},
+		{"bad duration", `"shower_min_duration": "180s",`, `"shower_min_duration": "three minutes",`, "shower_min_duration"},
 		{"null", `"low_hot_water_l": 30,`, `"low_hot_water_l": null,`, "low_hot_water_l"},
 		{"unknown role", `"role": "return"`, `"role": "flow"`, "flow"},
 		{"invalid value", `"draw_to_mm": 1412`, `"draw_to_mm": 100`, "drawable band"},

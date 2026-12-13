@@ -1120,9 +1120,7 @@ func feedMeter(s *service, clk *clock, m *meterFeed, from, to time.Time, litres 
 
 // A reload carries a drip's creep run and continuous flow (TakeMeter,
 // sweeney/washhouse#31): the litres after it continue the flow, with no
-// one-litre draws. Taken after the replay, so a reload that shortens
-// creep_window past the flow's last litre ends it at the next input, with
-// its continuous_flow_ended, not inside the replay.
+// one-litre draws.
 func TestReloadKeepsTheCreep(t *testing.T) {
 	t0 := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 	every := func(from time.Time, n int) []time.Time {
@@ -1196,22 +1194,6 @@ func TestReloadKeepsTheCreep(t *testing.T) {
 		// starts the flow, which has the 5th to 8th: 4 L.
 		if len(d) != 1 || len(f) != 1 || l != 4 {
 			t.Errorf("after the reload: %d draw_started, %d continuous_flow_started, flow %v L; want 1, 1, 4 L", len(d), len(f), l)
-		}
-	})
-	t.Run("creep_window shortened past the flow", func(t *testing.T) {
-		s, fake, clk := newTestService(t, "water/hot")
-		m := &meterFeed{since: t0.Add(-time.Hour)}
-		litres := every(t0.Add(time.Minute), 6)
-		last := litres[5]
-		feedMeter(s, clk, m, t0, last.Add(15*time.Minute), litres...)
-		n := len(fake.Snapshot())
-		if _, err := s.apply(exampleDoc(t, replace(`"creep_window": "2700s",`, `"creep_window": "600s",`))); err != nil {
-			t.Fatal(err)
-		}
-		feedMeter(s, clk, m, last.Add(15*time.Minute+30*time.Second), last.Add(16*time.Minute))
-		end := events(fake.Snapshot()[n:], washhouse.EventContinuousFlowEnded)
-		if len(end) != 1 || !end[0].Timestamp.Equal(last.Add(10*time.Minute)) {
-			t.Errorf("after the reload: continuous_flow_ended %+v, want one at %v", end, last.Add(10*time.Minute))
 		}
 	})
 }

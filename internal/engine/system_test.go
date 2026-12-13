@@ -742,13 +742,13 @@ func TestAReloadKeepsTheCreep(t *testing.T) {
 		m.drip(e, start, 6)
 		last := start.Add(25 * time.Minute)
 		settle(e, m, last.Add(2*time.Minute))
-		at := last.Add(c.Meter.CreepWindow + 5*time.Minute)
+		at := last.Add(e.meter.CreepWindow() + 5*time.Minute)
 		n := reload(e, m, at)
 		ev := n.Meter(m.msg(at.Add(30*time.Second), tanktemp.TriggerSweep, tanktemp.LevelOpen))
 		end := ofType(ev, EventContinuousFlowEnded)
 		// The flow is the run's fifth and sixth litres: it starts at the fifth.
-		if len(end) != 1 || !end[0].At.Equal(last.Add(c.Meter.CreepWindow)) || end[0].Flow.Litres != 2 {
-			t.Errorf("the next input after the reload: continuous_flow_ended %+v, want one at %v, 2 L", end, last.Add(c.Meter.CreepWindow))
+		if len(end) != 1 || !end[0].At.Equal(last.Add(e.meter.CreepWindow())) || end[0].Flow.Litres != 2 {
+			t.Errorf("the next input after the reload: continuous_flow_ended %+v, want one at %v, 2 L", end, last.Add(e.meter.CreepWindow()))
 		}
 	})
 }

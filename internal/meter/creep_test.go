@@ -52,14 +52,14 @@ func TestARegularRunBecomesAContinuousFlow(t *testing.T) {
 	for i := 0; i < 7; i++ {
 		ev = append(ev, lone(c, s, at(i), 2*time.Minute)...)
 	}
-	if n := len(endedDraws(ev)); n != cfg.CreepMinLitres-1 {
-		t.Errorf("%d one-litre draws before the flow, want %d", n, cfg.CreepMinLitres-1)
+	if n := len(endedDraws(ev)); n != testTuning().creepMinLitres-1 {
+		t.Errorf("%d one-litre draws before the flow, want %d", n, testTuning().creepMinLitres-1)
 	}
 	st := ofType(ev, EventContinuousFlowStarted)
 	if len(st) != 1 {
 		t.Fatalf("%d flows started, want 1: %+v", len(st), ev)
 	}
-	first := at(cfg.CreepMinLitres - 1)
+	first := at(testTuning().creepMinLitres - 1)
 	if f := st[0].Flow; !f.Since.Equal(first) || !st[0].At.Equal(first) || f.Pulses != 1 || math.Abs(f.FlowLPerMin-0.1) > 1e-9 {
 		t.Errorf("flow %+v at %v, want since %v, 1 litre, 0.1 L/min (the run's spacing)", f, st[0].At, first)
 	}
@@ -76,7 +76,7 @@ func TestARegularRunBecomesAContinuousFlow(t *testing.T) {
 	if !ok || fl.Pulses != 3 || !fl.Last.Equal(at(6)) {
 		t.Fatalf("running flow %+v %v", fl, ok)
 	}
-	end := at(6).Add(cfg.CreepWindow)
+	end := at(6).Add(testTuning().creepWindow)
 	if ev := c.Tick(end.Add(-time.Millisecond)); len(ofType(ev, EventContinuousFlowEnded)) != 0 {
 		t.Fatalf("ended early: %+v", ev)
 	}
@@ -110,12 +110,12 @@ func TestAGapPastTheWindowRestartsTheRun(t *testing.T) {
 	s := newSim(t0)
 	var ev []Event
 	at := t0
-	for i := 0; i < cfg.CreepMinLitres-1; i++ {
+	for i := 0; i < testTuning().creepMinLitres-1; i++ {
 		ev = append(ev, lone(c, s, at, 2*time.Minute)...)
 		at = at.Add(10 * time.Minute)
 	}
-	at = at.Add(cfg.CreepWindow) // the gap: more than CreepWindow since the last
-	for i := 0; i < cfg.CreepMinLitres-1; i++ {
+	at = at.Add(testTuning().creepWindow) // the gap: more than CreepWindow since the last
+	for i := 0; i < testTuning().creepMinLitres-1; i++ {
 		ev = append(ev, lone(c, s, at, 2*time.Minute)...)
 		at = at.Add(10 * time.Minute)
 	}
@@ -124,7 +124,7 @@ func TestAGapPastTheWindowRestartsTheRun(t *testing.T) {
 	}
 	ev = lone(c, s, at, 2*time.Minute)
 	if n := len(ofType(ev, EventContinuousFlowStarted)); n != 1 {
-		t.Errorf("the run after the gap reached %d: %d flows, want 1", cfg.CreepMinLitres, n)
+		t.Errorf("the run after the gap reached %d: %d flows, want 1", testTuning().creepMinLitres, n)
 	}
 }
 
@@ -166,18 +166,18 @@ func TestCreepSpreadEdge(t *testing.T) {
 	}
 }
 
-func TestCreepRunConfigIsValidated(t *testing.T) {
-	for _, edit := range []func(*Config){
-		func(c *Config) { c.CreepMinLitres = 1 },
-		func(c *Config) { c.CreepSpread = 0 },
-		func(c *Config) { c.CreepSpread = 1.01 },
-		func(c *Config) { c.CreepSpread = math.NaN() },
-	} {
-		cfg := planConfig()
-		edit(&cfg)
-		if err := cfg.Validate(); err == nil {
-			t.Errorf("%+v accepted", cfg)
+// The default tuning is valid: every interval above 0, a run of at least
+// two, a spread in (0, 1], draw_updated on (statehouse relies on it).
+func TestDefaultTuning(t *testing.T) {
+	tu := defaultTuning
+	for name, d := range map[string]time.Duration{"drawEnd": tu.drawEnd, "creepClosed": tu.creepClosed,
+		"creepWindow": tu.creepWindow, "staleAfter": tu.staleAfter, "updateEvery": tu.updateEvery} {
+		if d <= 0 {
+			t.Errorf("%s %v, want above 0", name, d)
 		}
+	}
+	if tu.creepMinLitres < 2 || !(tu.creepSpread > 0 && tu.creepSpread <= 1) {
+		t.Errorf("creep run %d, spread %v", tu.creepMinLitres, tu.creepSpread)
 	}
 }
 
@@ -188,11 +188,11 @@ func TestRegularButBeyondTheWindowIsNoRun(t *testing.T) {
 	c := newConsumer(t, cfg)
 	s := newSim(t0)
 	var ev []Event
-	for i := 0; i < 2*cfg.CreepMinLitres; i++ {
-		ev = append(ev, lone(c, s, t0.Add(time.Duration(i)*(cfg.CreepWindow+time.Minute)), 2*time.Minute)...)
+	for i := 0; i < 2*testTuning().creepMinLitres; i++ {
+		ev = append(ev, lone(c, s, t0.Add(time.Duration(i)*(testTuning().creepWindow+time.Minute)), 2*time.Minute)...)
 	}
 	if n := len(ofType(ev, EventContinuousFlowStarted)); n != 0 {
-		t.Errorf("litres %v apart made %d flows, want none", cfg.CreepWindow+time.Minute, n)
+		t.Errorf("litres %v apart made %d flows, want none", testTuning().creepWindow+time.Minute, n)
 	}
 }
 
@@ -206,14 +206,14 @@ func TestAnOrdinaryDrawBreaksTheRun(t *testing.T) {
 	s := newSim(t0)
 	var ev []Event
 	at := func(i int) time.Time { return t0.Add(time.Duration(i) * 10 * time.Minute) }
-	for i := 0; i < cfg.CreepMinLitres-1; i++ {
+	for i := 0; i < testTuning().creepMinLitres-1; i++ {
 		ev = append(ev, lone(c, s, at(i), 2*time.Minute)...)
 	}
 	// a 3 L draw between the 4th and 5th candidates
-	msgs, _ := s.run(at(cfg.CreepMinLitres-2).Add(5*time.Minute), 3, 10*time.Second, 0.25)
+	msgs, _ := s.run(at(testTuning().creepMinLitres-2).Add(5*time.Minute), 3, 10*time.Second, 0.25)
 	ev = append(ev, feedAll(c, msgs)...)
-	ev = append(ev, lone(c, s, at(cfg.CreepMinLitres-1), 2*time.Minute)...)
-	ev = append(ev, c.Tick(at(cfg.CreepMinLitres+5))...)
+	ev = append(ev, lone(c, s, at(testTuning().creepMinLitres-1), 2*time.Minute)...)
+	ev = append(ev, c.Tick(at(testTuning().creepMinLitres+5))...)
 	if n := len(ofType(ev, EventContinuousFlowStarted)); n != 0 {
 		t.Errorf("a run across an ordinary draw made %d flows, want none", n)
 	}

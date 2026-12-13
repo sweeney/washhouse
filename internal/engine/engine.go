@@ -856,7 +856,7 @@ func (e *Engine) Tick(t time.Time) []Event {
 // to have ended and been attributed: the meter's DrawEnd, then the
 // attribution's longest wait.
 func (e *Engine) Settle() time.Duration {
-	return e.cfg.Meter.DrawEnd + e.cfg.Draw.BalanceSettle + e.cfg.Draw.MaxSweepGap + time.Second
+	return e.meter.DrawEnd() + e.cfg.Draw.BalanceSettle + e.cfg.Draw.MaxSweepGap + time.Second
 }
 
 // Pending says whether a draw is running or waiting for its attribution.

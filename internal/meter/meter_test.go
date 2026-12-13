@@ -16,8 +16,6 @@ func TestConfigValidate(t *testing.T) {
 	}
 	bad := map[string]func(*Config){
 		"DeviceID empty":         func(c *Config) { c.DeviceID = "" },
-		"DrawEnd zero":           func(c *Config) { c.DrawEnd = 0 },
-		"DrawEnd negative":       func(c *Config) { c.DrawEnd = -time.Second },
 		"BathFlow zero":          func(c *Config) { c.BathFlowLPerMin = 0 },
 		"BathFlow NaN":           func(c *Config) { c.BathFlowLPerMin = math.NaN() },
 		"BathFlow Inf":           func(c *Config) { c.BathFlowLPerMin = math.Inf(1) },
@@ -30,10 +28,6 @@ func TestConfigValidate(t *testing.T) {
 		"BathMinLitres zero":     func(c *Config) { c.BathMinLitres = 0 },
 		"BathMinLitres negative": func(c *Config) { c.BathMinLitres = -1 },
 		"BathMinLitres NaN":      func(c *Config) { c.BathMinLitres = math.NaN() },
-		"CreepClosed zero":       func(c *Config) { c.CreepClosed = 0 },
-		"CreepWindow zero":       func(c *Config) { c.CreepWindow = 0 },
-		"StaleAfter zero":        func(c *Config) { c.StaleAfter = 0 },
-		"UpdateEvery negative":   func(c *Config) { c.UpdateEvery = -time.Second },
 	}
 	for name, mut := range bad {
 		c := planConfig()
@@ -44,11 +38,6 @@ func TestConfigValidate(t *testing.T) {
 		if _, err := New(c); err == nil {
 			t.Errorf("%s: New accepted it", name)
 		}
-	}
-	c := planConfig()
-	c.UpdateEvery = 30 * time.Second
-	if err := c.Validate(); err != nil {
-		t.Errorf("UpdateEvery 30 s: %v", err)
 	}
 }
 
@@ -253,7 +242,7 @@ func TestSteadyFlowOutcomes(t *testing.T) {
 		switch {
 		case len(d) == 1 && d[0].Pulses == tc.litres && creep == 0:
 			got.kind = d[0].Kind
-		case len(d) == planConfig().CreepMinLitres-1 && creep == tc.litres-len(d) &&
+		case len(d) == testTuning().creepMinLitres-1 && creep == tc.litres-len(d) &&
 			len(ofType(ev, EventContinuousFlowStarted)) == 1 && len(ofType(ev, EventContinuousFlowEnded)) == 1:
 			got.creep = true
 		default:
@@ -549,7 +538,7 @@ func TestCreepThreshold(t *testing.T) {
 		c := newConsumer(t, planConfig())
 		s := newSim(t0)
 		var ev []Event
-		for i := 0; i < planConfig().CreepMinLitres; i++ {
+		for i := 0; i < testTuning().creepMinLitres; i++ {
 			ev = append(ev, feedAll(c, s.litre(t0.Add(time.Duration(i)*10*time.Minute), tc.closed))...)
 		}
 		ev = append(ev, c.Tick(t0.Add(3*time.Hour))...) // the last litre is settled DrawEnd after it
@@ -736,8 +725,9 @@ func TestDrawUpdatedHook(t *testing.T) {
 	if n := len(ofType(feedAll(c, msgs), EventDrawUpdated)); n != 0 {
 		t.Errorf("UpdateEvery 0: %d updates", n)
 	}
-	cfg.UpdateEvery = 30 * time.Second
-	c = newConsumer(t, cfg)
+	tu := testTuning()
+	tu.updateEvery = 30 * time.Second
+	c = newTuned(t, cfg, tu)
 	s = newSim(t0)
 	msgs, _ = s.run(t0, 20, 6*time.Second, 0.23) // litres at 0, 6, ... 114 s
 	up := ofType(feedAll(c, msgs), EventDrawUpdated)

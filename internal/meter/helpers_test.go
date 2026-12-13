@@ -16,23 +16,31 @@ import (
 func planConfig() Config {
 	return Config{
 		DeviceID:             "hot_water_meter",
-		DrawEnd:              60 * time.Second,
 		BathFlowLPerMin:      10,
 		BathMinLitres:        20,
 		ShowerMinLitres:      20,
 		ShowerMinDuration:    180 * time.Second,
 		ShowerMinFlowLPerMin: 3,
-		CreepClosed:          10 * time.Second,
-		CreepMinLitres:       5,
-		CreepSpread:          0.3,
-		CreepWindow:          2700 * time.Second,
-		StaleAfter:           90 * time.Second,
 	}
+}
+
+// testTuning is the default with draw_updated off, which most of these
+// tests leave out of the events they count; TestDrawUpdatedHook turns it
+// on.
+func testTuning() tuning {
+	tu := defaultTuning
+	tu.updateEvery = 0
+	return tu
 }
 
 func newConsumer(t *testing.T, cfg Config) *Consumer {
 	t.Helper()
-	c, err := New(cfg)
+	return newTuned(t, cfg, testTuning())
+}
+
+func newTuned(t *testing.T, cfg Config, tu tuning) *Consumer {
+	t.Helper()
+	c, err := newWithTuning(cfg, tu)
 	if err != nil {
 		t.Fatal(err)
 	}

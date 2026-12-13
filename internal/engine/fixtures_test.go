@@ -130,7 +130,7 @@ func feed(t *testing.T, e *Engine, name string, o feedOpts) run {
 		}
 	}
 	c := planConfig()
-	collect(e.Tick(last.Add(c.Meter.DrawEnd + c.Draw.BalanceSettle + c.Draw.MaxSweepGap + time.Second)))
+	collect(e.Tick(last.Add(e.meter.DrawEnd() + c.Draw.BalanceSettle + c.Draw.MaxSweepGap + time.Second)))
 	return r
 }
 

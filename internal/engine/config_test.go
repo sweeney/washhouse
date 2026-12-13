@@ -24,7 +24,7 @@ func TestConfigRefuses(t *testing.T) {
 		edit func(*Config)
 		want string
 	}{
-		{"meter", func(c *Config) { c.Meter.DrawEnd = 0 }, "DrawEnd"},
+		{"meter", func(c *Config) { c.Meter.ShowerMinDuration = 0 }, "ShowerMinDuration"},
 		{"vessel", func(c *Config) { c.Vessel.CapacityL = 0 }, "capacity"},
 		{"estimate", func(c *Config) { c.Estimate.DrawToMM = 0 }, "drawable band"},
 		{"no tanks", func(c *Config) { c.Tanks = nil }, "no tanks"},

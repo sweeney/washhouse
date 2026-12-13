@@ -544,7 +544,7 @@ func TestDrawEndedThenBalanced(t *testing.T) {
 		t.Errorf("meter %+v", s.Meter)
 	}
 	last := start.Add(40 * time.Second)
-	ev = e.Tick(last.Add(c.Meter.DrawEnd))
+	ev = e.Tick(last.Add(e.meter.DrawEnd()))
 	if n := len(ofType(ev, EventDrawEnded)); n != 0 {
 		t.Errorf("draw_ended at the meter's end, before the share sweeps' wait: %d", n)
 	}
@@ -598,12 +598,12 @@ func TestNextDrawEndsTheHeldDraw(t *testing.T) {
 	start := t0.Add(time.Minute)
 	m.draw(e, start, 3, 10*time.Second)
 	last := start.Add(20 * time.Second)
-	e.Tick(last.Add(c.Meter.DrawEnd + time.Second))
+	e.Tick(last.Add(e.meter.DrawEnd() + time.Second))
 	held := e.State().ActiveDraw
 	if held == nil {
 		t.Fatal("no held draw")
 	}
-	ev := m.draw(e, last.Add(c.Meter.DrawEnd+20*time.Second), 3, 10*time.Second)
+	ev := m.draw(e, last.Add(e.meter.DrawEnd()+20*time.Second), 3, 10*time.Second)
 	end, st := ofType(ev, EventDrawEnded), ofType(ev, EventDrawStarted)
 	if len(end) != 1 || end[0].Ended.DrawID != held.DrawID || len(st) != 1 {
 		t.Fatalf("draw_ended %+v, draw_started %+v: want the held draw ended as the next starts", end, st)
@@ -715,7 +715,7 @@ func TestDrawEndReachesTheTanksOnSweeps(t *testing.T) {
 			if s.ActiveDraw == nil || s.Tanks[0].State != "drawing" || s.Tanks[1].State != "drawing" {
 				t.Errorf("+%v during the draw: active %v, tanks %s %s", at.Sub(t0), s.ActiveDraw, s.Tanks[0].State, s.Tanks[1].State)
 			}
-		case at.After(last.Add(c.Meter.DrawEnd + c.Thermal.DrawSettle)):
+		case at.After(last.Add(e.meter.DrawEnd() + c.Thermal.DrawSettle)):
 			if s.ActiveDraw != nil || s.Tanks[0].State == "drawing" || s.Tanks[1].State == "drawing" {
 				t.Errorf("+%v after the draw: active %v, tanks %s %s", at.Sub(t0), s.ActiveDraw, s.Tanks[0].State, s.Tanks[1].State)
 			}

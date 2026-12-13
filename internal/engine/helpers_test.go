@@ -65,18 +65,11 @@ func planConfig() Config {
 	return Config{
 		Meter: meter.Config{
 			DeviceID:             "hot_water_meter",
-			DrawEnd:              60 * time.Second,
 			BathFlowLPerMin:      10,
 			BathMinLitres:        20,
 			ShowerMinLitres:      20,
 			ShowerMinDuration:    180 * time.Second,
 			ShowerMinFlowLPerMin: 3,
-			CreepClosed:          10 * time.Second,
-			CreepMinLitres:       5,
-			CreepSpread:          0.3,
-			CreepWindow:          2700 * time.Second,
-			StaleAfter:           90 * time.Second,
-			UpdateEvery:          60 * time.Second,
 		},
 		Vessel:   vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
 		Estimate: estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412},

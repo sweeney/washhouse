@@ -123,18 +123,11 @@ type probeFile struct {
 
 type meterFile struct {
 	DeviceID             string   `json:"device_id"`
-	DrawEnd              duration `json:"draw_end"`
 	BathFlowLPerMin      float64  `json:"bath_flow_l_per_min"`
 	BathMinLitres        float64  `json:"bath_min_litres"`
 	ShowerMinLitres      float64  `json:"shower_min_litres"`
 	ShowerMinDuration    duration `json:"shower_min_duration"`
 	ShowerMinFlowLPerMin float64  `json:"shower_min_flow_l_per_min"`
-	CreepClosed          duration `json:"creep_closed"`
-	CreepMinLitres       int      `json:"creep_min_litres"`
-	CreepSpread          float64  `json:"creep_spread"`
-	CreepWindow          duration `json:"creep_window"`
-	StaleAfter           duration `json:"stale_after"`
-	UpdateEvery          duration `json:"update_every"`
 }
 
 type thermalFile struct {
@@ -356,18 +349,11 @@ func (fc Config) Engine() (engine.Config, error) {
 	c := engine.Config{
 		Meter: meter.Config{
 			DeviceID:             fc.Meter.DeviceID,
-			DrawEnd:              time.Duration(fc.Meter.DrawEnd),
 			BathFlowLPerMin:      fc.Meter.BathFlowLPerMin,
 			BathMinLitres:        fc.Meter.BathMinLitres,
 			ShowerMinLitres:      fc.Meter.ShowerMinLitres,
 			ShowerMinDuration:    time.Duration(fc.Meter.ShowerMinDuration),
 			ShowerMinFlowLPerMin: fc.Meter.ShowerMinFlowLPerMin,
-			CreepClosed:          time.Duration(fc.Meter.CreepClosed),
-			CreepMinLitres:       fc.Meter.CreepMinLitres,
-			CreepSpread:          fc.Meter.CreepSpread,
-			CreepWindow:          time.Duration(fc.Meter.CreepWindow),
-			StaleAfter:           time.Duration(fc.Meter.StaleAfter),
-			UpdateEvery:          time.Duration(fc.Meter.UpdateEvery),
 		},
 		Vessel: vessel.Params{CapacityL: fc.Vessel.CapacityL, InnerDiameterMM: fc.Vessel.InnerDiameterMM,
 			DomeDepthMM: fc.Vessel.DomeDepthMM, Z0MM: fc.Vessel.Z0MM},

@@ -54,18 +54,11 @@
   ],
   "meter": {
     "device_id": "hot_water_meter",
-    "draw_end": "60s",
     "bath_flow_l_per_min": 10,
     "bath_min_litres": 20,
     "shower_min_litres": 20,
     "shower_min_duration": "180s",
-    "shower_min_flow_l_per_min": 3,
-    "creep_closed": "10s",
-    "creep_min_litres": 5,
-    "creep_spread": 0.3,
-    "creep_window": "2700s",
-    "stale_after": "90s",
-    "update_every": "60s"
+    "shower_min_flow_l_per_min": 3
   },
   "thermal": {
     "power_window": "10m",

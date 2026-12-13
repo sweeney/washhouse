@@ -343,6 +343,7 @@ func TestFixtureQuietNightAlone(t *testing.T) {
 // test takes the first draw with room after it, in shower-layered and then
 // taps-small.
 func TestFixtureShowerPowerReturnsBeforeTheNextDraw(t *testing.T) {
+	const drawEnd = 60 * time.Second // the meter's: a draw ends a minute after its last litre
 	cfg := planConfig()
 	need := cfg.PowerSettle + cfg.PowerMinSpan + time.Minute
 	var r run
@@ -350,7 +351,7 @@ func TestFixtureShowerPowerReturnsBeforeTheNextDraw(t *testing.T) {
 	for _, name := range []string{"shower-layered", "taps-small"} {
 		r = feed(t, newTracker(t, cfg), name, 0)
 		for i := 0; i+1 < len(r.draws) && done == nil; i++ {
-			if r.draws[i+1].Start.Sub(r.draws[i].End.Add(meterConfig().DrawEnd)) >= need {
+			if r.draws[i+1].Start.Sub(r.draws[i].End.Add(drawEnd)) >= need {
 				done, next = &r.draws[i], &r.draws[i+1]
 			}
 		}
@@ -361,7 +362,7 @@ func TestFixtureShowerPowerReturnsBeforeTheNextDraw(t *testing.T) {
 	if done == nil {
 		t.Fatal("no fixture draw is followed by PowerSettle + PowerMinSpan with no draw")
 	}
-	ended := done.End.Add(meterConfig().DrawEnd) // when the meter consumer ends it
+	ended := done.End.Add(drawEnd) // when the meter consumer ends it
 	var first *snap
 	for _, s := range r.between(right, ended, next.Start) {
 		if s.power != nil {
