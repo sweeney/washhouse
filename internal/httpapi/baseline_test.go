@@ -14,8 +14,10 @@ import (
 
 // What the API serves over every fixture is pinned by hash in
 // testdata/baseline.sha256 (see cmd/washreplay's TestBaseline): /draws
-// each time it changes, then every route at the end. The state and tank
-// bodies are the wire's payloads, pinned there too.
+// each time it changes, then every route at the end (NAME.api), and
+// /model on its own (NAME.model), since it echoes the config, which
+// changes apart from the rest. The state and tank bodies are the wire's
+// payloads, pinned there too.
 func TestBaseline(t *testing.T) {
 	outs := map[string][]byte{}
 	for _, path := range append(fixtures(t), replaytest.DripFixture(t)) {
@@ -39,7 +41,7 @@ func TestBaseline(t *testing.T) {
 			}
 		})
 		s := rec.Snapshot()
-		for _, p := range []string{"/api/v1/state", "/api/v1/draws", "/api/v1/model", "/api/v1/tanks/nope"} {
+		for _, p := range []string{"/api/v1/state", "/api/v1/draws", "/api/v1/tanks/nope"} {
 			b.Write(serve(p))
 		}
 		for _, id := range s.TankIDs {
@@ -48,7 +50,9 @@ func TestBaseline(t *testing.T) {
 		if w := get(h, "/api/v1/state", true); w.Code != http.StatusOK {
 			t.Fatalf("%s: state %d", path, w.Code)
 		}
-		outs[strings.TrimSuffix(filepath.Base(path), ".log.gz")+".api"] = b.Bytes()
+		name := strings.TrimSuffix(filepath.Base(path), ".log.gz")
+		outs[name+".api"] = b.Bytes()
+		outs[name+".model"] = serve("/api/v1/model")
 	}
 	replaytest.CheckBaseline(t, filepath.Join("testdata", "baseline.sha256"), outs)
 }
