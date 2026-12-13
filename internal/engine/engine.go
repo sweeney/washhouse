@@ -3,9 +3,6 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"math"
-	"slices"
 	"sort"
 	"time"
 
@@ -37,26 +34,24 @@ type Engine struct {
 	attr    *draw.Attributor
 	est     *estimate.Estimator
 
-	prog programmer
+	// The trackers, each its own type (its file says what it judges).
+	prog   programmer
+	room   room
+	low    lowLatch
+	sys    systemJudge
+	recent recentDraws
+	outlet outletLearner
+	sweep  sweepGroup
 
 	held []meter.Draw // ended by the meter, draw_ended not yet given
-	low  lowLatch
 
-	room room
-	sys  systemJudge
-
+	// The meter's latest taken message, for State's meter part.
 	meterSeen     bool
 	meterAt       time.Time
 	meterCount    uint64
 	countingSince time.Time
 
-	tanktemp TanktempStatus
-
-	recent recentDraws
-
-	outlet outletLearner
-
-	sweep sweepGroup
+	tanktemp TanktempStatus // tanktemp's latest status
 }
 
 // tankSlot is one cylinder's model and its latest sweep.
@@ -199,78 +194,6 @@ func (e *Engine) done(ev []Event) []Event {
 	return sorted(ev)
 }
 
-// errorsOf counts tanktemp's error codes in st (empty, never nil).
-func errorsOf(st tanktemp.State) map[string]int {
-	out := map[string]int{}
-	for _, s := range st.Sensors {
-		if s.Error != nil {
-			out[*s.Error]++
-		}
-	}
-	return out
-}
-
-// standing says whether slot is estimated at event time, or blind, since
-// when it would have become so, and why. A tank never heard from is blind
-// only once Thermal.StaleAfter has passed since the engine's first input:
-// at a start it is only not heard from yet.
-func (e *Engine) standing(slot *tankSlot) blindness {
-	stale := e.thermal.StaleAfter()
-	b := blindness{blind: true}
-	switch {
-	case e.estimated(slot):
-		return blindness{estimated: true}
-	case !slot.seen:
-		if e.started.IsZero() || e.now.Sub(e.started) <= stale {
-			return blindness{}
-		}
-		b.since, b.reason = e.started.Add(stale), FaultStale
-	case e.now.Sub(slot.last.At) > stale:
-		b.since, b.reason = slot.last.At.Add(stale), FaultStale
-	default:
-		b.since, b.reason = slot.last.At, FaultProbes // refused: too few usable probes
-	}
-	if b.reason == FaultStale && e.tanktemp.Online != nil && !*e.tanktemp.Online {
-		b.reason = FaultTanktempOffline
-	}
-	return b
-}
-
-// judgeFaults follows each tank's blind spell (faultSpell.judge) and
-// appends its tank_lost or tank_restored.
-func (e *Engine) judgeFaults(out []Event) []Event {
-	d := faultDelays{after: e.cfg.TankFaultAfter, restoreAfter: e.cfg.TankRestoreAfter}
-	for _, id := range e.order {
-		slot := e.tanks[id]
-		b := e.standing(slot)
-		c := slot.spell.judge(e.now, b, slot.last.At, d)
-		switch {
-		case c.lost:
-			errs := maps.Clone(slot.errs)
-			if errs == nil {
-				errs = map[string]int{}
-			}
-			out = append(out, Event{Type: EventTankLost, At: e.now, Lost: &TankLost{DeviceID: id, Reason: b.reason,
-				Errors: errs, Since: c.since}})
-		case c.restored:
-			out = append(out, Event{Type: EventTankRestored, At: e.now, Restored: &TankRestored{DeviceID: id,
-				LostSince: c.since, Duration: c.duration}})
-		}
-	}
-	return out
-}
-
-// usable counts the readings in st the model could use.
-func usable(st tanktemp.State, trustSuspect bool) int {
-	n := 0
-	for _, s := range st.Sensors {
-		if s.TempC != nil && (s.Suspect == nil || trustSuspect) {
-			n++
-		}
-	}
-	return n
-}
-
 func (e *Engine) trust(id string) bool {
 	if slot, ok := e.tanks[id]; ok {
 		return slot.model.TrustsSuspect()
@@ -296,135 +219,6 @@ func (e *Engine) Meter(m tanktemp.Meter) []Event {
 	}
 	out := e.meterEvents(nil, ev)
 	return e.done(e.attributions(out, e.attr.Tick(e.now)))
-}
-
-// meterEvents passes the meter consumer's events on: draws to the tracker
-// and the attributor, and out as the engine's events.
-func (e *Engine) meterEvents(out []Event, ev []meter.Event) []Event {
-	for _, x := range ev {
-		e.see(x.At)
-		switch x.Type {
-		case meter.EventDrawStarted, meter.EventDrawUpdated:
-			out = append(out, Event{Type: EventType(x.Type), At: x.At, Draw: activeOf(*x.Draw)})
-			if x.Type == meter.EventDrawStarted {
-				e.drawStarts(*x.Draw)
-				out = e.thermalEvents(out, e.thermal.MeteredDraw(x.At, true))
-			}
-			out = e.attributions(out, e.attr.Meter(x))
-		case meter.EventDrawEnded:
-			e.outlet.ended(x.Draw.End)
-			for _, slot := range e.tanks {
-				slot.model.Flow(false, x.Draw.End)
-			}
-			e.held = append(e.held, *x.Draw)
-			out = e.thermalEvents(out, e.thermal.MeteredDraw(x.At, false))
-			out = e.attributions(out, e.attr.Meter(x))
-		case meter.EventContinuousFlowStarted, meter.EventContinuousFlowEnded:
-			f := flowOf(*x.Flow)
-			out = append(out, Event{Type: EventType(x.Type), At: x.At, Flow: &f})
-		}
-	}
-	return out
-}
-
-func activeOf(d meter.Draw) *ActiveDraw {
-	return &ActiveDraw{DrawID: d.ID, StartedAt: d.Start, LastLitreAt: d.End, LitresSoFar: d.Litres,
-		FlowLPerMin: d.FlowLPerMin, Kind: d.Kind}
-}
-
-func flowOf(f meter.ContinuousFlow) Flow {
-	return Flow{Since: f.Since, Last: f.Last, Litres: f.Litres, FlowLPerMin: f.FlowLPerMin}
-}
-
-func (e *Engine) thermalEvents(out []Event, ev []thermal.Event) []Event {
-	for _, x := range ev {
-		te := &TankEvent{DeviceID: x.DeviceID, State: x.State, Prev: x.Prev, Source: sourceOf(x.Source), PowerKW: x.PowerKW}
-		out = append(out, Event{Type: EventType(x.Type), At: x.At, Tank: te})
-	}
-	return out
-}
-
-func sourceOf(s thermal.Source) *thermal.Source {
-	if s == thermal.SourceNone {
-		return nil
-	}
-	return &s
-}
-
-// attributions turns the attributor's results into draw_ended and
-// draw_balanced, at the event time that completed them, and keeps them in
-// the ring. draw_ended releases the draw the state held as active.
-func (e *Engine) attributions(out []Event, rs []draw.Result) []Event {
-	for _, r := range rs {
-		switch r.Stage {
-		case draw.StageEnded:
-			d := endedOf(r.Draw)
-			e.held = slices.DeleteFunc(e.held, func(h meter.Draw) bool { return h.ID == d.DrawID })
-			e.recent.ended(d)
-			out = append(out, Event{Type: EventDrawEnded, At: e.now, Ended: &d})
-		case draw.StageBalanced:
-			e.learnOutlet(r)
-			b := balancedOf(r.Attribution)
-			e.recent.balanced(b)
-			out = append(out, Event{Type: EventDrawBalanced, At: e.now, Balanced: &b})
-		}
-	}
-	return out
-}
-
-// drawStarts tells each tank water is flowing, and keeps the outlets'
-// resting readings if the draw followed a rest (outletLearner.rested).
-func (e *Engine) drawStarts(d meter.Draw) {
-	rested := e.outlet.rested(d.Start, e.started)
-	for id, slot := range e.tanks {
-		slot.model.Flow(true, e.outlet.lastDrawEnd)
-		if o := slot.last.Outlet(); rested && slot.ok && o != nil {
-			e.outlet.keep(d.ID, id, *o)
-		}
-	}
-}
-
-// learnOutlet teaches each tank what a balanced draw says of its outlet
-// under-read (outletLearner.learn).
-func (e *Engine) learnOutlet(r draw.Result) {
-	for id, k := range e.outlet.learn(r, e.est.ColdC()) {
-		if slot := e.tanks[id]; slot != nil {
-			slot.model.LearnOutletUnderread(k)
-		}
-	}
-}
-
-// sweepPending says whether State should wait for the rest of the sweep
-// the latest input was part of (sweepGroup.pending).
-func (e *Engine) sweepPending() bool {
-	var heard []time.Time
-	for _, slot := range e.tanks {
-		if slot.seen { // never heard: nothing to wait for
-			heard = append(heard, slot.last.At)
-		}
-	}
-	return e.sweep.pending(e.now, heard)
-}
-
-func endedOf(d meter.Draw) DrawEnded {
-	return DrawEnded{
-		DrawID: d.ID, StartedAt: d.Start, EndedAt: d.End, DurationS: d.Duration.Seconds(),
-		Litres: d.Litres, VolumeKind: "metered", FlowLPerMin: d.FlowLPerMin, Kind: d.Kind, From: d.From, To: d.To,
-	}
-}
-
-func balancedOf(a draw.Attribution) DrawBalanced {
-	out := DrawBalanced{
-		DrawID: a.Draw.ID, EndedAt: a.Draw.End,
-		OutletPeakC: a.OutletC, InletDropC: a.InletDropC, EnergyKWh: a.EnergyKWh,
-		HeatBalanceL: a.HeatBalanceL, HeatBalanceReliable: a.Reliable, Reasons: a.Reasons,
-		MaskedByReheat: a.MaskedByReheat,
-	}
-	for _, t := range a.Tanks {
-		out.Tanks = append(out.Tanks, TankShare{DeviceID: t.DeviceID, Share: t.Share, Litres: t.Litres,
-			OutletPeakC: t.OutletPeakC, InletDropC: t.InletDropC})
-	}
-	return out
 }
 
 // Status takes a tanktemp status message. The last will says only that
@@ -518,50 +312,6 @@ func (e *Engine) Ambient(at time.Time, tempC float64) []Event {
 // first reading since the engine started.
 func (e *Engine) Room() (float64, bool) { return e.room.smoothed() }
 
-// judgeSystem judges the system state at event time (systemJudge) and
-// appends its change. drawing is the meter's: while State has an active
-// draw. The rest come from each tank's held judgement
-// (thermal.Status.Judgement), which a draw and its settle don't hide, so
-// the minute after draw_ended isn't unknown; a tank not estimated now
-// counts as unknown whatever its judgement.
-func (e *Engine) judgeSystem(out []Event) []Event {
-	in := systemInputs{cooling: true, settled: true, warmest: math.Inf(-1)}
-	for _, id := range e.order {
-		slot := e.tanks[id]
-		j := thermal.StateUnknown
-		st, ok := e.thermal.Tank(id)
-		if ok && e.estimated(slot) {
-			j = st.Judgement
-		}
-		in.heating = in.heating || j == thermal.StateHeating
-		in.cooling = in.cooling && j == thermal.StateCooling
-		in.settled = in.settled && ok && st.PowerKW != nil
-		if j != thermal.StateUnknown {
-			in.warmest = math.Max(in.warmest, slot.last.Estimate.MeanC)
-		}
-	}
-	in.room, in.roomOK = e.Room()
-	if d := e.activeDraw(); d != nil {
-		in.drawing, in.drawStart = true, d.StartedAt
-	}
-	if c, ok := e.sys.judge(e.now, in); ok {
-		out = append(out, Event{Type: EventSystemStateChanged, At: c.Since, System: &c})
-	}
-	return out
-}
-
-// activeDraw is State's active_draw: the running draw, or else the one the
-// meter has ended whose draw_ended isn't given yet; nil when neither.
-func (e *Engine) activeDraw() *ActiveDraw {
-	if d, ok := e.meter.Draw(); ok {
-		return activeOf(d)
-	}
-	if len(e.held) > 0 {
-		return activeOf(e.held[0])
-	}
-	return nil
-}
-
 // Tick moves event time to t (never back) with no input, and returns what
 // that ends: draws, continuous flows, attributions waiting on sweeps, a
 // tank going stale.
@@ -584,162 +334,4 @@ func (e *Engine) Settle() time.Duration {
 func (e *Engine) Pending() bool {
 	_, running := e.meter.Draw()
 	return running || len(e.held) > 0 || e.attr.Pending() > 0
-}
-
-// State reports the system as of the latest input.
-func (e *Engine) State() State {
-	s := State{At: e.now, Tanktemp: e.tanktemp, SweepPending: e.sweepPending()}
-	for _, id := range e.order {
-		s.Tanks = append(s.Tanks, e.tankState(id))
-	}
-	if sys, ok := e.system(); ok {
-		s.StoredKWh, s.UsableL40, s.UsableL40Low = &sys.storedKWh, &sys.usableL40, &sys.usableL40Low
-		s.LowHotWater = e.low.value() // judged at the end of every input
-	} else if p := e.partial(); p != nil {
-		s.Partial = p
-		if e.low.enough(p.UsableL40Low) {
-			low := false
-			s.LowHotWater = &low
-		}
-	}
-	s.Boiler = Boiler{HW: switchOf(e.prog.hw), CH: switchOf(e.prog.ch)}
-	if c, ok := e.room.latest(e.now, e.thermal.AmbientStale()); ok {
-		s.AmbientC = &c
-	}
-	s.ActiveDraw = e.activeDraw()
-	s.System = e.sys.state
-	if !e.sys.since.IsZero() {
-		since := e.sys.since
-		s.SystemSince = &since
-	}
-	if e.meterSeen {
-		at, n, since, l := e.meterAt, e.meterCount, e.countingSince, e.meter.Health().Litres
-		s.Meter = MeterState{Count: &n, CountingSince: &since, Litres: &l}
-		if !at.IsZero() {
-			s.Meter.At = &at
-		}
-		if f, ok := e.meter.Flow(); ok {
-			x := flowOf(f)
-			s.Meter.ContinuousFlow = &x
-		}
-	}
-	return s
-}
-
-// systemTotals is the system's stored energy and usable litres.
-type systemTotals struct {
-	storedKWh, usableL40, usableL40Low float64
-}
-
-// system is the totals, if every tank's estimate is known: the stored
-// energy and the usable litres, each the tanks' summed. The usable litres
-// are summed, not drawn at a fixed split: the owner's experience is that
-// with one tank cold and the other hot the taps still run hot (24 Nov
-// 2026), so the hot tank's water reaches the tap.
-func (e *Engine) system() (systemTotals, bool) {
-	var out systemTotals
-	if len(e.order) == 0 {
-		return out, false
-	}
-	for _, id := range e.order {
-		slot := e.tanks[id]
-		if !e.estimated(slot) {
-			return out, false
-		}
-		est := slot.last.Estimate
-		out.storedKWh += est.KWh
-		out.usableL40 += est.UsableL40
-		out.usableL40Low += est.UsableL40Low
-	}
-	return out, true
-}
-
-// partial is the estimated tanks' totals while some but not all are, and
-// every one that isn't is blind (blindNow); nil otherwise. A tank not yet
-// heard from at a start isn't missing yet, so there is no partial.
-func (e *Engine) partial() *Partial {
-	p := &Partial{}
-	for _, id := range e.order {
-		slot := e.tanks[id]
-		if !e.estimated(slot) {
-			if !e.standing(slot).blind {
-				return nil
-			}
-			p.Missing = append(p.Missing, id)
-			continue
-		}
-		est := slot.last.Estimate
-		p.StoredKWh += est.KWh
-		p.UsableL40 += est.UsableL40
-		p.UsableL40Low += est.UsableL40Low
-	}
-	if len(p.Missing) == 0 || len(p.Missing) == len(e.order) {
-		return nil
-	}
-	return p
-}
-
-// estimated says whether slot's latest sweep was estimated and isn't stale.
-func (e *Engine) estimated(slot *tankSlot) bool {
-	return slot.seen && slot.ok && e.now.Sub(slot.last.At) <= e.thermal.StaleAfter()
-}
-
-// judgeLow updates low_hot_water's held value from the system's
-// usable_l40_low, with hysteresis; while that is unknown the value is held.
-func (e *Engine) judgeLow() {
-	if sys, ok := e.system(); ok {
-		e.low.judge(sys.usableL40Low)
-	} else if p := e.partial(); p != nil {
-		e.low.judgePartial(p.UsableL40Low)
-	}
-}
-
-func (e *Engine) tankState(id string) TankState {
-	slot := e.tanks[id]
-	ts := TankState{DeviceID: id, State: thermal.StateUnknown}
-	if st, ok := e.thermal.Tank(id); ok {
-		ts.State, ts.HeatSource, ts.PowerKW = st.State, sourceOf(st.Source), st.PowerKW
-		ua := st.UA.WPerK
-		ts.UAWPerK = &ua
-	}
-	ts.Fault, ts.LostSince = slot.spell.report(e.standing(slot), slot.errs)
-	if !slot.seen {
-		return ts
-	}
-	sw := slot.last
-	at, okN, total := sw.At, sw.ProbesOK, sw.ProbesTotal
-	ts.At, ts.ProbesOK, ts.ProbesTotal = &at, &okN, &total
-	if !e.estimated(slot) {
-		return ts
-	}
-	x := sw.Estimate
-	ts.StoredKWh, ts.MeanC, ts.TopC = &x.KWh, &x.MeanC, &x.TopC
-	ts.HotL, ts.UsableL40, ts.UsableL40Low = &x.HotL, &x.UsableL40, &x.UsableL40Low
-	return ts
-}
-
-func switchOf(s boiler.Switch) *bool {
-	switch s {
-	case boiler.On:
-		b := true
-		return &b
-	case boiler.Off:
-		b := false
-		return &b
-	}
-	return nil
-}
-
-// Recent returns the ended draws kept (the last RecentDraws), oldest
-// first, each with its balance once given. The slice is the caller's.
-func (e *Engine) Recent() []DrawRecord { return e.recent.list() }
-
-// LastSweep returns tank id's latest estimated sweep, with its probes and
-// profile.
-func (e *Engine) LastSweep(id string) (tank.Sweep, bool) {
-	slot := e.tanks[id]
-	if slot == nil || !slot.seen || !slot.ok {
-		return tank.Sweep{}, false
-	}
-	return slot.last, true
 }
