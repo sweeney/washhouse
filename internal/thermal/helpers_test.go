@@ -104,8 +104,7 @@ func testEstimator(t testing.TB) *estimate.Estimator {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := estimate.New(v, estimate.Config{ColdC: 10, MinC: 40, MixC: 40, KWhPerLitreK: 4.186 / 3600,
-		LowFactor: 0.85, DrawFromMM: 281, DrawToMM: 1412})
+	e, err := estimate.New(v, estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412})
 	if err != nil {
 		t.Fatal(err)
 	}

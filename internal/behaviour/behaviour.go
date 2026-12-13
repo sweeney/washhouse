@@ -29,8 +29,8 @@ import (
 	"github.com/sweeney/washhouse/internal/vessel"
 )
 
-// Config is the behaviour document (JSON). Values shared by several packages are given once: cold_c and the heat
-// capacity (estimate and draw), and the tanks (their probes, the loss
+// Config is the behaviour document (JSON). Values shared by several
+// packages are given once: cold_c (estimate and draw), and the tanks (their probes, the loss
 // fit's priors, their share of the merged outlet, and the order every list
 // uses).
 type Config struct {
@@ -47,7 +47,6 @@ type Config struct {
 	TankRestoreAfter       duration     `json:"tank_restore_after"`
 	Freshness              freshFile    `json:"freshness"`
 	ColdC                  float64      `json:"cold_c"`
-	KWhPerLitreK           float64      `json:"heat_capacity_kwh_per_litre_k"`
 	Vessel                 vesselFile   `json:"vessel"`
 	Estimate               estimateFile `json:"estimate"`
 	Tanks                  []tankFile   `json:"tanks"`
@@ -100,9 +99,6 @@ type vesselFile struct {
 }
 
 type estimateFile struct {
-	MinC       float64 `json:"min_c"`
-	MixC       float64 `json:"mix_c"`
-	LowFactor  float64 `json:"low_factor"`
 	DrawFromMM float64 `json:"draw_from_mm"`
 	DrawToMM   float64 `json:"draw_to_mm"`
 }
@@ -376,9 +372,7 @@ func (fc Config) Engine() (engine.Config, error) {
 		},
 		Vessel: vessel.Params{CapacityL: fc.Vessel.CapacityL, InnerDiameterMM: fc.Vessel.InnerDiameterMM,
 			DomeDepthMM: fc.Vessel.DomeDepthMM, Z0MM: fc.Vessel.Z0MM},
-		Estimate: estimate.Config{ColdC: fc.ColdC, MinC: fc.Estimate.MinC, MixC: fc.Estimate.MixC,
-			KWhPerLitreK: fc.KWhPerLitreK, LowFactor: fc.Estimate.LowFactor,
-			DrawFromMM: fc.Estimate.DrawFromMM, DrawToMM: fc.Estimate.DrawToMM},
+		Estimate: estimate.Config{ColdC: fc.ColdC, DrawFromMM: fc.Estimate.DrawFromMM, DrawToMM: fc.Estimate.DrawToMM},
 		Thermal: thermal.Config{
 			PowerWindow:          time.Duration(fc.Thermal.PowerWindow),
 			PowerMinSpan:         time.Duration(fc.Thermal.PowerMinSpan),
@@ -398,7 +392,7 @@ func (fc Config) Engine() (engine.Config, error) {
 		},
 		Draw: draw.Config{
 			ColdC:             fc.ColdC,
-			KWhPerLitreK:      fc.KWhPerLitreK,
+			KWhPerLitreK:      estimate.KWhPerLitreK,
 			ShareSettle:       time.Duration(fc.Draw.ShareSettle),
 			BalanceSettle:     time.Duration(fc.Draw.BalanceSettle),
 			MaxSweepGap:       time.Duration(fc.Draw.MaxSweepGap),

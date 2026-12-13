@@ -117,8 +117,8 @@ func (c Config) Validate() error {
 	if c.Draw.ColdC != c.Estimate.ColdC {
 		add(fmt.Errorf("engine: draw cold %v °C must be the estimate's %v °C", c.Draw.ColdC, c.Estimate.ColdC))
 	}
-	if c.Draw.KWhPerLitreK != c.Estimate.KWhPerLitreK {
-		add(fmt.Errorf("engine: draw heat capacity %v must be the estimate's %v kWh per L·K", c.Draw.KWhPerLitreK, c.Estimate.KWhPerLitreK))
+	if c.Draw.KWhPerLitreK != estimate.KWhPerLitreK {
+		add(fmt.Errorf("engine: draw heat capacity %v must be the estimate's %v kWh per L·K", c.Draw.KWhPerLitreK, estimate.KWhPerLitreK))
 	}
 	// Every tank has both probes of every thermocline gap, the low one
 	// below the high one where the config gives their heights.

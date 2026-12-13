@@ -177,9 +177,12 @@ func TestGeometryTextParity(t *testing.T) {
 func TestAssessParity(t *testing.T) {
 	p := loadParity(t)
 	v := parityVessel(t, p)
+	// washhouse's tuning is avail.py's.
+	if tu := defaultTuning; tu.minC != p.Params.TMinC || tu.mixC != p.Params.TMixC || KWhPerLitreK != p.Params.KWhPerLitreK {
+		t.Fatalf("tuning %+v and heat capacity %v, avail.py's min %v, mix %v, %v", tu, KWhPerLitreK, p.Params.TMinC, p.Params.TMixC, p.Params.KWhPerLitreK)
+	}
 	e, err := New(v, Config{
-		ColdC: p.Params.TColdC, MinC: p.Params.TMinC, MixC: p.Params.TMixC,
-		KWhPerLitreK: p.Params.KWhPerLitreK, LowFactor: 0.85,
+		ColdC: p.Params.TColdC,
 		// avail.py counts the whole vessel as drawable.
 		DrawFromMM: 0, DrawToMM: v.Summary().TopMM + 1,
 	})

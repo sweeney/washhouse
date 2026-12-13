@@ -12,7 +12,6 @@
   "tank_restore_after": "2m",
   "freshness": {"ahead": "90s", "stale": "90s", "silence": "2m"},
   "cold_c": 10,
-  "heat_capacity_kwh_per_litre_k": 0.0011627777777777778,
   "vessel": {
     "capacity_l": 200,
     "inner_diameter_mm": 460,
@@ -20,9 +19,6 @@
     "z0_mm": 150
   },
   "estimate": {
-    "min_c": 40,
-    "mix_c": 40,
-    "low_factor": 0.85,
     "draw_from_mm": 281,
     "draw_to_mm": 1412
   },

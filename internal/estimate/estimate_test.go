@@ -12,8 +12,7 @@ import (
 // 4.186 kJ/(L·K), and 85 % of plug-flow mix40 as the low estimate.
 func testConfig() Config {
 	// The whole vessel is drawable, as in avail.py.
-	return Config{ColdC: 10, MinC: 40, MixC: 40, KWhPerLitreK: 4.186 / 3600, LowFactor: 0.85,
-		DrawFromMM: 0, DrawToMM: 2000}
+	return Config{ColdC: 10, DrawFromMM: 0, DrawToMM: 2000}
 }
 
 func mustEstimator(t *testing.T, c Config) *Estimator {
@@ -95,10 +94,14 @@ func TestTopIsTheProfileAtTheTopOfTheWater(t *testing.T) {
 	near(t, "raw TopC", e.Assess(prof(t, true, 40, 58, 60, 60, 49)).TopC, 49, 0)
 }
 
-func TestLowFactorIsConfig(t *testing.T) {
-	c := testConfig()
-	c.LowFactor = 0.5
-	got := mustEstimator(t, c).Assess(prof(t, false, 60, 60, 60, 60, 60))
+func TestLowFactor(t *testing.T) {
+	tu := defaultTuning
+	tu.lowFactor = 0.5
+	e, err := newEstimator(testVessel(t), testConfig(), tu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := e.Assess(prof(t, false, 60, 60, 60, 60, 60))
 	near(t, "UsableL40Low", got.UsableL40Low, got.UsableL40*0.5, 1e-12)
 }
 
@@ -112,12 +115,9 @@ func TestConfigValidate(t *testing.T) {
 		want string
 	}{
 		{"NaN cold", func(c *Config) { c.ColdC = math.NaN() }, "cold"},
-		{"Inf min", func(c *Config) { c.MinC = math.Inf(1) }, "min"},
-		{"mix not above cold", func(c *Config) { c.MixC = 10 }, "mix"},
-		{"min below mix", func(c *Config) { c.MinC = 39 }, "min"},
-		{"zero heat capacity", func(c *Config) { c.KWhPerLitreK = 0 }, "kwh per litre"},
-		{"zero low factor", func(c *Config) { c.LowFactor = 0 }, "low factor"},
-		{"low factor above 1", func(c *Config) { c.LowFactor = 1.01 }, "low factor"},
+		{"cold not below mix", func(c *Config) { c.ColdC = 40 }, "mixed temperature"},
+		{"Inf draw to", func(c *Config) { c.DrawToMM = math.Inf(1) }, "draw to"},
+		{"band upside down", func(c *Config) { c.DrawFromMM = 2000; c.DrawToMM = 281 }, "drawable band"},
 	}
 	v := testVessel(t)
 	for _, tc := range cases {
@@ -171,5 +171,20 @@ func TestDrawableBandValidates(t *testing.T) {
 		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "draw") {
 			t.Errorf("%s: Validate() = %v, want a drawable-band error", name, err)
 		}
+	}
+}
+
+// The default tuning is valid, and is avail.py's: usable from 40 °C, mixed
+// to 40 °C (the wire's usable_l40), the low estimate 85 % of plug flow.
+func TestDefaultTuning(t *testing.T) {
+	tu := defaultTuning
+	if tu.minC != 40 || tu.mixC != 40 || tu.lowFactor != 0.85 {
+		t.Errorf("default tuning %+v", tu)
+	}
+	if !(tu.minC >= tu.mixC) || !(tu.lowFactor > 0 && tu.lowFactor <= 1) {
+		t.Errorf("default tuning %+v: min must be at least mix, and the low factor in (0, 1]", tu)
+	}
+	if KWhPerLitreK != 4.186/3600 {
+		t.Errorf("heat capacity %v", KWhPerLitreK)
 	}
 }

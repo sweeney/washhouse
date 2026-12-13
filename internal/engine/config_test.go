@@ -26,7 +26,7 @@ func TestConfigRefuses(t *testing.T) {
 	}{
 		{"meter", func(c *Config) { c.Meter.DrawEnd = 0 }, "DrawEnd"},
 		{"vessel", func(c *Config) { c.Vessel.CapacityL = 0 }, "capacity"},
-		{"estimate", func(c *Config) { c.Estimate.LowFactor = 0 }, "low factor"},
+		{"estimate", func(c *Config) { c.Estimate.DrawToMM = 0 }, "drawable band"},
 		{"no tanks", func(c *Config) { c.Tanks = nil }, "no tanks"},
 		{"tank", func(c *Config) { c.Tanks[0].Probes = nil }, "no probes"},
 		{"tank twice", func(c *Config) { c.Tanks[1] = c.Tanks[0] }, "twice"},
