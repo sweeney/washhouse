@@ -6,11 +6,11 @@ import (
 	"time"
 
 	"github.com/sweeney/common/wire/tanktemp"
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/tank"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 const (
@@ -30,7 +30,7 @@ const (
 // planConfig is the plan's values, copied from the other packages' test
 // helpers (each says where its values come from):
 //   - Meter: internal/meter's planConfig.
-//   - Vessel and Estimate: internal/thermal's testEstimator (avail.py's
+//   - Cylinder and Estimate: internal/thermal's testEstimator (avail.py's
 //     STI 210, drawable from the cold inlet to the hot outlet).
 //   - Tanks: internal/tank's houseTanks.
 //   - Tanks' starting heat loss: internal/thermal's planConfig.
@@ -74,7 +74,7 @@ func planConfig() settings {
 			ShowerMinDuration:    180 * time.Second,
 			ShowerMinFlowLPerMin: 3,
 		},
-		Vessel:   vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
+		Cylinder: cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
 		Estimate: estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412},
 		Tanks: []TankConfig{
 			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16},

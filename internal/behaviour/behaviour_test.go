@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/engine"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/tank"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 const examplePath = "../../testdata/behaviour.example.json"
@@ -34,7 +34,7 @@ func planConfig() engine.Config {
 	return engine.Config{
 		Meter: meter.Config{DeviceID: "hot_water_meter", BathFlowLPerMin: 10, BathMinLitres: 20,
 			ShowerMinLitres: 20, ShowerMinDuration: 180 * time.Second, ShowerMinFlowLPerMin: 3},
-		Vessel:   vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
+		Cylinder: cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
 		Estimate: estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412},
 		Tanks: []engine.TankConfig{
 			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16}, StartingHeatLossWPerK: 4, OutletSplit: 0.11},

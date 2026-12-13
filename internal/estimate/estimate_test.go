@@ -17,7 +17,7 @@ func testConfig() Config {
 
 func mustEstimator(t *testing.T, c Config) *Estimator {
 	t.Helper()
-	e, err := New(testVessel(t), c)
+	e, err := New(testShape(t), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestOnlyWaterAtOrAboveTMinCounts(t *testing.T) {
 	e := mustEstimator(t, testConfig())
 	got := e.Assess(prof(t, true, 10, 10, 60, 60, 60))
 	// Between 400 and 825 mm the profile crosses 40 °C at 400 + 425*30/50 = 655 mm.
-	v := testVessel(t)
+	v := testShape(t)
 	want := v.LitresBetween(655, 2000)
 	near(t, "HotL", got.HotL, want, 0.02) // within one 1 mm slice
 	if got.UsableL40 <= got.HotL {
@@ -97,7 +97,7 @@ func TestTopIsTheProfileAtTheTopOfTheWater(t *testing.T) {
 func TestLowFactor(t *testing.T) {
 	tu := defaultTuning
 	tu.lowFactor = 0.5
-	e, err := newEstimator(testVessel(t), testConfig(), tu)
+	e, err := newEstimator(testShape(t), testConfig(), tu)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestConfigValidate(t *testing.T) {
 		{"Inf draw to", func(c *Config) { c.DrawToMM = math.Inf(1) }, "draw to"},
 		{"band upside down", func(c *Config) { c.DrawFromMM = 2000; c.DrawToMM = 281 }, "drawable band"},
 	}
-	v := testVessel(t)
+	v := testShape(t)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := testConfig()
@@ -134,7 +134,7 @@ func TestConfigValidate(t *testing.T) {
 		})
 	}
 	if _, err := New(nil, testConfig()); err == nil {
-		t.Error("New accepted a nil vessel")
+		t.Error("New accepted a nil cylinder")
 	}
 }
 
@@ -147,7 +147,7 @@ func TestOnlyTheDrawableBandIsUsable(t *testing.T) {
 	whole := mustEstimator(t, c).Assess(prof(t, true, 60, 60, 60, 60, 60))
 	c.DrawFromMM, c.DrawToMM = 281, 1237
 	got := mustEstimator(t, c).Assess(prof(t, true, 60, 60, 60, 60, 60))
-	band := testVessel(t).LitresBetween(281, 1237)
+	band := testShape(t).LitresBetween(281, 1237)
 	near(t, "UsableL40", got.UsableL40, band*(60-10)/(40-10), 1e-9)
 	near(t, "UsableL40Low", got.UsableL40Low, band*(60-10)/(40-10)*0.85, 1e-9)
 	near(t, "HotL", got.HotL, whole.HotL, 0)

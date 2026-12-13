@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/sweeney/common/wire/tanktemp"
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/profile"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 var at = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -21,7 +21,7 @@ func s(x string) *string   { return &x }
 // testEstimator is avail.py's STI 210 vessel with the whole vessel drawable.
 func testEstimator(t *testing.T) *estimate.Estimator {
 	t.Helper()
-	v, err := vessel.New(vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150})
+	v, err := cylinder.New(cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150})
 	if err != nil {
 		t.Fatal(err)
 	}

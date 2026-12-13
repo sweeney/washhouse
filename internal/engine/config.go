@@ -8,12 +8,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/draw"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/tank"
 	"github.com/sweeney/washhouse/internal/thermal"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 // Config is the house's: the meter, the cylinders and the owner's
@@ -21,7 +21,7 @@ import (
 // inconsistent.
 type Config struct {
 	Meter    meter.Config
-	Vessel   vessel.Params // every cylinder's shape (the house's are the same model)
+	Cylinder cylinder.Params // every cylinder's shape (the house's are the same model)
 	Estimate estimate.Config
 	// Tanks: the cylinders. Their order is the order the state, and every
 	// draw's attribution, list them.
@@ -117,7 +117,7 @@ var defaultTuning = tuning{
 func Tuning() map[string]any {
 	tu := defaultTuning
 	return map[string]any{
-		"vessel": vessel.Tuning(), "estimate": estimate.Tuning(), "tank": tank.Tuning(),
+		"vessel": cylinder.Tuning(), "estimate": estimate.Tuning(), "tank": tank.Tuning(),
 		"meter": meter.Tuning(), "thermal": thermal.Tuning(), "draw": draw.Tuning(),
 		"engine": map[string]any{
 			"boiler_heartbeat_s": tu.BoilerHeartbeat.Seconds(), "boiler_missed_heartbeats": tu.BoilerMissedHeartbeats,
@@ -179,7 +179,7 @@ func (c Config) Validate() error {
 		}
 	}
 	add(c.Meter.Validate())
-	add(c.Vessel.Validate())
+	add(c.Cylinder.Validate())
 	add(c.Estimate.Validate())
 	if len(c.Tanks) == 0 {
 		add(errors.New("engine: no tanks configured"))

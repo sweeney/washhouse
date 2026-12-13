@@ -21,12 +21,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/engine"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/tank"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 // Config is the behaviour document (JSON): the facts about this house and
@@ -319,7 +319,7 @@ func (fc Config) Engine() (engine.Config, error) {
 			ShowerMinDuration:    time.Duration(k.ShowerMinDuration),
 			ShowerMinFlowLPerMin: k.ShowerMinFlowLPerMin,
 		},
-		Vessel: vessel.Params{CapacityL: cy.CapacityLitres, InnerDiameterMM: cy.InnerDiameterMM,
+		Cylinder: cylinder.Params{CapacityL: cy.CapacityLitres, InnerDiameterMM: cy.InnerDiameterMM,
 			DomeDepthMM: cy.DomeDepthMM, Z0MM: cy.WaterBottomHeightMM},
 		Estimate:           estimate.Config{ColdC: fc.ColdFeedC, DrawFromMM: cy.ColdInletHeightMM, DrawToMM: cy.HotOutletHeightMM},
 		LowHotWaterL:       fc.LowHotWaterLitres,

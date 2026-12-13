@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/replay"
 	"github.com/sweeney/washhouse/internal/tank"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 // The recorded fixtures (testdata/fixtures, real data shifted to a fake
@@ -40,7 +40,7 @@ func planMeterConfig() meter.Config {
 // vessel is avail.py's STI 210, drawable from the cold inlet to the outlet.
 func houseTanks(t *testing.T) map[string]*tank.Tank {
 	t.Helper()
-	v, err := vessel.New(vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150})
+	v, err := cylinder.New(cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150})
 	if err != nil {
 		t.Fatal(err)
 	}

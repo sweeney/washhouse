@@ -175,7 +175,7 @@ The pure core (no OS, network or MQTT, enforced by a `boundaries_test.go` as in 
 
 | Package | Role |
 |---|---|
-| `internal/vessel` | Port of `avail.py`'s geometry: spherical-cap domes, slices, and the straight length solved to hold the capacity. Every constant is config. |
+| `internal/cylinder` | Port of `avail.py`'s geometry: spherical-cap domes, slices, and the straight length solved to hold the capacity. Every constant is config. |
 | `internal/profile` | Linear interpolation between probe heights, flat beyond the end probes. The `strat` running max from the bottom up is the default. Probe **roles** (inlet, outlet, return, bulk) decide which probes are excluded or treated as heat-sunk. |
 | `internal/estimate` | E above T_cold, `hot_l`, mix40, mean, top. The top temperature uses the last P5 draw peak, decayed, rather than P5's resting value. |
 | `internal/thermal` | Per-tank power dE/dt from the timestamps; online UA fit against ambient over draw-free stretches; classifier for heating, cooling, drawing and unknown, with heat source inferred from programmer state plus observed gain (e.g. right tank on CH). |

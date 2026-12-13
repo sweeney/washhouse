@@ -23,7 +23,7 @@ func TestConfigRefuses(t *testing.T) {
 		want string
 	}{
 		{"meter", func(c *settings) { c.Meter.ShowerMinDuration = 0 }, "ShowerMinDuration"},
-		{"vessel", func(c *settings) { c.Vessel.CapacityL = 0 }, "capacity"},
+		{"cylinder", func(c *settings) { c.Cylinder.CapacityL = 0 }, "capacity"},
 		{"estimate", func(c *settings) { c.Estimate.DrawToMM = 0 }, "drawable band"},
 		{"no tanks", func(c *settings) { c.Tanks = nil }, "no tanks"},
 		{"tank", func(c *settings) { c.Tanks[0].Probes = nil }, "no probes"},

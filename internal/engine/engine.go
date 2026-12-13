@@ -8,12 +8,12 @@ import (
 
 	"github.com/sweeney/common/wire/boiler"
 	"github.com/sweeney/common/wire/tanktemp"
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/draw"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/tank"
 	"github.com/sweeney/washhouse/internal/thermal"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 // Engine holds the system's in-memory state. It is not safe for concurrent
@@ -75,7 +75,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	v, err := vessel.New(cfg.Vessel)
+	v, err := cylinder.New(cfg.Cylinder)
 	if err != nil {
 		return nil, err
 	}

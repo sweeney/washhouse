@@ -1,17 +1,17 @@
-// Package vessel models a hot-water cylinder's shape: a vertical cylinder
+// Package cylinder models a hot-water cylinder's shape: a vertical cylinder
 // with a shallow spherical-cap dome top and bottom, whose straight length is
-// solved so the vessel holds its rated capacity. It slices the water into
+// solved so the cylinder holds its rated capacity. It slices the water into
 // thin horizontal layers, each with a height and a volume, for the profile
 // and estimate packages to integrate over.
 //
-// It is a port of the vessel model in tanktemp's avail.py and keeps that
+// It is a port of the cylinder model in tanktemp's avail.py and keeps that
 // script's arithmetic (midpoint-rule slices, the same order of operations)
 // so the two agree to rounding; internal/estimate's parity test checks it.
 // The cylinder's geometry comes from washhouse's config (most of it
 // guessed, see docs/HOT-WATER-SYSTEM.md §6); how finely it is sliced is
 // this package's tuning. Tests take avail.py's values from
 // internal/estimate/testdata/parity.json.
-package vessel
+package cylinder
 
 import (
 	"errors"
@@ -19,16 +19,16 @@ import (
 	"math"
 )
 
-// Params describes a vessel. Lengths are in millimetres, heights measured
+// Params describes a cylinder. Lengths are in millimetres, heights measured
 // from the floor the cylinder stands on.
 type Params struct {
-	CapacityL       float64 // water the vessel holds, litres
+	CapacityL       float64 // water the cylinder holds, litres
 	InnerDiameterMM float64 // inside diameter of the straight wall
 	DomeDepthMM     float64 // depth of each spherical-cap dome (top and bottom)
 	Z0MM            float64 // height of the inside of the bottom dome's apex
 }
 
-// tuning is how the vessel is modelled, as opposed to what it is.
+// tuning is how the cylinder is modelled, as opposed to what it is.
 type tuning struct {
 	// sliceMM: the thickness of each integration slice. 1 mm is
 	// avail.py's, so the two agree to rounding (internal/estimate's parity
@@ -44,7 +44,7 @@ func Tuning() map[string]any { return map[string]any{"slice_mm": defaultTuning.s
 
 func finitePositive(name string, x float64) error {
 	if math.IsNaN(x) || math.IsInf(x, 0) || x <= 0 {
-		return fmt.Errorf("vessel: %s must be a finite number above 0, got %v", name, x)
+		return fmt.Errorf("cylinder: %s must be a finite number above 0, got %v", name, x)
 	}
 	return nil
 }
@@ -61,20 +61,20 @@ func (p Params) validate(tu tuning) error {
 		return err
 	}
 	if math.IsNaN(p.Z0MM) || math.IsInf(p.Z0MM, 0) || p.Z0MM < 0 {
-		return fmt.Errorf("vessel: z0 must be a finite number at or above 0, got %v", p.Z0MM)
+		return fmt.Errorf("cylinder: z0 must be a finite number at or above 0, got %v", p.Z0MM)
 	}
 	if p.DomeDepthMM > p.InnerDiameterMM/2 {
-		return fmt.Errorf("vessel: dome depth %v mm is deeper than a hemisphere (radius %v mm)",
+		return fmt.Errorf("cylinder: dome depth %v mm is deeper than a hemisphere (radius %v mm)",
 			p.DomeDepthMM, p.InnerDiameterMM/2)
 	}
 	// avail.py integrates each dome over int(depth) whole 1 mm slices; a
 	// depth that isn't a whole number of slices would silently lose the
 	// remainder, so it is refused rather than guessed at.
 	if _, ok := p.domeSlices(tu.sliceMM); !ok {
-		return fmt.Errorf("vessel: dome depth %v mm must be a whole number of %v mm slices", p.DomeDepthMM, tu.sliceMM)
+		return fmt.Errorf("cylinder: dome depth %v mm must be a whole number of %v mm slices", p.DomeDepthMM, tu.sliceMM)
 	}
 	if g := p.geometry(tu.sliceMM); g.straightMM <= 0 {
-		return fmt.Errorf("vessel: capacity %v L is no more than the two domes hold (%v L)", p.CapacityL, 2*g.domeL)
+		return fmt.Errorf("cylinder: capacity %v L is no more than the two domes hold (%v L)", p.CapacityL, 2*g.domeL)
 	}
 	return nil
 }
@@ -86,7 +86,7 @@ type Slice struct {
 	Litres   float64
 }
 
-// Summary is the vessel model as avail.py --geometry prints it.
+// Summary is the cylinder model as avail.py --geometry prints it.
 type Summary struct {
 	DomeL       float64 // litres in each dome
 	StraightMM  float64 // length of the straight wall, solved to hold CapacityL
@@ -96,8 +96,8 @@ type Summary struct {
 	TotalL      float64 // litres summed over the slices (CapacityL to rounding)
 }
 
-// Vessel is a validated, sliced vessel. It is immutable.
-type Vessel struct {
+// Shape is a validated, sliced cylinder. It is immutable.
+type Shape struct {
 	p       Params
 	sliceMM float64
 	g       geometry
@@ -144,7 +144,7 @@ func (p Params) geometry(sliceMM float64) geometry {
 	return g
 }
 
-func (v *Vessel) area(z float64) float64 {
+func (v *Shape) area(z float64) float64 {
 	g := v.g
 	switch {
 	case z < v.p.Z0MM || z > g.zTop:
@@ -158,17 +158,17 @@ func (v *Vessel) area(z float64) float64 {
 	}
 }
 
-// New validates p and slices the vessel. Slices run from the slice holding
+// New validates p and slices the cylinder. Slices run from the slice holding
 // Z0MM to the slice holding the top of the water, each tuning.sliceMM
 // thick, with the area taken at the slice's centre (as avail.py does).
-func New(p Params) (*Vessel, error) { return newVessel(p, defaultTuning) }
+func New(p Params) (*Shape, error) { return newVessel(p, defaultTuning) }
 
-func newVessel(p Params, tu tuning) (*Vessel, error) {
+func newVessel(p Params, tu tuning) (*Shape, error) {
 	if err := p.validate(tu); err != nil {
 		return nil, err
 	}
 	sl := tu.sliceMM
-	v := &Vessel{p: p, sliceMM: sl, g: p.geometry(sl)}
+	v := &Shape{p: p, sliceMM: sl, g: p.geometry(sl)}
 	lo := int(math.Floor(p.Z0MM / sl))
 	hi := int(math.Floor(v.g.zTop / sl))
 	v.slices = make([]Slice, 0, hi-lo+1)
@@ -181,14 +181,14 @@ func newVessel(p Params, tu tuning) (*Vessel, error) {
 	return v, nil
 }
 
-// Params returns the parameters the vessel was built from.
-func (v *Vessel) Params() Params { return v.p }
+// Params returns the parameters the cylinder was built from.
+func (v *Shape) Params() Params { return v.p }
 
-// SliceMM is the thickness of the vessel's slices.
-func (v *Vessel) SliceMM() float64 { return v.sliceMM }
+// SliceMM is the thickness of the cylinder's slices.
+func (v *Shape) SliceMM() float64 { return v.sliceMM }
 
-// Summary returns the vessel model's headline figures.
-func (v *Vessel) Summary() Summary {
+// Summary returns the cylinder model's headline figures.
+func (v *Shape) Summary() Summary {
 	return Summary{
 		DomeL:       v.g.domeL,
 		StraightMM:  v.g.straightMM,
@@ -200,19 +200,19 @@ func (v *Vessel) Summary() Summary {
 }
 
 // Slices returns a copy of the slices, bottom first.
-func (v *Vessel) Slices() []Slice {
+func (v *Shape) Slices() []Slice {
 	return append([]Slice(nil), v.slices...)
 }
 
 // Each calls f for every slice, bottom first, without copying them.
-func (v *Vessel) Each(f func(Slice)) {
+func (v *Shape) Each(f func(Slice)) {
 	for _, s := range v.slices {
 		f(s)
 	}
 }
 
 // LitresBetween sums the slices whose centre is in [loMM, hiMM).
-func (v *Vessel) LitresBetween(loMM, hiMM float64) float64 {
+func (v *Shape) LitresBetween(loMM, hiMM float64) float64 {
 	var l float64
 	for _, s := range v.slices {
 		if loMM <= s.HeightMM && s.HeightMM < hiMM {

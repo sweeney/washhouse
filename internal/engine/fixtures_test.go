@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/draw"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/replay"
 	"github.com/sweeney/washhouse/internal/thermal"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 // PLAN.md's phase-2 assertions, over the recorded fixtures
@@ -499,7 +499,7 @@ func TestFixtureQuietNightsHaveNoDraws(t *testing.T) {
 func TestFixtureRightP4GapCorrectedByStrat(t *testing.T) {
 	const stratResidualC, energyKWh = 2.5, 0.1
 	cfg := planConfig()
-	v, err := vessel.New(cfg.Vessel)
+	v, err := cylinder.New(cfg.Cylinder)
 	if err != nil {
 		t.Fatal(err)
 	}

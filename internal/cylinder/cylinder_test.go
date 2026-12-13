@@ -1,4 +1,4 @@
-package vessel
+package cylinder
 
 import (
 	"math"
@@ -143,7 +143,7 @@ func TestSlicesIsACopy(t *testing.T) {
 	}
 	v.Slices()[0].Litres = 99
 	if v.Slices()[0].Litres == 99 {
-		t.Error("Slices() exposes the vessel's own slice")
+		t.Error("Slices() exposes the cylinder's own slice")
 	}
 }
 

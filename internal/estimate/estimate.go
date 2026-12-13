@@ -1,4 +1,4 @@
-// Package estimate says how much hot water a tank holds, from its vessel
+// Package estimate says how much hot water a tank holds, from its cylinder
 // model and temperature profile: stored energy above mains temperature,
 // litres at or above the usable temperature, and how many litres of mixed
 // water those make. It is a port of assess() in tanktemp's avail.py, and the
@@ -18,7 +18,7 @@
 // long draws in Nov 2026, but mains water cools through winter. The plan is
 // to measure it: probe 1's minimum during a long metered draw.
 //
-// kWh here comes from the strat profile over the vessel's slices (avail.py).
+// kWh here comes from the strat profile over the cylinder's slices (avail.py).
 // tanktemp's own kWh reports take the top layer from probe 4 instead of the
 // heat-sunk probe 5, so the two differ by a few tenths of a kWh.
 //
@@ -33,8 +33,8 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/profile"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 // KWhPerLitreK is water's heat capacity: 4.186 kJ per litre per kelvin,
@@ -109,19 +109,19 @@ type Tank struct {
 	TopC         float64 // the profile at the top of the water
 }
 
-// Estimator assesses profiles against one vessel and config.
+// Estimator assesses profiles against one cylinder and config.
 type Estimator struct {
-	v  *vessel.Vessel
+	v  *cylinder.Shape
 	c  Config
 	tu tuning
 }
 
 // New validates c and returns an Estimator for v.
-func New(v *vessel.Vessel, c Config) (*Estimator, error) { return newEstimator(v, c, defaultTuning) }
+func New(v *cylinder.Shape, c Config) (*Estimator, error) { return newEstimator(v, c, defaultTuning) }
 
-func newEstimator(v *vessel.Vessel, c Config, tu tuning) (*Estimator, error) {
+func newEstimator(v *cylinder.Shape, c Config, tu tuning) (*Estimator, error) {
 	if v == nil {
-		return nil, errors.New("estimate: nil vessel")
+		return nil, errors.New("estimate: nil cylinder")
 	}
 	if err := c.validate(tu); err != nil {
 		return nil, err
@@ -132,7 +132,7 @@ func newEstimator(v *vessel.Vessel, c Config, tu tuning) (*Estimator, error) {
 // ColdC is the cold-feed temperature the estimator counts heat above.
 func (e *Estimator) ColdC() float64 { return e.c.ColdC }
 
-// Assess integrates the profile over the vessel's slices.
+// Assess integrates the profile over the cylinder's slices.
 //
 // The arithmetic follows avail.py term for term. The float64() conversions
 // stop the compiler fusing multiply-adds (it may on arm64), so the sums
@@ -140,7 +140,7 @@ func (e *Estimator) ColdC() float64 { return e.c.ColdC }
 func (e *Estimator) Assess(p *profile.Profile) Tank {
 	c, tu := e.c, e.tu
 	var kwh, hotL, mix, meanNum float64
-	e.v.Each(func(s vessel.Slice) {
+	e.v.Each(func(s cylinder.Slice) {
 		t := p.At(s.HeightMM)
 		meanNum += float64(t * s.Litres)
 		kwh += float64(float64(s.Litres*(t-c.ColdC)) * KWhPerLitreK)
