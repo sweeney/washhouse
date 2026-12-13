@@ -21,9 +21,13 @@ cylinders) before changing behaviour. tanktemp's `docs/WIRE.md` and
 - **The meter is the truth for volume.** Draws are segmented from metered
   litres; the probes attribute them and give a cross-check. Never publish a
   probe-only volume as a draw.
-- **Config is declared and strictly validated.** Unknown keys are refused,
-  numbers that must be integers are checked as integers (yaml.v3 truncates
-  4.5 to 4), and no hardware or threshold value lives in code.
+- **Config holds facts about this house and the owner's preferences;
+  algorithm tuning lives in code**, as named values beside the logic they
+  tune, each with a comment saying what it is and why it has that value
+  (an unexported `tuning` struct with one `defaultTuning` per package, so
+  in-package tests can vary it). What config remains is strictly
+  validated: unknown keys are refused, and numbers that must be integers
+  are checked as integers (yaml.v3 truncates 4.5 to 4).
 - **Goldens are the wire contract.** Never edit one to make a test pass; a
   change starts in `docs/WIRE.md`. Key order is pinned. Unknown is `null`,
   never 0.
