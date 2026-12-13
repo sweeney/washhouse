@@ -227,6 +227,7 @@ func TestSpecMatchesEveryResponse(t *testing.T) {
 		rec := NewRecorder(50)
 		_, _, raw := exampleBehaviour(t)
 		rec.Behaviour(raw, time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC), 50)
+		rec.Tuning(exampleTuning(t))
 		n := 0
 		replayInto(t, path, rec, func(s *Snapshot) {
 			if n++; n%7 != 0 {

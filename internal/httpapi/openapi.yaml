@@ -158,11 +158,14 @@ paths:
     get:
       operationId: getModel
       tags: [service]
-      summary: The behaviour document washhouse is running, and when it was applied.
+      summary: The behaviour document washhouse is running, its tuning, and when it was applied.
       description: |
-        The cylinders' geometry and probes, the meter's draw rules and every
-        threshold: the config service's `washhouse` namespace as last
-        applied. Each tank's live UA fit is its `ua_w_per_k`.
+        `behaviour` is the config service's `washhouse` namespace as last
+        applied: the cylinders and their probes, the meter, the room sensor,
+        what makes a bath or a shower, and when hot water is low. `tuning`
+        is every value in code the service judges with, by package, so
+        every number it runs with is visible. Each tank's live heat-loss
+        fit is its `ua_w_per_k`.
       responses:
         "200":
           description: The running behaviour.
@@ -613,10 +616,248 @@ components:
     Model:
       type: object
       additionalProperties: false
-      required: [behaviour, applied_at]
+      required: [behaviour, tuning, applied_at]
       properties:
         behaviour:
+          description: The behaviour document as decoded (testdata/behaviour.example.json).
           type: object
-          description: The behaviour document (testdata/behaviour.example.json has its shape).
+          additionalProperties: false
+          required: [room_temperature_topic, meter_device_id, cold_feed_c, low_hot_water_litres, low_hot_water_clear_margin_litres, cylinder, draw_kinds, tanks]
+          properties:
+            room_temperature_topic:
+              type: string
+              description: The boiler-room sensor's topic; empty for none.
+            meter_device_id:
+              type: string
+              description: The hot-water meter's device_id.
+            cold_feed_c:
+              type: number
+              description: The mains water's temperature, °C.
+            low_hot_water_litres:
+              type: number
+              description: low_hot_water sets below this many litres of usable_l40_low.
+            low_hot_water_clear_margin_litres:
+              type: number
+              description: low_hot_water clears this far above low_hot_water_litres.
+            cylinder:
+              description: One cylinder's shape; heights above the floor it stands on.
+              type: object
+              additionalProperties: false
+              required: [capacity_litres, inner_diameter_mm, dome_depth_mm, water_bottom_height_mm, cold_inlet_height_mm, hot_outlet_height_mm]
+              properties:
+                capacity_litres:
+                  type: number
+                inner_diameter_mm:
+                  type: number
+                dome_depth_mm:
+                  type: number
+                water_bottom_height_mm:
+                  type: number
+                cold_inlet_height_mm:
+                  type: number
+                hot_outlet_height_mm:
+                  type: number
+            draw_kinds:
+              description: What makes a draw a bath or a shower.
+              type: object
+              additionalProperties: false
+              required: [bath_min_flow_l_per_min, bath_min_litres, shower_min_litres, shower_min_duration, shower_min_flow_l_per_min]
+              properties:
+                bath_min_flow_l_per_min:
+                  type: number
+                bath_min_litres:
+                  type: number
+                shower_min_litres:
+                  type: number
+                shower_min_duration:
+                  type: string
+                  description: A Go duration, such as 180s.
+                shower_min_flow_l_per_min:
+                  type: number
+            tanks:
+              type: array
+              description: The cylinders, in the order every report lists them.
+              items:
+                type: object
+                additionalProperties: false
+                required: [device_id, starting_heat_loss_w_per_k, starting_outlet_underread, nominal_draw_share, probes]
+                properties:
+                  device_id:
+                    type: string
+                  starting_heat_loss_w_per_k:
+                    type: number
+                  starting_outlet_underread:
+                    type: number
+                  nominal_draw_share:
+                    type: number
+                  probes:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [position, role, height_mm]
+                      properties:
+                        position:
+                          type: string
+                        role:
+                          type: string
+                        height_mm:
+                          type: number
+        tuning:
+          description: >-
+            Every value in code the service runs with, by package. Durations
+            are in seconds (_s).
+          type: object
+          additionalProperties: false
+          required: [vessel, estimate, tank, meter, thermal, draw, engine, service]
+          properties:
+            vessel:
+              type: object
+              additionalProperties: false
+              required: [slice_mm]
+              properties:
+                slice_mm:
+                  type: number
+            estimate:
+              type: object
+              additionalProperties: false
+              required: [heat_capacity_kwh_per_litre_k, min_c, mix_c, low_factor]
+              properties:
+                heat_capacity_kwh_per_litre_k:
+                  type: number
+                min_c:
+                  type: number
+                mix_c:
+                  type: number
+                low_factor:
+                  type: number
+            tank:
+              type: object
+              additionalProperties: false
+              required: [trust_suspect]
+              properties:
+                trust_suspect:
+                  type: boolean
+            meter:
+              type: object
+              additionalProperties: false
+              required: [draw_end_s, creep_closed_s, creep_min_litres, creep_spread, creep_window_s, stale_after_s, update_every_s]
+              properties:
+                draw_end_s:
+                  type: number
+                creep_closed_s:
+                  type: number
+                creep_min_litres:
+                  type: integer
+                creep_spread:
+                  type: number
+                creep_window_s:
+                  type: number
+                stale_after_s:
+                  type: number
+                update_every_s:
+                  type: number
+            thermal:
+              type: object
+              additionalProperties: false
+              required: [power_window_s, power_min_span_s, power_min_samples, power_exclude, min_probes, stale_after_s, heating_on_kw, heating_off_kw, heating_on_after_draw_kw, draw_settle_s, power_settle_s, source_hold_s, ua_tau_s, ua_quiet_s, ua_min_delta_k, ambient_stale_s, prior_hours]
+              properties:
+                power_window_s:
+                  type: number
+                power_min_span_s:
+                  type: number
+                power_min_samples:
+                  type: integer
+                power_exclude:
+                  type: array
+                  items:
+                    type: string
+                min_probes:
+                  type: integer
+                stale_after_s:
+                  type: number
+                heating_on_kw:
+                  type: number
+                heating_off_kw:
+                  type: number
+                heating_on_after_draw_kw:
+                  type: number
+                draw_settle_s:
+                  type: number
+                power_settle_s:
+                  type: number
+                source_hold_s:
+                  type: number
+                ua_tau_s:
+                  type: number
+                ua_quiet_s:
+                  type: number
+                ua_min_delta_k:
+                  type: number
+                ambient_stale_s:
+                  type: number
+                prior_hours:
+                  type: number
+            draw:
+              type: object
+              additionalProperties: false
+              required: [share_settle_s, balance_settle_s, max_sweep_gap_s, min_reliable_litres, gain_kwh, thermocline_c, gaps]
+              properties:
+                share_settle_s:
+                  type: number
+                balance_settle_s:
+                  type: number
+                max_sweep_gap_s:
+                  type: number
+                min_reliable_litres:
+                  type: number
+                gain_kwh:
+                  type: number
+                thermocline_c:
+                  type: number
+                gaps:
+                  type: array
+                  description: The probe pairs, by position, the cold-layer check reads.
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [low, high]
+                    properties:
+                      low:
+                        type: string
+                      high:
+                        type: string
+            engine:
+              type: object
+              additionalProperties: false
+              required: [boiler_heartbeat_s, boiler_missed_heartbeats, recent_draws, tank_fault_after_s, tank_restore_after_s, cold_on_k, cold_margin_k, cold_ambient_tau_s]
+              properties:
+                boiler_heartbeat_s:
+                  type: number
+                boiler_missed_heartbeats:
+                  type: number
+                recent_draws:
+                  type: integer
+                tank_fault_after_s:
+                  type: number
+                tank_restore_after_s:
+                  type: number
+                cold_on_k:
+                  type: number
+                cold_margin_k:
+                  type: number
+                cold_ambient_tau_s:
+                  type: number
+            service:
+              type: object
+              additionalProperties: false
+              required: [ahead_s, stale_s, silence_s]
+              properties:
+                ahead_s:
+                  type: number
+                stale_s:
+                  type: number
+                silence_s:
+                  type: number
         applied_at:
           $ref: "#/components/schemas/Time"

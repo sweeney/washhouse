@@ -49,6 +49,7 @@ func showerRecorder(t *testing.T) *Recorder {
 	rec := NewRecorder(5)
 	_, _, raw := exampleBehaviour(t)
 	rec.Behaviour(raw, time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC), 5)
+	rec.Tuning(exampleTuning(t))
 	replayInto(t, showerFixture, rec, nil)
 	return rec
 }
@@ -130,6 +131,7 @@ func TestBeforeAnyInput(t *testing.T) {
 	rec := NewRecorder(5)
 	_, _, raw := exampleBehaviour(t)
 	rec.Behaviour(raw, time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC), 5)
+	rec.Tuning(exampleTuning(t))
 	h := newTestHandler(t, rec)
 	for _, p := range []string{"/api/v1/state", "/api/v1/tanks/hot_water_cylinder_left"} {
 		w := get(h, p, true)

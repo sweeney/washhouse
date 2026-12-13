@@ -39,6 +39,9 @@ type tuning struct {
 
 var defaultTuning = tuning{sliceMM: 1}
 
+// Tuning is the tuning by name, as /api/v1/model shows it.
+func Tuning() map[string]any { return map[string]any{"slice_mm": defaultTuning.sliceMM} }
+
 func finitePositive(name string, x float64) error {
 	if math.IsNaN(x) || math.IsInf(x, 0) || x <= 0 {
 		return fmt.Errorf("vessel: %s must be a finite number above 0, got %v", name, x)

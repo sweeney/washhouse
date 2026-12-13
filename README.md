@@ -97,7 +97,7 @@ state asked for before the first input. Switch `http.audience` to
 | `GET /api/v1/state` | The system's state: `{base}/state`'s payload, byte for byte (503 before the first input). |
 | `GET /api/v1/tanks/{id}` | One tank: `{base}/tank/{id}`'s payload. |
 | `GET /api/v1/draws` | Recent draws, newest first, each its `draw_ended` and `draw_balanced` events (`balanced` is `null` until it comes); at most 50, kept across a reload. A draw cut by a restart or a reload has no `draw_ended`, so it is never listed. |
-| `GET /api/v1/model` | The running behaviour document and when it was applied. |
+| `GET /api/v1/model` | The running behaviour document, when it was applied, and `tuning`: every value in code the service judges with, by package (durations in seconds), so every number it runs with is visible. |
 
 ```
 curl -s -H "Authorization: Bearer $TOKEN" localhost:8095/api/v1/state

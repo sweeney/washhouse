@@ -122,6 +122,18 @@ type tuning struct {
 	updateEvery time.Duration
 }
 
+// Tuning is the tuning by name, durations in seconds, as /api/v1/model
+// shows it.
+func Tuning() map[string]any {
+	tu := defaultTuning
+	return map[string]any{
+		"draw_end_s": tu.drawEnd.Seconds(), "creep_closed_s": tu.creepClosed.Seconds(),
+		"creep_min_litres": tu.creepMinLitres, "creep_spread": tu.creepSpread,
+		"creep_window_s": tu.creepWindow.Seconds(), "stale_after_s": tu.staleAfter.Seconds(),
+		"update_every_s": tu.updateEvery.Seconds(),
+	}
+}
+
 var defaultTuning = tuning{
 	drawEnd:        60 * time.Second,
 	creepClosed:    10 * time.Second,

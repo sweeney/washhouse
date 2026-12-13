@@ -112,6 +112,22 @@ var defaultTuning = tuning{
 	ColdAmbientTau:         12 * time.Hour,
 }
 
+// Tuning is every core package's tuning by name, durations in seconds, as
+// /api/v1/model shows it.
+func Tuning() map[string]any {
+	tu := defaultTuning
+	return map[string]any{
+		"vessel": vessel.Tuning(), "estimate": estimate.Tuning(), "tank": tank.Tuning(),
+		"meter": meter.Tuning(), "thermal": thermal.Tuning(), "draw": draw.Tuning(),
+		"engine": map[string]any{
+			"boiler_heartbeat_s": tu.BoilerHeartbeat.Seconds(), "boiler_missed_heartbeats": tu.BoilerMissedHeartbeats,
+			"recent_draws": tu.RecentDraws, "tank_fault_after_s": tu.TankFaultAfter.Seconds(),
+			"tank_restore_after_s": tu.TankRestoreAfter.Seconds(), "cold_on_k": tu.ColdOnK,
+			"cold_margin_k": tu.ColdMarginK, "cold_ambient_tau_s": tu.ColdAmbientTau.Seconds(),
+		},
+	}
+}
+
 // settings is what an Engine runs with: the house's config and the
 // tuning.
 type settings struct {

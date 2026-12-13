@@ -68,6 +68,9 @@ type tuning struct {
 
 var defaultTuning = tuning{trustSuspect: false}
 
+// Tuning is the tuning by name, as /api/v1/model shows it.
+func Tuning() map[string]any { return map[string]any{"trust_suspect": defaultTuning.trustSuspect} }
+
 // OffsetWindow is how many learned under-reads the median is taken over.
 const OffsetWindow = 5
 

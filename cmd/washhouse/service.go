@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -90,6 +91,15 @@ type tuning struct {
 
 var defaultTuning = tuning{Ahead: 90 * time.Second, Stale: 90 * time.Second, Silence: 2 * time.Minute}
 
+// tuningJSON is every value in code the service runs with, as
+// /api/v1/model shows it: the core's and this.
+func tuningJSON() ([]byte, error) {
+	m := engine.Tuning()
+	tu := defaultTuning
+	m["service"] = map[string]any{"ahead_s": tu.Ahead.Seconds(), "stale_s": tu.Stale.Seconds(), "silence_s": tu.Silence.Seconds()}
+	return json.Marshal(m)
+}
+
 // running is what a behaviour document makes: the engine and everything
 // else a reload replaces.
 type running struct {
@@ -157,6 +167,11 @@ func newService(lc localConfig, d document, out mqttpub.Publisher, wall func() t
 		return nil, err
 	}
 	s.rec = httpapi.NewRecorder(r.eng.RecentDraws())
+	tb, err := tuningJSON()
+	if err != nil {
+		return nil, err
+	}
+	s.rec.Tuning(tb)
 	s.install(r, r.eng.RecentDraws())
 	return s, nil
 }

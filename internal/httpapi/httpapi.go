@@ -35,6 +35,7 @@ type Snapshot struct {
 	TankIDs   []string          // in the behaviour's order
 	Draws     []Draw            // newest first
 	Behaviour []byte            // the running document
+	Tuning    []byte            // every value in code the service runs with (JSON)
 	AppliedAt time.Time
 }
 
@@ -126,6 +127,13 @@ func (r *Recorder) Behaviour(raw []byte, at time.Time, keep int) {
 	r.store()
 }
 
+// Tuning records the tuning the service runs with, as JSON: the core's
+// (engine.Tuning) and the service's own.
+func (r *Recorder) Tuning(b []byte) {
+	r.cur.Tuning = b
+	r.store()
+}
+
 // trim keeps the newest keep draws, clipped: no spare capacity for a
 // later append to write into a slice a snapshot holds.
 func (r *Recorder) trim() {
@@ -204,8 +212,9 @@ func New(c Config) (http.Handler, error) {
 		s := c.Snapshot()
 		serve.WriteJSON(w, http.StatusOK, struct {
 			Behaviour json.RawMessage `json:"behaviour"`
+			Tuning    json.RawMessage `json:"tuning"`
 			AppliedAt washhouse.Time  `json:"applied_at"`
-		}{s.Behaviour, washhouse.Time{Time: s.AppliedAt}})
+		}{s.Behaviour, s.Tuning, washhouse.Time{Time: s.AppliedAt}})
 	})
 	api.HandleFunc("GET /api/", func(w http.ResponseWriter, _ *http.Request) {
 		serve.WriteError(w, http.StatusNotFound, "not found")

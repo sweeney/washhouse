@@ -75,6 +75,21 @@ var defaultTuning = tuning{
 	Gaps:              []Gap{{Low: "lower", High: "middle"}},
 }
 
+// Tuning is the tuning by name, durations in seconds, as /api/v1/model
+// shows it.
+func Tuning() map[string]any {
+	tu := defaultTuning
+	gaps := []map[string]string{}
+	for _, g := range tu.Gaps {
+		gaps = append(gaps, map[string]string{"low": g.Low, "high": g.High})
+	}
+	return map[string]any{
+		"share_settle_s": tu.ShareSettle.Seconds(), "balance_settle_s": tu.BalanceSettle.Seconds(),
+		"max_sweep_gap_s": tu.MaxSweepGap.Seconds(), "min_reliable_litres": tu.MinReliableLitres,
+		"gain_kwh": tu.GainKWh, "thermocline_c": tu.ThermoclineC, "gaps": gaps,
+	}
+}
+
 // Gaps is the probe pairs the cold-layer check reads: every tank needs
 // both probes of each.
 func Gaps() []Gap { return slices.Clone(defaultTuning.Gaps) }

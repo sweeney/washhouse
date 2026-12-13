@@ -271,6 +271,25 @@ func (tu tuning) validate() error {
 	return errors.Join(errs...)
 }
 
+// Tuning is the tuning by name, durations in seconds, as /api/v1/model
+// shows it.
+func Tuning() map[string]any {
+	tu := defaultTuning
+	exclude := []string{}
+	for _, r := range tu.PowerExclude {
+		exclude = append(exclude, string(r))
+	}
+	return map[string]any{
+		"power_window_s": tu.PowerWindow.Seconds(), "power_min_span_s": tu.PowerMinSpan.Seconds(),
+		"power_min_samples": tu.PowerMinSamples, "power_exclude": exclude, "min_probes": tu.MinProbes,
+		"stale_after_s": tu.StaleAfter.Seconds(), "heating_on_kw": tu.HeatingOnKW, "heating_off_kw": tu.HeatingOffKW,
+		"heating_on_after_draw_kw": tu.HeatingOnAfterDrawKW, "draw_settle_s": tu.DrawSettle.Seconds(),
+		"power_settle_s": tu.PowerSettle.Seconds(), "source_hold_s": tu.SourceHold.Seconds(),
+		"ua_tau_s": tu.UATau.Seconds(), "ua_quiet_s": tu.UAQuiet.Seconds(), "ua_min_delta_k": tu.UAMinDeltaK,
+		"ambient_stale_s": tu.AmbientStale.Seconds(), "prior_hours": tu.PriorHours,
+	}
+}
+
 // settings is what a Tracker runs with: the house's config and the
 // tuning.
 type settings struct {

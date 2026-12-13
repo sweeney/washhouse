@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -22,6 +24,8 @@ import (
 	"github.com/sweeney/common/mqttpub"
 	"github.com/sweeney/common/mqttpub/mqttpubtest"
 	"github.com/sweeney/common/wire/washhouse"
+
+	"github.com/sweeney/washhouse/internal/engine"
 )
 
 const (
@@ -1209,5 +1213,21 @@ func TestDefaultTuning(t *testing.T) {
 	s, _, _ := newTestService(t, "water/hot")
 	if s.gate.Ahead != tu.Ahead || s.gate.Stale != tu.Stale || s.silence() != tu.Silence {
 		t.Errorf("gate %+v, silence %v; want the tuning %+v", s.gate, s.silence(), tu)
+	}
+	// /api/v1/model shows the core's tuning and this, in seconds: what
+	// internal/httpapi's exampleTuning, which the spec is tested with, says.
+	var got map[string]any
+	if err := json.Unmarshal(s.rec.Snapshot().Tuning, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := engine.Tuning()
+	want["service"] = map[string]any{"ahead_s": 90, "stale_s": 90, "silence_s": 120}
+	wb, _ := json.Marshal(want)
+	var w map[string]any
+	if err := json.Unmarshal(wb, &w); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, w) {
+		t.Errorf("tuning shown\n got %v\nwant %v", got, w)
 	}
 }

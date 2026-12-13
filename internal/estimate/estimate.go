@@ -65,6 +65,13 @@ type tuning struct {
 
 var defaultTuning = tuning{minC: 40, mixC: 40, lowFactor: 0.85}
 
+// Tuning is the tuning by name, and the heat capacity, as /api/v1/model
+// shows them.
+func Tuning() map[string]any {
+	tu := defaultTuning
+	return map[string]any{"heat_capacity_kwh_per_litre_k": KWhPerLitreK, "min_c": tu.minC, "mix_c": tu.mixC, "low_factor": tu.lowFactor}
+}
+
 // Validate reports the problems with c, or nil.
 func (c Config) Validate() error { return c.validate(defaultTuning) }
 

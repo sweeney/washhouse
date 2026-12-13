@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,6 +21,20 @@ func fixtures(t *testing.T) []string {
 		t.Fatalf("no fixtures: %v", err)
 	}
 	return ps
+}
+
+// exampleTuning is the tuning the service shows: the core's, and the
+// service's freshness rules (cmd/washhouse's defaultTuning, whose test
+// holds the two together).
+func exampleTuning(t *testing.T) []byte {
+	t.Helper()
+	m := engine.Tuning()
+	m["service"] = map[string]any{"ahead_s": 90, "stale_s": 90, "silence_s": 120}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func exampleBehaviour(t *testing.T) (behaviour.Config, engine.Config, []byte) {
