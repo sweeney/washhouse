@@ -105,7 +105,6 @@ type estimateFile struct {
 
 type tankFile struct {
 	DeviceID     string  `json:"device_id"`
-	TrustSuspect bool    `json:"trust_suspect"`
 	PriorUAWPerK float64 `json:"prior_ua_w_per_k"`
 	PriorHours   float64 `json:"prior_hours"`
 	// PriorOutletUnderread: how low the outlet probe reads at rest, as a
@@ -418,7 +417,7 @@ func (fc Config) Engine() (engine.Config, error) {
 		c.Thermal.PowerExclude = append(c.Thermal.PowerExclude, profile.Role(r))
 	}
 	for _, t := range fc.Tanks {
-		tc := tank.Config{DeviceID: t.DeviceID, TrustSuspect: t.TrustSuspect, PriorOutletUnderread: t.PriorOutletUnderread}
+		tc := tank.Config{DeviceID: t.DeviceID, PriorOutletUnderread: t.PriorOutletUnderread}
 		for _, p := range t.Probes {
 			tc.Probes = append(tc.Probes, tank.ProbeConfig{Position: p.Position, Role: profile.Role(p.Role), HeightMM: p.HeightMM})
 		}

@@ -335,10 +335,8 @@ func usable(st tanktemp.State, trustSuspect bool) int {
 }
 
 func (e *Engine) trust(id string) bool {
-	for _, tc := range e.cfg.Tanks {
-		if tc.DeviceID == id {
-			return tc.TrustSuspect
-		}
+	if slot, ok := e.tanks[id]; ok {
+		return slot.model.TrustsSuspect()
 	}
 	return false
 }

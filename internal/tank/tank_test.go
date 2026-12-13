@@ -279,3 +279,11 @@ func mustProfile3(t *testing.T, p2, p3, p4 float64) *profile.Profile {
 	}
 	return p
 }
+
+// By default a suspect reading (tanktemp's 85 °C power-on value, or one it
+// flags) is unknown, never trusted.
+func TestDefaultTuning(t *testing.T) {
+	if defaultTuning.trustSuspect {
+		t.Error("suspect readings trusted by default")
+	}
+}

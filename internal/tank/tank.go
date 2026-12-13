@@ -50,14 +50,23 @@ type ProbeConfig struct {
 
 // Config describes one cylinder's probes.
 type Config struct {
-	DeviceID     string
-	Probes       []ProbeConfig
-	TrustSuspect bool
+	DeviceID string
+	Probes   []ProbeConfig
 	// PriorOutletUnderread: the fraction, in [0, 1), of the way from the
 	// water's temperature down to the cold feed that the outlet probe reads
 	// at rest, until one is learned (the package doc). 0 for none.
 	PriorOutletUnderread float64
 }
+
+// tuning is how readings are taken.
+type tuning struct {
+	// trustSuspect: use a reading tanktemp marks suspect (such as the
+	// DS18B20's 85 °C power-on value). Off: a suspect reading is unknown,
+	// since a wrong 85 °C would count as a full tank.
+	trustSuspect bool
+}
+
+var defaultTuning = tuning{trustSuspect: false}
 
 // OffsetWindow is how many learned under-reads the median is taken over.
 const OffsetWindow = 5
@@ -143,6 +152,7 @@ func (s Sweep) byRole(r profile.Role) *float64 {
 // Tank builds sweeps for one cylinder.
 type Tank struct {
 	c   Config
+	tu  tuning
 	by  map[string]ProbeConfig
 	est *estimate.Estimator
 
@@ -246,8 +256,12 @@ func New(c Config, est *estimate.Estimator) (*Tank, error) {
 	for _, p := range c.Probes {
 		by[p.Position] = p
 	}
-	return &Tank{c: c, by: by, est: est}, nil
+	return &Tank{c: c, tu: defaultTuning, by: by, est: est}, nil
 }
+
+// TrustsSuspect says whether the tank uses readings tanktemp marks
+// suspect.
+func (t *Tank) TrustsSuspect() bool { return t.tu.trustSuspect }
 
 // Sweep places st's probes and estimates the tank. It refuses a state from
 // another cylinder, an unconfigured position, a probe it can't place, and a
@@ -272,12 +286,12 @@ func (t *Tank) Sweep(st tanktemp.State) (Sweep, error) {
 		}
 		p := Probe{Position: sn.Position, Role: pc.Role, HeightMM: h, TempC: sn.TempC, Suspect: sn.Suspect != nil}
 		sw.Probes = append(sw.Probes, p)
-		if p.TempC != nil && (!p.Suspect || t.c.TrustSuspect) {
+		if p.TempC != nil && (!p.Suspect || t.tu.trustSuspect) {
 			sw.ProbesOK++
 		}
 		pp = append(pp, profile.Probe{HeightMM: h, TempC: p.TempC, Role: p.Role, Suspect: p.Suspect})
 	}
-	raw, err := profile.New(slices.Clone(pp), profile.Options{TrustSuspect: t.c.TrustSuspect})
+	raw, err := profile.New(slices.Clone(pp), profile.Options{TrustSuspect: t.tu.trustSuspect})
 	if err != nil {
 		return Sweep{}, fmt.Errorf("tank: %s: %w", st.DeviceID, err)
 	}
@@ -291,13 +305,13 @@ func (t *Tank) Sweep(st tanktemp.State) (Sweep, error) {
 			}
 		}
 	}
-	prof, err := profile.New(pp, profile.Options{TrustSuspect: t.c.TrustSuspect})
+	prof, err := profile.New(pp, profile.Options{TrustSuspect: t.tu.trustSuspect})
 	if err != nil {
 		return Sweep{}, fmt.Errorf("tank: %s: %w", st.DeviceID, err)
 	}
 	sw.Profile = prof
 	sw.Estimate = t.est.Assess(prof)
-	bulk, err := profile.New(pp, profile.Options{TrustSuspect: t.c.TrustSuspect,
+	bulk, err := profile.New(pp, profile.Options{TrustSuspect: t.tu.trustSuspect,
 		Exclude: []profile.Role{profile.RoleInlet, profile.RoleOutlet}})
 	if err == nil {
 		k := t.est.Assess(bulk).KWh
