@@ -330,7 +330,7 @@ func (fc Config) Engine() (engine.Config, error) {
 		for _, p := range t.Probes {
 			tc.Probes = append(tc.Probes, tank.ProbeConfig{Position: p.Position, Role: profile.Role(p.Role), HeightMM: p.HeightMM})
 		}
-		c.Tanks = append(c.Tanks, engine.TankConfig{Config: tc, PriorUAWPerK: t.StartingHeatLossWPerK, OutletSplit: t.NominalDrawShare})
+		c.Tanks = append(c.Tanks, engine.TankConfig{Config: tc, StartingHeatLossWPerK: t.StartingHeatLossWPerK, OutletSplit: t.NominalDrawShare})
 	}
 	return c, c.Validate()
 }

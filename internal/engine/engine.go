@@ -101,10 +101,10 @@ func newWithTuning(cfg settings) (*Engine, error) {
 		return nil, err
 	}
 	for _, id := range e.order {
-		e.tanks[id].model.SetRamp(e.thermal.UAQuiet())
+		e.tanks[id].model.SetRamp(e.thermal.HeatLossQuiet())
 	}
 	e.sweep = newSweepGroup(e.thermal.StaleAfter())
-	e.outlet = newOutletLearner(e.thermal.UAQuiet())
+	e.outlet = newOutletLearner(e.thermal.HeatLossQuiet())
 	if e.attr, err = draw.New(cfg.drawConfig()); err != nil {
 		return nil, err
 	}

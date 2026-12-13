@@ -79,8 +79,8 @@ func TestKnownZeroAndStale(t *testing.T) {
 		if tk.PowerKW != nil {
 			t.Errorf("tank %s: power %v from one sweep, want nil", tk.DeviceID, *tk.PowerKW)
 		}
-		if tk.UAWPerK == nil {
-			t.Errorf("tank %s: no UA (the prior is known)", tk.DeviceID)
+		if tk.HeatLossWPerK == nil {
+			t.Errorf("tank %s: no heat loss (the starting value is known)", tk.DeviceID)
 		}
 	}
 	if s.UsableL40Low == nil || *s.UsableL40Low != 0 || s.LowHotWater == nil || !*s.LowHotWater {

@@ -624,7 +624,7 @@ func TestFixtureUAFollowsTheLoop(t *testing.T) {
 	e := newEngine(t, planConfig())
 	ua := func() (l, r float64) {
 		s := e.State()
-		return *s.Tanks[0].UAWPerK, *s.Tanks[1].UAWPerK
+		return *s.Tanks[0].HeatLossWPerK, *s.Tanks[1].HeatLossWPerK
 	}
 	feed(t, e, "night-loop-stopped", feedOpts{})
 	l1, r1 := ua()
@@ -786,15 +786,15 @@ func TestFixtureRetainedStateFacts(t *testing.T) {
 // The outlet probe is heat-sunk and reads low at rest (the owner; on 24
 // Nov 2026 a 40 L run showed the right's 6 °C low and the left's 8.5). The
 // engine learns each tank's offset from a draw that followed a rest (no
-// draw for the thermal config's UAQuiet, since the engine started too) and
+// draw for the thermal config's HeatLossQuiet, since the engine started too) and
 // had a flow (two litres or more): the
 // outlet's peak during the draw less its raw reading just before it, the
 // same water flowing and at rest. From the draw's end the tank's profile
-// carries the outlet that much higher, ramping in over UAQuiet as the pipe
+// carries the outlet that much higher, ramping in over HeatLossQuiet as the pipe
 // cools; the sweep's raw readings stay as they are.
 func TestFixtureOutletOffsetIsLearned(t *testing.T) {
 	cfg := planConfig()
-	quiet := newEngine(t, cfg).thermal.UAQuiet()
+	quiet := newEngine(t, cfg).thermal.HeatLossQuiet()
 	learned := 0
 	for _, name := range allFixtures {
 		r := replayOne(t, name)

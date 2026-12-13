@@ -191,7 +191,7 @@ func Tank(s engine.State, t engine.TankState) ([]byte, error) {
 		DeviceID: t.DeviceID, Timestamp: washhouse.Time{Time: s.At}, SweepAt: tm(t.At),
 		State: washhouse.TankState(t.State), HeatSource: src(t.HeatSource),
 		StoredKWh: n(t.StoredKWh), MeanC: n(t.MeanC), TopC: n(t.TopC), HotL: n(t.HotL),
-		UsableL40: n(t.UsableL40), UsableL40Low: n(t.UsableL40Low), PowerKW: n(t.PowerKW), UAWPerK: n(t.UAWPerK),
+		UsableL40: n(t.UsableL40), UsableL40Low: n(t.UsableL40Low), PowerKW: n(t.PowerKW), UAWPerK: n(t.HeatLossWPerK),
 		ProbesOK: t.ProbesOK, ProbesTotal: t.ProbesTotal, Fault: fault(t.Fault),
 	})
 }

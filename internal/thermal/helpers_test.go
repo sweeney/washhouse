@@ -26,8 +26,8 @@ func planConfig() settings {
 	tu.AmbientStale = 40 * time.Minute
 	return settings{
 		Config: Config{Tanks: []TankConfig{
-			{DeviceID: left, PriorUAWPerK: 4},
-			{DeviceID: right, PriorUAWPerK: 17},
+			{DeviceID: left, StartingHeatLossWPerK: 4},
+			{DeviceID: right, StartingHeatLossWPerK: 17},
 		}},
 		tuning: tu,
 	}

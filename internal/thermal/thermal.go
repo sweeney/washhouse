@@ -52,15 +52,15 @@
 //     A channel going unknown is a break, not a switch-off: it ends any
 //     hold, so a dropped boiler sensor doesn't keep the source for
 //     SourceHold.
-//   - loss fit: UA = loss / (T_mean − T_room), loss = −dE/dt, both from the
+//   - loss fit: heat loss (W/K) = loss / (T_mean − T_room), loss = −dE/dt, both from the
 //     power's energy, sampled at each sweep while the tank has been cooling
-//     for UAQuiet, its power window is clear of draws, the room reading is
-//     no older than AmbientStale, and the tank is at least UAMinDeltaK above
+//     for HeatLossQuiet, its power window is clear of draws, the room reading is
+//     no older than AmbientStale, and the tank is at least HeatLossMinDeltaK above
 //     the room. Each sample is weighted by the hours since the previous one;
 //     the fit is the weighted mean, seeded with the configured prior worth
-//     PriorHours, and every weight decays by exp(−Δt/UATau) in event time.
+//     PriorHours, and every weight decays by exp(−Δt/HeatLossTau) in event time.
 //     The prior and old evidence decay alike, so time alone never moves the
-//     fit; it only makes room for new evidence. With UATau a day, a night
+//     fit; it only makes room for new evidence. With HeatLossTau a day, a night
 //     after a step carries about 3/4 of the fit and two nights about 9/10.
 //     No room reading, no fit.
 //   - the loss fit's room is the boiler room, as specified. The right
@@ -82,7 +82,7 @@
 //     and reads the return water while the loop runs: T4 − mean(T3,T5) is
 //     about −5.6 K then, against about +2.5 K with the loop stopped. Kept in
 //     the energy, it lowers meanC by a few K while the loop runs, inflating
-//     the loop-running UA by roughly 10% (power, a slope, is barely moved),
+//     the loop-running heat loss by roughly 10% (power, a slope, is barely moved),
 //     and steps the energy when the loop changes state. With the return
 //     valve closed the right tank should read about 6 W/K against the
 //     boiler room (as on the airlocked nights), with the left (3.6–4.7 W/K)
@@ -109,8 +109,8 @@ import (
 
 // TankConfig is one cylinder and the prior for its loss fit.
 type TankConfig struct {
-	DeviceID     string
-	PriorUAWPerK float64 // the loss fit's starting value, W/K
+	DeviceID              string
+	StartingHeatLossWPerK float64 // the loss fit's starting value, W/K
 }
 
 // Config is the house's: its cylinders and where each one's loss fit
@@ -175,18 +175,18 @@ type tuning struct {
 	// reaching the probes after the programmer switches off (a tank has
 	// gained for about 17 min after CH_OFF).
 	SourceHold time.Duration
-	// UATau: the loss fit's forgetting time constant. Evidence from a
+	// HeatLossTau: the loss fit's forgetting time constant. Evidence from a
 	// night is about 7 hours; a day without evidence decays it by e, so the
 	// next night carries about 3/4 of the fit, and the fit re-converges
 	// within a night or two.
-	UATau time.Duration
-	// UAQuiet: the loss fit takes evidence only after the tank has been
+	HeatLossTau time.Duration
+	// HeatLossQuiet: the loss fit takes evidence only after the tank has been
 	// cooling this long, an hour after the last draw or reheat, while its
 	// heat spreads; at least PowerWindow.
-	UAQuiet time.Duration
-	// UAMinDeltaK: no evidence from a tank less than this above the room:
+	HeatLossQuiet time.Duration
+	// HeatLossMinDeltaK: no evidence from a tank less than this above the room:
 	// below it, the room sensor's 1 °C steps are 20 %.
-	UAMinDeltaK float64
+	HeatLossMinDeltaK float64
 	// AmbientStale: a room reading older than this is no use. statehouse
 	// republishes the reading, dated by the sensor's last report, and the
 	// sensor reports at least hourly.
@@ -209,9 +209,9 @@ var defaultTuning = tuning{
 	DrawSettle:           60 * time.Second,
 	PowerSettle:          12 * time.Minute,
 	SourceHold:           30 * time.Minute,
-	UATau:                24 * time.Hour,
-	UAQuiet:              60 * time.Minute,
-	UAMinDeltaK:          5,
+	HeatLossTau:          24 * time.Hour,
+	HeatLossQuiet:        60 * time.Minute,
+	HeatLossMinDeltaK:    5,
 	AmbientStale:         60 * time.Minute,
 	PriorHours:           1,
 }
@@ -226,7 +226,7 @@ func (tu tuning) validate() error {
 	}{
 		{"power window", tu.PowerWindow}, {"power min span", tu.PowerMinSpan},
 		{"stale after", tu.StaleAfter}, {"draw settle", tu.DrawSettle}, {"power settle", tu.PowerSettle},
-		{"source hold", tu.SourceHold}, {"UA tau", tu.UATau}, {"UA quiet", tu.UAQuiet},
+		{"source hold", tu.SourceHold}, {"heat-loss tau", tu.HeatLossTau}, {"heat-loss quiet", tu.HeatLossQuiet},
 		{"ambient stale", tu.AmbientStale},
 	} {
 		if d.v <= 0 {
@@ -239,8 +239,8 @@ func (tu tuning) validate() error {
 	if tu.PowerMinSpan > tu.PowerWindow {
 		errs = append(errs, fmt.Errorf("thermal: power min span %v must be within the power window %v", tu.PowerMinSpan, tu.PowerWindow))
 	}
-	if tu.UAQuiet < tu.PowerWindow {
-		errs = append(errs, fmt.Errorf("thermal: UA quiet %v must be at least the power window %v, so a UA sample's window is all quiet", tu.UAQuiet, tu.PowerWindow))
+	if tu.HeatLossQuiet < tu.PowerWindow {
+		errs = append(errs, fmt.Errorf("thermal: heat-loss quiet %v must be at least the power window %v, so a heat-loss sample's window is all quiet", tu.HeatLossQuiet, tu.PowerWindow))
 	}
 	if tu.PowerMinSamples < 3 {
 		errs = append(errs, fmt.Errorf("thermal: power min samples must be at least 3, got %d", tu.PowerMinSamples))
@@ -262,8 +262,8 @@ func (tu tuning) validate() error {
 	if !finite(tu.HeatingOffKW) || tu.HeatingOffKW > tu.HeatingOnKW {
 		errs = append(errs, fmt.Errorf("thermal: heating off must be finite and at most heating on (%v kW), got %v", tu.HeatingOnKW, tu.HeatingOffKW))
 	}
-	if !finite(tu.UAMinDeltaK) || tu.UAMinDeltaK <= 0 {
-		errs = append(errs, fmt.Errorf("thermal: UA min delta must be finite and above 0 K, got %v", tu.UAMinDeltaK))
+	if !finite(tu.HeatLossMinDeltaK) || tu.HeatLossMinDeltaK <= 0 {
+		errs = append(errs, fmt.Errorf("thermal: heat-loss min delta must be finite and above 0 K, got %v", tu.HeatLossMinDeltaK))
 	}
 	if !finite(tu.PriorHours) || tu.PriorHours <= 0 {
 		errs = append(errs, fmt.Errorf("thermal: prior hours must be finite and above 0, got %v", tu.PriorHours))
@@ -285,7 +285,7 @@ func Tuning() map[string]any {
 		"stale_after_s": tu.StaleAfter.Seconds(), "heating_on_kw": tu.HeatingOnKW, "heating_off_kw": tu.HeatingOffKW,
 		"heating_on_after_draw_kw": tu.HeatingOnAfterDrawKW, "draw_settle_s": tu.DrawSettle.Seconds(),
 		"power_settle_s": tu.PowerSettle.Seconds(), "source_hold_s": tu.SourceHold.Seconds(),
-		"ua_tau_s": tu.UATau.Seconds(), "ua_quiet_s": tu.UAQuiet.Seconds(), "ua_min_delta_k": tu.UAMinDeltaK,
+		"ua_tau_s": tu.HeatLossTau.Seconds(), "ua_quiet_s": tu.HeatLossQuiet.Seconds(), "ua_min_delta_k": tu.HeatLossMinDeltaK,
 		"ambient_stale_s": tu.AmbientStale.Seconds(), "prior_hours": tu.PriorHours,
 	}
 }
@@ -315,8 +315,8 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("thermal: tank %q configured twice", tc.DeviceID))
 		}
 		seen[tc.DeviceID] = true
-		if !finite(tc.PriorUAWPerK) || tc.PriorUAWPerK <= 0 {
-			errs = append(errs, fmt.Errorf("thermal: tank %q prior UA must be finite and above 0 W/K, got %v", tc.DeviceID, tc.PriorUAWPerK))
+		if !finite(tc.StartingHeatLossWPerK) || tc.StartingHeatLossWPerK <= 0 {
+			errs = append(errs, fmt.Errorf("thermal: tank %q starting heat loss must be finite and above 0 W/K, got %v", tc.DeviceID, tc.StartingHeatLossWPerK))
 		}
 	}
 	return errors.Join(errs...)
@@ -370,8 +370,8 @@ type Event struct {
 	PowerKW  *float64
 }
 
-// UA is a tank's loss fit.
-type UA struct {
+// HeatLoss is a tank's loss fit.
+type HeatLoss struct {
 	WPerK         float64 // the fit, W/K against the boiler room
 	EvidenceHours float64 // hours of evidence taken, in all (not decayed)
 	PriorShare    float64 // the prior's share of the fit's weight, 0–1
@@ -389,7 +389,7 @@ type Status struct {
 	Judgement State
 	Source    Source   // SourceNone unless State is heating
 	PowerKW   *float64 // nil when unknown
-	UA        UA
+	HeatLoss  HeatLoss
 }
 
 // Tracker follows every configured tank. It is not safe for concurrent
@@ -476,13 +476,13 @@ type tankTrack struct {
 
 	// The loss fit: a forgetting weighted mean of loss/ΔT samples, each
 	// weighted by its hours, seeded with the prior's hours.
-	quietSince time.Time // cooling since; zero when not cooling
-	lastFit    time.Time // the last sample's time; zero after a break
-	uaSum      float64   // Σ w·UA
-	wSum       float64   // Σ w, hours, decayed
-	priorW     float64   // the prior's part of wSum
-	uaAt       time.Time // when the sums were last decayed
-	evidenceH  float64   // hours of evidence, not decayed
+	quietSince  time.Time // cooling since; zero when not cooling
+	lastFit     time.Time // the last sample's time; zero after a break
+	heatLossSum float64   // Σ w·heat loss
+	wSum        float64   // Σ w, hours, decayed
+	priorW      float64   // the prior's part of wSum
+	heatLossAt  time.Time // when the sums were last decayed
+	evidenceH   float64   // hours of evidence, not decayed
 }
 
 // New validates cfg and returns a tracker. est is the estimator for the
@@ -491,8 +491,8 @@ type tankTrack struct {
 // StaleAfter is how long without a sweep before a tank is unknown.
 func (t *Tracker) StaleAfter() time.Duration { return t.cfg.StaleAfter }
 
-// UAQuiet is how long a tank cools before the loss fit takes evidence.
-func (t *Tracker) UAQuiet() time.Duration { return t.cfg.UAQuiet }
+// HeatLossQuiet is how long a tank cools before the loss fit takes evidence.
+func (t *Tracker) HeatLossQuiet() time.Duration { return t.cfg.HeatLossQuiet }
 
 // AmbientStale is the age past which a room reading is no use.
 func (t *Tracker) AmbientStale() time.Duration { return t.cfg.AmbientStale }
@@ -511,7 +511,7 @@ func newWithTuning(cfg settings, est *estimate.Estimator) (*Tracker, error) {
 	t := &Tracker{cfg: cfg, est: est, tanks: map[string]*tankTrack{}}
 	for _, tc := range cfg.Tanks {
 		t.tanks[tc.DeviceID] = &tankTrack{cfg: tc, state: StateUnknown,
-			uaSum: tc.PriorUAWPerK * cfg.PriorHours, wSum: cfg.PriorHours, priorW: cfg.PriorHours}
+			heatLossSum: tc.StartingHeatLossWPerK * cfg.PriorHours, wSum: cfg.PriorHours, priorW: cfg.PriorHours}
 		t.order = append(t.order, tc.DeviceID)
 	}
 	return t, nil
@@ -613,20 +613,20 @@ func (t *Tracker) Blind(id string, at time.Time, clockSynced bool) ([]Event, err
 }
 
 // fit adds the latest sweep to tk's loss fit if it is evidence: the tank
-// cooling, quiet for UAQuiet, its power window clear of draws, the room
-// temperature fresh, and the tank at least UAMinDeltaK above it. The sample
+// cooling, quiet for HeatLossQuiet, its power window clear of draws, the room
+// temperature fresh, and the tank at least HeatLossMinDeltaK above it. The sample
 // is loss/ΔT with loss = −dE/dt, weighted by the hours since the previous
 // sample.
 func (t *Tracker) fit(tk *tankTrack) {
 	at := tk.at
 	n := len(tk.samples)
-	ok := tk.state == StateCooling && !tk.quietSince.IsZero() && at.Sub(tk.quietSince) >= t.cfg.UAQuiet &&
+	ok := tk.state == StateCooling && !tk.quietSince.IsZero() && at.Sub(tk.quietSince) >= t.cfg.HeatLossQuiet &&
 		tk.power != nil && t.clear(tk.powerFrom) && n > 0 &&
 		t.ambOK && math.Abs(at.Sub(t.ambAt).Hours()) <= t.cfg.AmbientStale.Hours()
 	var dT float64
 	if ok {
 		dT = tk.samples[n-1].meanC - t.ambC
-		ok = dT >= t.cfg.UAMinDeltaK
+		ok = dT >= t.cfg.HeatLossMinDeltaK
 	}
 	if !ok {
 		tk.lastFit = time.Time{}
@@ -639,24 +639,24 @@ func (t *Tracker) fit(tk *tankTrack) {
 	}
 	h := at.Sub(prev).Hours()
 	t.decay(tk, at)
-	ua := -*tk.power * 1000 / dT
-	tk.uaSum += h * ua
+	heatLoss := -*tk.power * 1000 / dT
+	tk.heatLossSum += h * heatLoss
 	tk.wSum += h
 	tk.evidenceH += h
 }
 
-// decay forgets tk's fit by exp(−Δt/UATau) since it was last decayed. Old
+// decay forgets tk's fit by exp(−Δt/HeatLossTau) since it was last decayed. Old
 // evidence and the prior decay alike, so time alone never moves the fit;
 // it only makes room for new evidence.
 func (t *Tracker) decay(tk *tankTrack, at time.Time) {
-	if !tk.uaAt.IsZero() && at.After(tk.uaAt) {
-		f := math.Exp(-at.Sub(tk.uaAt).Hours() / t.cfg.UATau.Hours())
-		tk.uaSum *= f
+	if !tk.heatLossAt.IsZero() && at.After(tk.heatLossAt) {
+		f := math.Exp(-at.Sub(tk.heatLossAt).Hours() / t.cfg.HeatLossTau.Hours())
+		tk.heatLossSum *= f
 		tk.wSum *= f
 		tk.priorW *= f
 	}
-	if tk.uaAt.IsZero() || at.After(tk.uaAt) {
-		tk.uaAt = at
+	if tk.heatLossAt.IsZero() || at.After(tk.heatLossAt) {
+		tk.heatLossAt = at
 	}
 }
 
@@ -872,5 +872,5 @@ func (t *Tracker) Tank(id string) (Status, bool) {
 		return Status{}, false
 	}
 	return Status{DeviceID: id, At: tk.at, State: tk.state, Judgement: judgement(tk), Source: tk.source, PowerKW: t.powerAt(tk, tk.lastEval),
-		UA: UA{WPerK: tk.uaSum / tk.wSum, EvidenceHours: tk.evidenceH, PriorShare: tk.priorW / tk.wSum}}, true
+		HeatLoss: HeatLoss{WPerK: tk.heatLossSum / tk.wSum, EvidenceHours: tk.evidenceH, PriorShare: tk.priorW / tk.wSum}}, true
 }

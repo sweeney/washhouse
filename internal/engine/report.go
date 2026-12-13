@@ -111,8 +111,8 @@ func (e *Engine) tankState(id string) TankState {
 	ts := TankState{DeviceID: id, State: thermal.StateUnknown}
 	if st, ok := e.thermal.Tank(id); ok {
 		ts.State, ts.HeatSource, ts.PowerKW = st.State, sourceOf(st.Source), st.PowerKW
-		ua := st.UA.WPerK
-		ts.UAWPerK = &ua
+		heatLoss := st.HeatLoss.WPerK
+		ts.HeatLossWPerK = &heatLoss
 	}
 	ts.Fault, ts.LostSince = slot.spell.report(e.standing(slot), slot.errs)
 	if !slot.seen {

@@ -28,9 +28,9 @@ func night(t *testing.T, s *synth, tr *Tracker, id string, start time.Time, d ti
 	return c
 }
 
-func uaOf(t *testing.T, tr *Tracker, id string) UA {
+func uaOf(t *testing.T, tr *Tracker, id string) HeatLoss {
 	t.Helper()
-	return mustStatus(t, tr, id).UA
+	return mustStatus(t, tr, id).HeatLoss
 }
 
 // Before any evidence the fit is the configured prior.
@@ -38,7 +38,7 @@ func TestUAStartsAtThePrior(t *testing.T) {
 	tr := newTracker(t, planConfig())
 	for _, tc := range planConfig().Tanks {
 		u := uaOf(t, tr, tc.DeviceID)
-		if u.WPerK != tc.PriorUAWPerK || u.EvidenceHours != 0 || u.PriorShare != 1 {
+		if u.WPerK != tc.StartingHeatLossWPerK || u.EvidenceHours != 0 || u.PriorShare != 1 {
 			t.Fatalf("%s: %+v", tc.DeviceID, u)
 		}
 	}
@@ -54,11 +54,11 @@ func TestUAFitsAQuietNight(t *testing.T) {
 	u := uaOf(t, tr, right)
 	// The prior (17 W/K, an hour's worth) still has a share: 1 h of 8.
 	if !near(u.WPerK, 5, 1.6) || u.WPerK < 5 {
-		t.Fatalf("UA %+v, want 5 W/K pulled a little toward the prior", u)
+		t.Fatalf("heat loss %+v, want 5 W/K pulled a little toward the prior", u)
 	}
 	// Cooling is known after PowerMinSpan (5 min), and evidence starts
 	// UAQuiet (60 min) after that.
-	want := 8 - (5*time.Minute + cfg.UAQuiet).Hours()
+	want := 8 - (5*time.Minute + cfg.HeatLossQuiet).Hours()
 	if !near(u.EvidenceHours, want, 0.02) {
 		t.Fatalf("evidence %.3f h, want %.3f", u.EvidenceHours, want)
 	}
@@ -79,7 +79,7 @@ func TestUAFollowsAStep(t *testing.T) {
 	second := uaOf(t, tr, right).WPerK
 	night(t, s, tr, right, t0.Add(2*day), 8*time.Hour, 55, 22, 17)
 	third := uaOf(t, tr, right).WPerK
-	t.Logf("UA after each night: %.2f %.2f %.2f W/K", first, second, third)
+	t.Logf("heat loss after each night: %.2f %.2f %.2f W/K", first, second, third)
 	if first > 7 {
 		t.Fatalf("first night %.2f, want near 5", first)
 	}
@@ -134,12 +134,12 @@ func TestUANeedsATemperatureDifference(t *testing.T) {
 	tr := newTracker(t, cfg)
 	night(t, s, tr, left, t0, 3*time.Hour, 24.9, 20, 4)
 	if u := uaOf(t, tr, left); u.EvidenceHours != 0 {
-		t.Fatalf("within %v K: %+v", cfg.UAMinDeltaK, u)
+		t.Fatalf("within %v K: %+v", cfg.HeatLossMinDeltaK, u)
 	}
 	tr = newTracker(t, cfg)
 	night(t, s, tr, left, t0, 3*time.Hour, 25.5, 20, 4)
 	if u := uaOf(t, tr, left); u.EvidenceHours == 0 {
-		t.Fatalf("over %v K: no evidence", cfg.UAMinDeltaK)
+		t.Fatalf("over %v K: no evidence", cfg.HeatLossMinDeltaK)
 	}
 }
 
@@ -159,7 +159,7 @@ func TestUAQuietAfterADraw(t *testing.T) {
 	tr.MeteredDraw(end, false)
 	// Cooling again after the settle; the quiet runs UAQuiet from there.
 	resume := end.Add(cfg.DrawSettle + time.Second)
-	short := cfg.UAQuiet - time.Minute
+	short := cfg.HeatLossQuiet - time.Minute
 	c = night(t, s, tr, left, resume, short, c, 20, 4)
 	if u := uaOf(t, tr, left); u.EvidenceHours != before.EvidenceHours || u.WPerK != before.WPerK {
 		t.Fatalf("evidence during the quiet after a draw: %+v → %+v", before, u)

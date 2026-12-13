@@ -38,8 +38,8 @@ type Config struct {
 // its loss fit starts, and its nominal share of a draw.
 type TankConfig struct {
 	tank.Config
-	// PriorUAWPerK: the loss fit's starting value, W/K (package thermal).
-	PriorUAWPerK float64
+	// StartingHeatLossWPerK: the loss fit's starting value, W/K (package thermal).
+	StartingHeatLossWPerK float64
 	// OutletSplit: a nominal fraction of every litre drawn that this tank
 	// gives; the tanks' sum to 1. Only the draw attribution uses it, as
 	// the fallback when a reheat masks the measured shares (package draw).
@@ -53,7 +53,7 @@ type TankConfig struct {
 func (c Config) thermalConfig() thermal.Config {
 	var tc thermal.Config
 	for _, t := range c.Tanks {
-		tc.Tanks = append(tc.Tanks, thermal.TankConfig{DeviceID: t.DeviceID, PriorUAWPerK: t.PriorUAWPerK})
+		tc.Tanks = append(tc.Tanks, thermal.TankConfig{DeviceID: t.DeviceID, StartingHeatLossWPerK: t.StartingHeatLossWPerK})
 	}
 	return tc
 }
@@ -194,8 +194,8 @@ func (c Config) Validate() error {
 			add(fmt.Errorf("engine: tank %q configured twice", tc.DeviceID))
 		}
 		ids = append(ids, tc.DeviceID)
-		if math.IsNaN(tc.PriorUAWPerK) || math.IsInf(tc.PriorUAWPerK, 0) || !(tc.PriorUAWPerK > 0) {
-			add(fmt.Errorf("engine: tank %q: prior UA %v must be finite and above 0 W/K", tc.DeviceID, tc.PriorUAWPerK))
+		if math.IsNaN(tc.StartingHeatLossWPerK) || math.IsInf(tc.StartingHeatLossWPerK, 0) || !(tc.StartingHeatLossWPerK > 0) {
+			add(fmt.Errorf("engine: tank %q: starting heat loss %v must be finite and above 0 W/K", tc.DeviceID, tc.StartingHeatLossWPerK))
 		}
 	}
 	// Every tank has both probes of every gap the cold-layer check reads

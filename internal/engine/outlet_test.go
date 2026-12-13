@@ -10,12 +10,12 @@ import (
 )
 
 // rested gives e a sweep of each tank (the left's outlet at 55 °C, the
-// right's at 41) and a draw starting UAQuiet after them, so it followed a
+// right's at 41) and a draw starting HeatLossQuiet after them, so it followed a
 // rest; it returns the draw.
 func rested(t *testing.T, e *Engine, litres float64) meter.Draw {
 	t.Helper()
 	lowFeed(t, e, t0, rightLow)
-	start := t0.Add(e.thermal.UAQuiet())
+	start := t0.Add(e.thermal.HeatLossQuiet())
 	d := meter.Draw{ID: "d1", Start: start, End: start.Add(time.Minute), Litres: litres}
 	if litres >= 2 {
 		x := 6.0
@@ -41,7 +41,7 @@ func topAfter(t *testing.T, e *Engine, d meter.Draw) (lt, rt float64) {
 	for _, slot := range e.tanks {
 		slot.model.Flow(false, d.End)
 	}
-	lowFeed(t, e, d.End.Add(e.thermal.UAQuiet()+time.Minute), rightLow)
+	lowFeed(t, e, d.End.Add(e.thermal.HeatLossQuiet()+time.Minute), rightLow)
 	return e.tanks[left].last.Estimate.TopC, e.tanks[right].last.Estimate.TopC
 }
 

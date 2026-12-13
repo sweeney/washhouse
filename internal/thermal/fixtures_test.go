@@ -272,9 +272,9 @@ func TestFixtureBathInReheat(t *testing.T) {
 func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 	tr := newTracker(t, planConfig())
 	r1 := feed(t, tr, "night-loop-stopped", 0)
-	l1, r1ua := mustStatus(t, tr, left).UA, mustStatus(t, tr, right).UA
+	l1, r1ua := mustStatus(t, tr, left).HeatLoss, mustStatus(t, tr, right).HeatLoss
 	r2 := feed(t, tr, "quiet-night", 24*time.Hour)
-	l2, r2ua := mustStatus(t, tr, left).UA, mustStatus(t, tr, right).UA
+	l2, r2ua := mustStatus(t, tr, left).HeatLoss, mustStatus(t, tr, right).HeatLoss
 	t.Logf("night-loop-stopped: left %.2f W/K (%.1f h, prior %.2f), right %.2f W/K (%.1f h, prior %.2f)",
 		l1.WPerK, l1.EvidenceHours, l1.PriorShare, r1ua.WPerK, r1ua.EvidenceHours, r1ua.PriorShare)
 	t.Logf("+ quiet-night:      left %.2f W/K (%.1f h, prior %.2f), right %.2f W/K (%.1f h, prior %.2f)",
@@ -306,7 +306,7 @@ func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 	// loss fits 18 W/K × (T − 14 °C), the slope PLAN's but the reference
 	// some 10 °C below the room (28 → 23 °C overnight). The loop sheds its
 	// heat into the house's pipework, not the boiler room, and the tank is
-	// lukewarm (bulk mean 41 → 31 °C), so ΔT to the room is small. UA as
+	// lukewarm (bulk mean 41 → 31 °C), so ΔT to the room is small. Heat loss as
 	// specified (against the room) is what the fit reports; after one night
 	// it is most of the way there (the first night still has about a
 	// quarter of the weight), so 20–40.
@@ -328,7 +328,7 @@ func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 func TestFixtureQuietNightAlone(t *testing.T) {
 	tr := newTracker(t, planConfig())
 	feed(t, tr, "quiet-night", 0)
-	u := mustStatus(t, tr, right).UA
+	u := mustStatus(t, tr, right).HeatLoss
 	t.Logf("quiet-night alone: right %.2f W/K (%.1f h, prior share %.2f)", u.WPerK, u.EvidenceHours, u.PriorShare)
 	if u.WPerK < 28 || u.WPerK > 40 {
 		t.Errorf("right %.2f W/K, want 28–40 (hourly 33–39, with the prior's share)", u.WPerK)

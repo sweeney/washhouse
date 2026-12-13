@@ -19,7 +19,7 @@ const outletLearnLitres = 2.0
 type outletLearner struct {
 	lastDrawEnd time.Time
 	rest        map[string]map[string]float64
-	quiet       time.Duration // how long without a draw is a rest: the thermal UAQuiet
+	quiet       time.Duration // how long without a draw is a rest: the thermal HeatLossQuiet
 }
 
 func newOutletLearner(quiet time.Duration) outletLearner { return outletLearner{quiet: quiet} }

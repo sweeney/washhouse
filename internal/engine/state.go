@@ -90,9 +90,9 @@ type TankState struct {
 	UsableL40Low *float64
 	// PowerKW is the smoothed dE/dt; nil when unknown.
 	PowerKW *float64
-	// UAWPerK is the loss fit against the boiler room (the prior until
+	// HeatLossWPerK is the loss fit against the boiler room (the prior until
 	// evidence comes).
-	UAWPerK *float64
+	HeatLossWPerK *float64
 	// ProbesOK is how many probes the latest sweep's profile used, of
 	// ProbesTotal; nil before the first sweep.
 	ProbesOK    *int

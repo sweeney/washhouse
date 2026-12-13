@@ -37,8 +37,8 @@ func planConfig() engine.Config {
 		Vessel:   vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
 		Estimate: estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412},
 		Tanks: []engine.TankConfig{
-			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16}, PriorUAWPerK: 4, OutletSplit: 0.11},
-			{Config: tank.Config{DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17}, PriorUAWPerK: 4, OutletSplit: 0.89},
+			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16}, StartingHeatLossWPerK: 4, OutletSplit: 0.11},
+			{Config: tank.Config{DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17}, StartingHeatLossWPerK: 4, OutletSplit: 0.89},
 		},
 		LowHotWaterL:       30,
 		LowHotWaterMarginL: 10,

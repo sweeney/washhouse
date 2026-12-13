@@ -188,7 +188,7 @@ func stateText(s engine.State) string {
 	for _, t := range s.Tanks {
 		fmt.Fprintf(&b, " | %s %s src=%s kwh=%s mean=%s top=%s usable=%s power=%s ua=%s",
 			t.DeviceID, t.State, src(t.HeatSource), num(t.StoredKWh, 2), num(t.MeanC, 1), num(t.TopC, 1),
-			num(t.UsableL40, 1), num(t.PowerKW, 2), num(t.UAWPerK, 1))
+			num(t.UsableL40, 1), num(t.PowerKW, 2), num(t.HeatLossWPerK, 1))
 	}
 	return b.String()
 }
@@ -400,20 +400,20 @@ type tanktempOut struct {
 }
 
 type tankOut struct {
-	DeviceID     string  `json:"device_id"`
-	At           *string `json:"at"`
-	State        string  `json:"state"`
-	HeatSource   *string `json:"heat_source"`
-	StoredKWh    *jnum   `json:"stored_kwh"`
-	MeanC        *jnum   `json:"mean_c"`
-	TopC         *jnum   `json:"top_c"`
-	HotL         *jnum   `json:"hot_l"`
-	UsableL40    *jnum   `json:"usable_l40"`
-	UsableL40Low *jnum   `json:"usable_l40_low"`
-	PowerKW      *jnum   `json:"power_kw"`
-	UAWPerK      *jnum   `json:"ua_w_per_k"`
-	ProbesOK     *int    `json:"probes_ok"`
-	ProbesTotal  *int    `json:"probes_total"`
+	DeviceID      string  `json:"device_id"`
+	At            *string `json:"at"`
+	State         string  `json:"state"`
+	HeatSource    *string `json:"heat_source"`
+	StoredKWh     *jnum   `json:"stored_kwh"`
+	MeanC         *jnum   `json:"mean_c"`
+	TopC          *jnum   `json:"top_c"`
+	HotL          *jnum   `json:"hot_l"`
+	UsableL40     *jnum   `json:"usable_l40"`
+	UsableL40Low  *jnum   `json:"usable_l40_low"`
+	PowerKW       *jnum   `json:"power_kw"`
+	HeatLossWPerK *jnum   `json:"ua_w_per_k"`
+	ProbesOK      *int    `json:"probes_ok"`
+	ProbesTotal   *int    `json:"probes_total"`
 }
 
 func stateJSON(s engine.State) stateOut {
@@ -428,7 +428,7 @@ func stateJSON(s engine.State) stateOut {
 		out.Tanks = append(out.Tanks, tankOut{DeviceID: t.DeviceID, At: jt(t.At), State: string(t.State),
 			HeatSource: srcPtr(t.HeatSource), StoredKWh: jn(t.StoredKWh), MeanC: jn(t.MeanC), TopC: jn(t.TopC),
 			HotL: jn(t.HotL), UsableL40: jn(t.UsableL40), UsableL40Low: jn(t.UsableL40Low), PowerKW: jn(t.PowerKW),
-			UAWPerK: jn(t.UAWPerK), ProbesOK: t.ProbesOK, ProbesTotal: t.ProbesTotal})
+			HeatLossWPerK: jn(t.HeatLossWPerK), ProbesOK: t.ProbesOK, ProbesTotal: t.ProbesTotal})
 	}
 	return out
 }

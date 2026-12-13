@@ -577,7 +577,7 @@ func TestAnOldRoomReadingDoesNotStartTheClock(t *testing.T) {
 }
 
 // An old room reading first, then tanktemp's first sweep: the clock starts
-// at the sweep, so a draw UAQuiet − 1 min later doesn't count as following
+// at the sweep, so a draw HeatLossQuiet − 1 min later doesn't count as following
 // a rest, and teaches no outlet correction (tanktemp's review of #21).
 func TestAnOldRoomReadingDoesNotMakeARest(t *testing.T) {
 	cfg := faultCfg()
@@ -588,14 +588,14 @@ func TestAnOldRoomReadingDoesNotMakeARest(t *testing.T) {
 	if !e.started.Equal(t0) {
 		t.Fatalf("started %v, want tanktemp's first sweep %v", e.started, t0)
 	}
-	d := meter.Draw{ID: "d-1", Start: t0.Add(e.thermal.UAQuiet() - time.Minute)}
+	d := meter.Draw{ID: "d-1", Start: t0.Add(e.thermal.HeatLossQuiet() - time.Minute)}
 	e.drawStarts(d)
 	if r := e.outlet.rest[d.ID]; len(r) != 0 {
-		t.Errorf("a draw %v after the start counted as rested: %v", e.thermal.UAQuiet()-time.Minute, r)
+		t.Errorf("a draw %v after the start counted as rested: %v", e.thermal.HeatLossQuiet()-time.Minute, r)
 	}
-	d = meter.Draw{ID: "d-2", Start: t0.Add(e.thermal.UAQuiet())}
+	d = meter.Draw{ID: "d-2", Start: t0.Add(e.thermal.HeatLossQuiet())}
 	e.drawStarts(d)
 	if r := e.outlet.rest[d.ID]; len(r) != 2 {
-		t.Errorf("a draw UAQuiet after the start: rest %v, want both tanks'", r)
+		t.Errorf("a draw HeatLossQuiet after the start: rest %v, want both tanks'", r)
 	}
 }

@@ -78,9 +78,9 @@ func planConfig() settings {
 		Estimate: estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412},
 		Tanks: []TankConfig{
 			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16},
-				PriorUAWPerK: 4, OutletSplit: 0.11},
+				StartingHeatLossWPerK: 4, OutletSplit: 0.11},
 			{Config: tank.Config{DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17},
-				PriorUAWPerK: 17, OutletSplit: 0.89},
+				StartingHeatLossWPerK: 17, OutletSplit: 0.89},
 		},
 		LowHotWaterL:       60,
 		LowHotWaterMarginL: 10,
