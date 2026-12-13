@@ -58,12 +58,7 @@ type Engine struct {
 
 	recent recentDraws
 
-	// The outlet probes' heat-sink offset (learnOutlet): when the last
-	// draw ended, and each draw's outlet readings at rest just before it
-	// started, by draw then tank, kept only for a draw that followed a
-	// rest.
-	lastDrawEnd time.Time
-	outletRest  map[string]map[string]float64
+	outlet outletLearner
 
 	sweep sweepGroup
 }
@@ -126,6 +121,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 		e.tanks[id].model.SetRamp(e.thermal.UAQuiet())
 	}
 	e.sweep = newSweepGroup(e.thermal.StaleAfter())
+	e.outlet = newOutletLearner(e.thermal.UAQuiet())
 	if e.attr, err = draw.New(cfg.drawConfig()); err != nil {
 		return nil, err
 	}
@@ -344,7 +340,7 @@ func (e *Engine) meterEvents(out []Event, ev []meter.Event) []Event {
 			}
 			out = e.attributions(out, e.attr.Meter(x))
 		case meter.EventDrawEnded:
-			e.lastDrawEnd = x.Draw.End
+			e.outlet.ended(x.Draw.End)
 			for _, slot := range e.tanks {
 				slot.model.Flow(false, x.Draw.End)
 			}
@@ -405,57 +401,23 @@ func (e *Engine) attributions(out []Event, rs []draw.Result) []Event {
 }
 
 // drawStarts tells each tank water is flowing, and keeps the outlets'
-// resting readings if the draw followed a rest: no draw for the thermal
-// config's UAQuiet, counted from the last draw's end, or before one from
-// the engine's start (what came before is unknown).
+// resting readings if the draw followed a rest (outletLearner.rested).
 func (e *Engine) drawStarts(d meter.Draw) {
-	since := e.lastDrawEnd
-	if since.IsZero() {
-		since = e.started
-	}
-	rested := d.Start.Sub(since) >= e.thermal.UAQuiet()
+	rested := e.outlet.rested(d.Start, e.started)
 	for id, slot := range e.tanks {
-		slot.model.Flow(true, e.lastDrawEnd)
+		slot.model.Flow(true, e.outlet.lastDrawEnd)
 		if o := slot.last.Outlet(); rested && slot.ok && o != nil {
-			if e.outletRest == nil {
-				e.outletRest = map[string]map[string]float64{}
-			}
-			if e.outletRest[d.ID] == nil {
-				e.outletRest[d.ID] = map[string]float64{}
-			}
-			e.outletRest[d.ID][id] = *o
+			e.outlet.keep(d.ID, id, *o)
 		}
 	}
 }
 
-// outletLearnLitres: a tank teaches its outlet under-read only from a draw it
-// gave at least this much of itself. Two litres is what a flow needs (the
-// meter's); a tank the other supplies sees too little through its own
-// outlet to bring the dome water past the probe (tanktemp's review of #12:
-// the cool right tank showed 1.1 and 1.5 °C).
-const outletLearnLitres = 2.0
-
-// learnOutlet teaches each tank its outlet under-read from a balanced draw
-// that followed a rest: how far its reading at rest just before the draw
-// sat below its peak during it (the same water, still and flowing), as a
-// fraction of the peak's height above the cold feed, if the tank itself
-// gave outletLearnLitres. A tank's litres are absent when its share is
-// withheld (a reheat masked the draw, or HW was unknown), so those teach
-// nothing either.
+// learnOutlet teaches each tank what a balanced draw says of its outlet
+// under-read (outletLearner.learn).
 func (e *Engine) learnOutlet(r draw.Result) {
-	rest := e.outletRest[r.Draw.ID]
-	delete(e.outletRest, r.Draw.ID)
-	if rest == nil || r.Attribution.MaskedByReheat {
-		return
-	}
-	for _, ta := range r.Attribution.Tanks {
-		pre, ok := rest[ta.DeviceID]
-		slot := e.tanks[ta.DeviceID]
-		if ok && slot != nil && ta.OutletPeakC != nil && ta.Litres != nil && *ta.Litres >= outletLearnLitres {
-			peak, cold := *ta.OutletPeakC, e.est.ColdC()
-			if peak > pre && peak > cold {
-				slot.model.LearnOutletUnderread((peak - pre) / (peak - cold))
-			}
+	for id, k := range e.outlet.learn(r, e.est.ColdC()) {
+		if slot := e.tanks[id]; slot != nil {
+			slot.model.LearnOutletUnderread(k)
 		}
 	}
 }

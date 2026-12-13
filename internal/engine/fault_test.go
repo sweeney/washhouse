@@ -590,12 +590,12 @@ func TestAnOldRoomReadingDoesNotMakeARest(t *testing.T) {
 	}
 	d := meter.Draw{ID: "d-1", Start: t0.Add(e.thermal.UAQuiet() - time.Minute)}
 	e.drawStarts(d)
-	if r := e.outletRest[d.ID]; len(r) != 0 {
+	if r := e.outlet.rest[d.ID]; len(r) != 0 {
 		t.Errorf("a draw %v after the start counted as rested: %v", e.thermal.UAQuiet()-time.Minute, r)
 	}
 	d = meter.Draw{ID: "d-2", Start: t0.Add(e.thermal.UAQuiet())}
 	e.drawStarts(d)
-	if r := e.outletRest[d.ID]; len(r) != 2 {
+	if r := e.outlet.rest[d.ID]; len(r) != 2 {
 		t.Errorf("a draw UAQuiet after the start: rest %v, want both tanks'", r)
 	}
 }

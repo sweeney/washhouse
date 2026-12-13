@@ -70,7 +70,7 @@ func TestOutletOffsetLearning(t *testing.T) {
 		e := newEngine(t, planConfig())
 		d := rested(t, e, c.litres)
 		if c.restless {
-			e.lastDrawEnd = d.Start.Add(-time.Minute)
+			e.outlet.lastDrawEnd = d.Start.Add(-time.Minute)
 		}
 		e.drawStarts(d)
 		e.learnOutlet(balanced(d, c.masked))
@@ -87,7 +87,7 @@ func TestOutletOffsetNotWhileFlowing(t *testing.T) {
 	e.drawStarts(d)
 	e.learnOutlet(balanced(d, false))
 	// The first draw ended, as the meter's draw_ended tells the engine.
-	e.lastDrawEnd = d.End
+	e.outlet.lastDrawEnd = d.End
 	for _, slot := range e.tanks {
 		slot.model.Flow(false, d.End)
 	}
