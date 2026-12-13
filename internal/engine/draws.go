@@ -14,7 +14,7 @@ import (
 // and the attributor, and out as the engine's events.
 func (e *Engine) meterEvents(out []Event, ev []meter.Event) []Event {
 	for _, x := range ev {
-		e.see(x.At)
+		e.startAndAdvanceTo(x.At)
 		switch x.Type {
 		case meter.EventDrawStarted, meter.EventDrawUpdated:
 			out = append(out, Event{Type: EventType(x.Type), At: x.At, Draw: activeOf(*x.Draw)})

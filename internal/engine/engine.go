@@ -27,7 +27,7 @@ type Engine struct {
 	// the room starts it: their retained messages are dated by their last
 	// report, which can be half an hour old at a start (sweeney/washhouse#19).
 	started time.Time
-	tanks   map[string]*tankSlot
+	tanks   map[string]*tankRecord
 	order   []string
 	meter   *meter.Consumer
 	thermal *thermal.Tracker
@@ -54,15 +54,15 @@ type Engine struct {
 	tanktemp TanktempStatus // tanktemp's latest status
 }
 
-// tankSlot is one cylinder's model and its latest sweep.
-type tankSlot struct {
+// tankRecord is one cylinder's model and its latest sweep.
+type tankRecord struct {
 	model *tank.Tank
 	seen  bool           // a sweep was taken
 	last  tank.Sweep     // the latest sweep taken
 	ok    bool           // the latest sweep was estimated
 	errs  map[string]int // tanktemp's error codes in the latest sweep, counted
 
-	spell faultSpell // its blind spell (judgeFaults)
+	spell faultSpell // its blind spell (updateFaults)
 }
 
 // New validates cfg and returns an engine with nothing known.
@@ -83,7 +83,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, sys: newSystemJudge(cfg.ColdOnK, cfg.ColdMarginK),
+	e := &Engine{cfg: cfg, tanks: map[string]*tankRecord{}, est: est, sys: newSystemJudge(cfg.ColdOnK, cfg.ColdMarginK),
 		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats), room: newRoom(cfg.ColdAmbientTau),
 		recent: newRecentDraws(cfg.RecentDraws), low: newLowLatch(cfg.LowHotWaterL, cfg.LowHotWaterMarginL)}
 	for _, tc := range cfg.Tanks {
@@ -91,7 +91,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 		if err != nil {
 			return nil, err
 		}
-		e.tanks[tc.DeviceID] = &tankSlot{model: m}
+		e.tanks[tc.DeviceID] = &tankRecord{model: m}
 		e.order = append(e.order, tc.DeviceID)
 	}
 	if e.meter, err = meter.New(cfg.Meter); err != nil {
@@ -111,17 +111,18 @@ func newWithTuning(cfg settings) (*Engine, error) {
 	return e, nil
 }
 
-// see moves event time forward to t.
-func (e *Engine) see(t time.Time) {
+// startAndAdvanceTo moves event time forward to t, starting the clock
+// (started) at the first tanktemp input.
+func (e *Engine) startAndAdvanceTo(t time.Time) {
 	if e.started.IsZero() {
 		e.started = t
 	}
-	e.advance(t)
+	e.advanceTo(t)
 }
 
-// advance moves event time on without starting the silence grace: a
+// advanceTo moves event time on without starting the silence grace: a
 // programmer input's own time is old when it is a retained replay.
-func (e *Engine) advance(t time.Time) {
+func (e *Engine) advanceTo(t time.Time) {
 	if t.After(e.now) {
 		e.now = t
 	}
@@ -150,9 +151,9 @@ func (e *Engine) TankState(st tanktemp.State) ([]Event, error) {
 		return nil, fmt.Errorf("engine: state from %q, which isn't configured", st.DeviceID)
 	}
 	if !st.ClockSynced || (slot.seen && !st.Timestamp.After(slot.last.At)) {
-		return e.done(nil), nil
+		return e.finishInput(nil), nil
 	}
-	e.see(st.Timestamp)
+	e.startAndAdvanceTo(st.Timestamp)
 	// A draw that ended before this sweep is known before it is judged.
 	ev := e.meterEvents(nil, e.meter.Tick(st.Timestamp))
 	sw, err := slot.model.Sweep(st)
@@ -165,19 +166,19 @@ func (e *Engine) TankState(st tanktemp.State) ([]Event, error) {
 			ProbesTotal: len(st.Sensors), ProbesOK: usable(st, e.trust(st.DeviceID))}
 		// The tank knows nothing from this sweep: its state is unknown now.
 		tev, _ := e.thermal.Blind(st.DeviceID, st.Timestamp, st.ClockSynced)
-		return e.done(e.thermalEvents(ev, tev)), fmt.Errorf("%w: %w", ErrBlindSweep, err)
+		return e.finishInput(e.thermalEvents(ev, tev)), fmt.Errorf("%w: %w", ErrBlindSweep, err)
 	}
 	slot.ok, slot.last = true, sw
 	tev, err := e.thermal.Sweep(sw)
 	if err != nil {
-		return e.done(ev), err // can't happen: the tanks are the same, by Validate
+		return e.finishInput(ev), err // can't happen: the tanks are the same, by Validate
 	}
 	ev = e.thermalEvents(ev, tev)
 	ev = e.attributions(ev, e.attr.Sweep(sw))
-	return e.done(ev), nil
+	return e.finishInput(ev), nil
 }
 
-// done finishes an input: a tank whose sweeps have gone stale, the
+// finishInput finishes an input: a tank whose sweeps have gone stale, the
 // programmer's silence, the tanks' faults, low_hot_water and the system
 // state are judged at the new event time, and the events are sorted. A
 // stale tank is settled as unknown whichever input moved event time past
@@ -185,12 +186,12 @@ func (e *Engine) TankState(st tanktemp.State) ([]Event, error) {
 // (sweeney/washhouse#35). That comes before the system is judged: sorted
 // is stable, so the tanks' changes come out before the system's, as at a
 // Tick.
-func (e *Engine) done(ev []Event) []Event {
+func (e *Engine) finishInput(ev []Event) []Event {
 	ev = e.thermalEvents(ev, e.thermal.ExpireStale(e.now))
 	ev = e.boilerSilence(ev)
-	ev = e.judgeFaults(ev)
-	e.judgeLow()
-	ev = e.judgeSystem(ev)
+	ev = e.updateFaults(ev)
+	e.updateLowHotWater()
+	ev = e.updateSystemState(ev)
 	return sorted(ev)
 }
 
@@ -210,7 +211,7 @@ func (e *Engine) Meter(m tanktemp.Meter) []Event {
 		e.meterSeen, e.meterCount, e.countingSince = true, m.Count, m.CountingSince
 		if m.ClockSynced {
 			e.meterAt = m.Timestamp // an unsynced time can't be trusted
-			e.see(m.Timestamp)
+			e.startAndAdvanceTo(m.Timestamp)
 		}
 		e.sweep.end()
 		if m.Trigger == tanktemp.TriggerSweep && m.ClockSynced {
@@ -218,7 +219,7 @@ func (e *Engine) Meter(m tanktemp.Meter) []Event {
 		}
 	}
 	out := e.meterEvents(nil, ev)
-	return e.done(e.attributions(out, e.attr.Tick(e.now)))
+	return e.finishInput(e.attributions(out, e.attr.Tick(e.now)))
 }
 
 // Status takes a tanktemp status message. The last will says only that
@@ -237,7 +238,7 @@ func (e *Engine) Status(s tanktemp.Status) []Event {
 		st.At = &at
 		v := s.Version
 		st.Version = &v
-		e.advance(at) // a retained status can be old, as a programmer input
+		e.advanceTo(at) // a retained status can be old, as a programmer input
 	}
 	e.tanktemp = st
 	return e.Tick(e.now)
@@ -247,7 +248,7 @@ func (e *Engine) Status(s tanktemp.Status) []Event {
 // older than the last programmer input applied.
 func (e *Engine) BoilerEvent(b boiler.Event) []Event {
 	e.sweep.end()
-	return e.done(e.programmer(b.Timestamp, b.HW, b.CH))
+	return e.finishInput(e.programmer(b.Timestamp, b.HW, b.CH))
 }
 
 // BoilerSystem takes a boiler-sensor system message. A HEARTBEAT with
@@ -265,18 +266,18 @@ func (e *Engine) BoilerSystem(s boiler.System) []Event {
 		if s.HeartbeatMS != nil && *s.HeartbeatMS > 0 {
 			e.prog.setInterval(s.Timestamp, time.Duration(*s.HeartbeatMS)*time.Millisecond)
 		}
-		return e.done(e.programmer(s.Timestamp, s.HW, s.CH))
+		return e.finishInput(e.programmer(s.Timestamp, s.HW, s.CH))
 	case s.Event == boiler.SystemShutdown:
-		return e.done(e.programmer(s.Timestamp, boiler.Unknown, boiler.Unknown))
+		return e.finishInput(e.programmer(s.Timestamp, boiler.Unknown, boiler.Unknown))
 	}
-	return e.done(nil)
+	return e.finishInput(nil)
 }
 
 func (e *Engine) programmer(at time.Time, hw, ch boiler.Switch) []Event {
 	if !e.prog.apply(at, hw, ch) {
 		return nil
 	}
-	e.advance(at)
+	e.advanceTo(at)
 	return e.switched(at)
 }
 
@@ -301,11 +302,11 @@ func (e *Engine) boilerSilence(out []Event) []Event {
 // report (tanktemp's review of #21).
 func (e *Engine) Ambient(at time.Time, tempC float64) []Event {
 	if !e.room.take(at, tempC) {
-		return e.done(nil)
+		return e.finishInput(nil)
 	}
-	e.advance(at)
+	e.advanceTo(at)
 	e.thermal.Ambient(at, tempC)
-	return e.done(nil)
+	return e.finishInput(nil)
 }
 
 // Room is the smoothed room cold is judged against, ok false before the
@@ -316,11 +317,11 @@ func (e *Engine) Room() (float64, bool) { return e.room.smoothed() }
 // that ends: draws, continuous flows, attributions waiting on sweeps, a
 // tank going stale.
 func (e *Engine) Tick(t time.Time) []Event {
-	e.advance(t) // time passing isn't an input: it doesn't start the grace
+	e.advanceTo(t) // time passing isn't an input: it doesn't start the grace
 	ev := e.meterEvents(nil, e.meter.Tick(e.now))
 	ev = e.attributions(ev, e.attr.Tick(e.now))
 	ev = e.thermalEvents(ev, e.thermal.Tick(e.now))
-	return e.done(ev)
+	return e.finishInput(ev)
 }
 
 // Settle is how long after the last input a Tick must come for every draw

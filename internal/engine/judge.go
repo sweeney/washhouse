@@ -8,13 +8,13 @@ import (
 	"github.com/sweeney/washhouse/internal/thermal"
 )
 
-// The judgements done makes at the end of every input, at event time.
+// The judgements finishInput makes at the end of every input, at event time.
 
 // standing says whether slot is estimated at event time, or blind, since
 // when it would have become so, and why. A tank never heard from is blind
 // only once Thermal.StaleAfter has passed since the engine's first input:
 // at a start it is only not heard from yet.
-func (e *Engine) standing(slot *tankSlot) blindness {
+func (e *Engine) standing(slot *tankRecord) blindness {
 	stale := e.thermal.StaleAfter()
 	b := blindness{blind: true}
 	switch {
@@ -36,9 +36,9 @@ func (e *Engine) standing(slot *tankSlot) blindness {
 	return b
 }
 
-// judgeFaults follows each tank's blind spell (faultSpell.judge) and
+// updateFaults follows each tank's blind spell (faultSpell.judge) and
 // appends its tank_lost or tank_restored.
-func (e *Engine) judgeFaults(out []Event) []Event {
+func (e *Engine) updateFaults(out []Event) []Event {
 	d := faultDelays{after: e.cfg.TankFaultAfter, restoreAfter: e.cfg.TankRestoreAfter}
 	for _, id := range e.order {
 		slot := e.tanks[id]
@@ -60,9 +60,9 @@ func (e *Engine) judgeFaults(out []Event) []Event {
 	return out
 }
 
-// judgeLow updates low_hot_water's held value from the system's
+// updateLowHotWater updates low_hot_water's held value from the system's
 // usable_l40_low, with hysteresis; while that is unknown the value is held.
-func (e *Engine) judgeLow() {
+func (e *Engine) updateLowHotWater() {
 	if sys, ok := e.system(); ok {
 		e.low.judge(sys.usableL40Low)
 	} else if p := e.partial(); p != nil {
@@ -70,13 +70,13 @@ func (e *Engine) judgeLow() {
 	}
 }
 
-// judgeSystem judges the system state at event time (systemJudge) and
+// updateSystemState judges the system state at event time (systemJudge) and
 // appends its change. drawing is the meter's: while State has an active
 // draw. The rest come from each tank's held judgement
 // (thermal.Status.Judgement), which a draw and its settle don't hide, so
 // the minute after draw_ended isn't unknown; a tank not estimated now
 // counts as unknown whatever its judgement.
-func (e *Engine) judgeSystem(out []Event) []Event {
+func (e *Engine) updateSystemState(out []Event) []Event {
 	in := systemInputs{cooling: true, settled: true, warmest: math.Inf(-1)}
 	for _, id := range e.order {
 		slot := e.tanks[id]

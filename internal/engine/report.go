@@ -102,7 +102,7 @@ func (e *Engine) partial() *Partial {
 }
 
 // estimated says whether slot's latest sweep was estimated and isn't stale.
-func (e *Engine) estimated(slot *tankSlot) bool {
+func (e *Engine) estimated(slot *tankRecord) bool {
 	return slot.seen && slot.ok && e.now.Sub(slot.last.At) <= e.thermal.StaleAfter()
 }
 
