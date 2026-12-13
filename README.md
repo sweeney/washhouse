@@ -54,6 +54,20 @@ go run ./cmd/washreplay -config testdata/behaviour.example.json \
 With `-wire` instead of `-json`, it prints every message the service would
 publish, as `topic payload` lines (docs/WIRE.md).
 
+Every fixture's full output (`-wire`, `-json`, and what the API serves)
+is pinned by SHA-256 in `cmd/washreplay/testdata/baseline.sha256` and
+`internal/httpapi/testdata/baseline.sha256`: a refactoring must leave it
+identical. When an output is meant to change, write the old and new
+outputs and compare them field by field, then regenerate in a commit that
+says what changed and why:
+
+```
+WASHHOUSE_BASELINE_OUT=/tmp/old go test ./cmd/washreplay ./internal/httpapi -run TestBaseline  # before the change
+WASHHOUSE_BASELINE_OUT=/tmp/new go test ./cmd/washreplay ./internal/httpapi -run TestBaseline  # after it
+python3 tools/wirediff.py /tmp/old/shower-layered.wire /tmp/new/shower-layered.wire
+WASHHOUSE_BASELINE=update go test ./cmd/washreplay ./internal/httpapi -run TestBaseline
+```
+
 Run the service against a broker, publishing under a test prefix (set
 `base_topic: test/water/hot` in a copy of `deploy/config.example.yaml`).
 Its behaviour is the config service's namespace (`remote_config`), read
