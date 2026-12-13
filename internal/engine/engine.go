@@ -37,14 +37,7 @@ type Engine struct {
 	attr    *draw.Attributor
 	est     *estimate.Estimator
 
-	// The programmer: its switches, the time of the last input applied
-	// (a heartbeat, an event or a last will), the heartbeat interval, and
-	// whether silence has already made the switches unknown.
-	hw, ch     boiler.Switch
-	boilerSeen bool
-	boilerAt   time.Time
-	interval   time.Duration
-	silent     bool
+	prog programmer
 
 	held []meter.Draw // ended by the meter, draw_ended not yet given
 	low  *bool        // low_hot_water's held value; nil before it was judged
@@ -127,7 +120,8 @@ func newWithTuning(cfg settings) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, interval: cfg.BoilerHeartbeat, sys: SystemUnknown}
+	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, sys: SystemUnknown,
+		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats)}
 	for _, tc := range cfg.Tanks {
 		m, err := tank.New(tc.Config, est)
 		if err != nil {
@@ -589,8 +583,8 @@ func (e *Engine) BoilerSystem(s boiler.System) []Event {
 	e.sweepAt = time.Time{}
 	switch {
 	case s.ReadyHeartbeat():
-		if s.HeartbeatMS != nil && *s.HeartbeatMS > 0 && !e.older(s.Timestamp) {
-			e.interval = time.Duration(*s.HeartbeatMS) * time.Millisecond
+		if s.HeartbeatMS != nil && *s.HeartbeatMS > 0 {
+			e.prog.setInterval(s.Timestamp, time.Duration(*s.HeartbeatMS)*time.Millisecond)
 		}
 		return e.done(e.programmer(s.Timestamp, s.HW, s.CH))
 	case s.Event == boiler.SystemShutdown:
@@ -599,52 +593,27 @@ func (e *Engine) BoilerSystem(s boiler.System) []Event {
 	return e.done(nil)
 }
 
-// older says whether at is before the last programmer input applied.
-func (e *Engine) older(at time.Time) bool { return e.boilerSeen && at.Before(e.boilerAt) }
-
 func (e *Engine) programmer(at time.Time, hw, ch boiler.Switch) []Event {
-	if e.older(at) {
+	if !e.prog.apply(at, hw, ch) {
 		return nil
 	}
 	e.advance(at)
-	e.boilerSeen, e.boilerAt, e.silent = true, at, false
-	return e.setProgrammer(at, hw, ch)
+	return e.switched(at)
 }
 
-func (e *Engine) setProgrammer(at time.Time, hw, ch boiler.Switch) []Event {
-	e.hw, e.ch = hw, ch
-	e.attr.HW(at, hw)
-	return e.thermalEvents(nil, e.thermal.Programmer(at, hw, ch))
+// switched passes the programmer's switches, as of at, on.
+func (e *Engine) switched(at time.Time) []Event {
+	e.attr.HW(at, e.prog.hw)
+	return e.thermalEvents(nil, e.thermal.Programmer(at, e.prog.hw, e.prog.ch))
 }
 
-// boilerSilence makes HW and CH unknown once event time is more than
-// BoilerMissedHeartbeats intervals past the last programmer input (or past
-// the engine's first event time, if later), dated at that limit.
+// boilerSilence makes HW and CH unknown once the programmer has been silent
+// for BoilerMissedHeartbeats intervals (programmer.silence).
 func (e *Engine) boilerSilence(out []Event) []Event {
-	if !e.boilerSeen || e.silent || e.started.IsZero() {
-		// Not judged before tanktemp's first input starts the clock: the
-		// retained messages at a start come in any order, and an old
-		// programmer event judged alone would flick HW and CH to unknown
-		// until its heartbeat arrives.
-		return out
+	if at, ok := e.prog.silence(e.now, e.started); ok {
+		out = append(out, e.switched(at)...)
 	}
-	// Retained messages replay old programmer inputs at startup, so the
-	// clock runs from the later of the last input and tanktemp's first
-	// (its sweeps and meter carry current times; the room's retained
-	// reading doesn't).
-	from := e.boilerAt
-	if e.started.After(from) {
-		from = e.started
-	}
-	limit := from.Add(time.Duration(float64(e.interval) * e.cfg.BoilerMissedHeartbeats))
-	if !e.now.After(limit) {
-		return out
-	}
-	e.silent = true
-	if e.hw == boiler.Unknown && e.ch == boiler.Unknown {
-		return out
-	}
-	return append(out, e.setProgrammer(limit, boiler.Unknown, boiler.Unknown)...)
+	return out
 }
 
 // Ambient takes a boiler-room temperature read at at. One older than the
@@ -810,7 +779,7 @@ func (e *Engine) State() State {
 			s.LowHotWater = &low
 		}
 	}
-	s.Boiler = Boiler{HW: switchOf(e.hw), CH: switchOf(e.ch)}
+	s.Boiler = Boiler{HW: switchOf(e.prog.hw), CH: switchOf(e.prog.ch)}
 	if e.ambOK && e.now.Sub(e.ambAt) <= e.thermal.AmbientStale() {
 		c := e.ambC
 		s.AmbientC = &c
