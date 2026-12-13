@@ -83,8 +83,7 @@ type Engine struct {
 	// sweepAt is the time of the tanktemp sweep the latest input was part
 	// of (its meter reading or a tank's state); zero if it was no sweep's.
 	sweepAt time.Time
-	// lastSweep is the latest sweep's time, never cleared (a reload takes
-	// it, TakeSweep); afterOutage says the latest sweep came more than
+	// lastSweep is the latest sweep's time, never cleared; afterOutage says the latest sweep came more than
 	// Thermal.StaleAfter after the one before it (or is the first), so
 	// every tank is expected in it.
 	lastSweep   time.Time
@@ -295,8 +294,7 @@ func (e *Engine) judgeFaults(out []Event) []Event {
 				}
 			}
 		case !e.estimated(slot):
-			// Not heard from yet (a start or a reload): neither blind nor
-			// good, so a spell carried over goes on as it was.
+			// Not heard from yet: neither blind nor good.
 		case !slot.lost:
 			slot.blindSince = time.Time{}
 		default:
@@ -311,23 +309,6 @@ func (e *Engine) judgeFaults(out []Event) []Event {
 		}
 	}
 	return out
-}
-
-// TakeFaults takes old's tanks' blind spells, for the tanks e has, so a
-// reload mid-fault doesn't lose it, send tank_lost again, or restart its
-// count.
-func (e *Engine) TakeFaults(old *Engine) {
-	if old == nil {
-		return
-	}
-	for id, slot := range e.tanks {
-		if o := old.tanks[id]; o != nil {
-			slot.blindSince, slot.reason, slot.lost, slot.lostAt, slot.goodSince = o.blindSince, o.reason, o.lost, o.lostAt, o.goodSince
-			if !o.blindSince.IsZero() {
-				slot.errs = maps.Clone(o.errs) // until its next sweep (tanktemp's review of #18)
-			}
-		}
-	}
 }
 
 // usable counts the readings in st the model could use.
@@ -453,9 +434,7 @@ func (e *Engine) attributions(out []Event, rs []draw.Result) []Event {
 // drawStarts tells each tank water is flowing, and keeps the outlets'
 // resting readings if the draw followed a rest: no draw for the thermal
 // config's UAQuiet, counted from the last draw's end, or before one from
-// the engine's start (what came before is unknown). The last draw's end
-// survives a reload (TakeOutlet); the start doesn't, so it counts only
-// when there is no draw to count from.
+// the engine's start (what came before is unknown).
 func (e *Engine) drawStarts(d meter.Draw) {
 	since := e.lastDrawEnd
 	if since.IsZero() {
@@ -521,20 +500,6 @@ func (e *Engine) inSweep(at time.Time) {
 	}
 }
 
-// TakeSweep takes old's latest sweep time, and whether that sweep came
-// after an outage. A reload calls it before its replay: the replayed
-// inputs are no later than that sweep, so they leave both as they were.
-// Without it, a replay whose tanks' states are all minutes old (both gone
-// silent while the meter sweeps on) would take its meter's sweep reading
-// as the first after an outage, and hold State for them (tanktemp's
-// review of #38).
-func (e *Engine) TakeSweep(old *Engine) {
-	if old == nil {
-		return
-	}
-	e.lastSweep, e.afterOutage = old.lastSweep, old.afterOutage
-}
-
 // sweepPending says whether the sweep the latest input was part of is
 // still arriving: a tank that isn't stale hasn't swept at its time yet.
 // After an outage every tank heard from is waited for, stale or not: they
@@ -560,30 +525,6 @@ func (e *Engine) sweepPending() bool {
 		}
 	}
 	return false
-}
-
-// TakeOutlet takes old's outlet state, for the tanks e has: what each
-// learned, whether a draw runs and when the last ended (so the correction's
-// ramp carries on), and the resting readings kept for a draw not yet
-// balanced. A reload rebuilds the engine; without this it would forget
-// what the tanks taught and jump the correction (tanktemp's review of #12).
-func (e *Engine) TakeOutlet(old *Engine) {
-	if old == nil {
-		return
-	}
-	e.lastDrawEnd = old.lastDrawEnd
-	for id, rest := range old.outletRest {
-		if e.outletRest == nil {
-			e.outletRest = map[string]map[string]float64{}
-		}
-		e.outletRest[id] = maps.Clone(rest)
-	}
-	for id, slot := range e.tanks {
-		if o := old.tanks[id]; o != nil {
-			slot.model.SetOutletUnderreads(o.model.OutletUnderreads())
-			slot.model.Flow(o.model.FlowState())
-		}
-	}
 }
 
 func endedOf(d meter.Draw) DrawEnded {
@@ -745,8 +686,7 @@ func (e *Engine) smoothRoom(at time.Time, tempC float64) {
 }
 
 // Room is the smoothed room cold is judged against, ok false before the
-// first reading since the engine started (or, with TakeSystem, before
-// the engine it took over had one).
+// first reading since the engine started.
 func (e *Engine) Room() (float64, bool) { return e.roomC, e.roomOK }
 
 // judgeSystem judges the system state at event time and appends its
@@ -825,27 +765,6 @@ func (e *Engine) activeDraw() *ActiveDraw {
 		return activeOf(e.held[0])
 	}
 	return nil
-}
-
-// TakeSystem takes old's held system judgements: low_hot_water's held
-// value, so a reload inside its margin isn't a false all-clear that alerts
-// again at the next dip (sweeney/washhouse#29); and the smoothed room and
-// cold's held judgement, so a reload doesn't seed the room from one
-// replayed reading and move a settled system between cold and cooling
-// (tanktemp's review of #25). A changed ColdAmbientTau applies from the
-// next reading; changed low_hot_water levels apply at once, since the
-// reload's replay judges low_hot_water against them.
-// The state itself isn't taken: the tanks are judged again, so it is too
-// (docs/WIRE.md, Delivery).
-func (e *Engine) TakeSystem(old *Engine) {
-	if old == nil {
-		return
-	}
-	e.roomOK, e.roomAt, e.roomC, e.cold = old.roomOK, old.roomAt, old.roomC, old.cold
-	if old.low != nil {
-		low := *old.low
-		e.low = &low
-	}
 }
 
 // Tick moves event time to t (never back) with no input, and returns what
@@ -1081,17 +1000,4 @@ func (e *Engine) LastSweep(id string) (tank.Sweep, bool) {
 		return tank.Sweep{}, false
 	}
 	return slot.last, true
-}
-
-// TakeMeter takes old's creep run and continuous flow (meter.TakeCreep),
-// so a reload during a drip doesn't start the run again and publish its
-// next litres as one-litre draws (sweeney/washhouse#31). Take it after
-// the reload's replay, which publishes nothing: then a flow whose window
-// ran out during the reload ends at the next input, with its
-// continuous_flow_ended, not inside the replay. A restart can't carry it.
-func (e *Engine) TakeMeter(old *Engine) {
-	if old == nil {
-		return
-	}
-	e.meter.TakeCreep(old.meter)
 }

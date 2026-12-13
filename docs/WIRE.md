@@ -192,10 +192,10 @@ totals are `null` and `partial` gives what the others hold:
 | `stored_kwh` | heat stored above the cold-feed temperature, the tanks summed. `null` unless every tank's is known |
 | `usable_l40` | litres of 40 °C water the taps could get now, mixing with cold: the tanks' own `usable_l40` summed. The cylinders feed one outlet in parallel, and the split between them moves with their temperatures (a hot tank supplies the tap while the other is cold), so no fixed split limits it. An upper bound. `null` unless every tank is known |
 | `usable_l40_low` | `usable_l40` × a factor (0.85) for mixing in real tanks: the figure to plan on |
-| `low_hot_water` | `true` when `usable_l40_low` is below a configured level (`low_hot_water_litres` in the behaviour document), with hysteresis: it clears only above that level plus a configured margin (`low_hot_water_clear_margin_litres`, 10 L), and holds in between. Judged for the system, never one tank. `null` while `usable_l40_low` is unknown, with one exception: with a cylinder blind, it is `false` when the others' `partial.usable_l40_low` alone is above the level plus the margin (the blind one can only add to it), and the held value clears. Otherwise it is `null`, even if it was `true` before the cylinder went blind: it is never `true` from a partial figure. The held value is kept, so when the total is known again it still holds inside the margin |
+| `low_hot_water` | `true` when `usable_l40_low` is below a configured level (`low_hot_water_litres` in the behaviour document), with hysteresis: it clears only above that level plus a configured margin (`low_hot_water_clear_margin_litres`, 10 L at present), and holds in between. Judged for the system, never one tank. `null` while `usable_l40_low` is unknown, with one exception: with a cylinder blind, it is `false` when the others' `partial.usable_l40_low` alone is above the level plus the margin (the blind one can only add to it), and the held value clears. Otherwise it is `null`, even if it was `true` before the cylinder went blind: it is never `true` from a partial figure. The held value is kept, so when the total is known again it still holds inside the margin |
 | `partial` | while one or more cylinders are blind (each with a `fault` and its own `stored_kwh` `null`) and at least one is known: `missing`, the blind ones' `device_id`s in config order, and `stored_kwh`, `usable_l40` and `usable_l40_low` summed over the others. **Lower bounds**: the house has at least this much, and the blind cylinders an unknown amount more. `null` when every cylinder is known (the totals are then set), when none is, and at a start before every cylinder has been heard from. When it is set, the three totals are `null`. Never mistake it for the total |
 | `state` | what the system as a whole is doing: `drawing`, `heating`, `cold`, `cooling` or `unknown` (System state, below). Always set; `unknown` until first judged |
-| `state_since` | when `state` last changed, in event time (System state); `null` until it first changes after washhouse starts or reloads |
+| `state_since` | when `state` last changed, in event time (System state); `null` until it first changes after washhouse starts |
 | `boiler` | the programmer's `hw` and `ch`: `true` on, `false` off, `null` unknown. These are the programmer's switches only, not the stats or valves: `hw: true` means the HW timer is on, not that a tank is heating. Unknown before boiler-sensor's first heartbeat or event (its retained heartbeat gives them at once when washhouse starts), after its SHUTDOWN, and after 2.5 heartbeat intervals with nothing heard |
 | `ambient_c` | the boiler room's temperature, `null` once its last reading is older than 60 minutes. Read from statehouse's retained device message for the sensor, dated by statehouse's `last_seen` for the sensor (when statehouse received its last report) (`null` while statehouse calls it stale or offline), so it is there at once after a restart |
 | `active_draw` | the running draw, or `null` (Draws, below). It is also the draw the meter has just ended whose `draw_ended` isn't out yet, so `active_draw` goes to `null` in the same publish that follows `draw_ended`, never before. If the next draw starts first (a tap turned on again about a minute after the last litre), `active_draw` goes straight to the next draw, never `null`, and the last one's `draw_ended` comes in the same batch, just after the next one's `draw_started`: key on `draw_id`. Across a washhouse restart, a draw can leave `active_draw` with no `draw_ended` (Delivery). A consumer that starts mid-draw (events aren't retained) recovers it from here, with the same `draw_id` and `started_at` as its `draw_started` |
@@ -225,7 +225,7 @@ in this order:
    its judgement is cooling: the resting state, the tanks losing their
    standing heat.
 5. `unknown` otherwise: a tank blind or not yet judged, with no tank
-   heating. After a start or a reload it is normal until each tank is
+   heating. After a start it is normal until each tank is
    first judged: 5 min of sweeps clear of draws. A draw before then puts
    it off to about 17 min after the draw ends (the power's settling,
    Tank), and each further draw before the first judgement again (a 7 L
@@ -249,9 +249,7 @@ moves it at most 63% of the way, rather than replacing it, in case it
 lands on a swing's peak. The smoothed value is held across gaps in the
 readings, which are common (`ambient_c` is `null` whenever the last
 reading is older than its limit), so `cold` is still judged while
-`ambient_c` is `null`. `ambient_c` itself stays the raw reading. A
-behaviour reload carries the smoothed value and `cold`'s hysteresis on, so a reload
-can't move a settled system between `cold` and `cooling`. A restart starts
+`ambient_c` is `null`. `ambient_c` itself stays the raw reading. A restart starts
 the smoothing again, seeded with the first reading (Delivery), so a
 restart during a long absence judges `cold` again with the tanks' first
 judgement (5 minutes, with no draw),
@@ -283,7 +281,7 @@ first long absence sets them.
 (`active_draw.started_at`, as its `draw_started` is), or at the previous
 change if that is later; every other change at the input that decided
 it. It is `null` until the first change, and it starts again when
-washhouse restarts or reloads its behaviour (Delivery), as
+washhouse restarts (Delivery), as
 `litres_since_start` does: after one it is the time of the first
 judgement then, not when the system really entered that state.
 
@@ -344,7 +342,7 @@ A blind cylinder (Faults, below):
 | `sweep_at` | the tanktemp sweep the estimate comes from, `null` before the first. **Judge the estimate's freshness on this**, not on `timestamp` |
 | `state` | `heating`, `drawing`, `cooling` or `unknown` (below) |
 | `heat_source` | while `heating`: `hw` or `ch`, which programmer channel is on that the gain is put down to. Inferred from the gain observed with the channel on, never assumed from the channel alone (a CH-only call heated the right tank while its coil valve was dead, and heats neither since). `null` when not heating, or when the source can't be told |
-| `stored_kwh`, `mean_c`, `top_c`, `hot_l`, `usable_l40`, `usable_l40_low` | the estimate from the probe profile: heat stored above the cold feed, the mean and top temperature, litres at 40 °C or above, and this tank's usable litres of 40 °C mix (the drawable water runs to the top of the dome: the outlet has an internal pipe up to it). The hot-outlet probe reads low at rest, heat-sunk by its pipe, and true only while water flows, by a fraction of the water's height above the cold feed (about 0.16). The profile carries it that much higher: a configured starting value per tank (`starting_outlet_underread`) until washhouse learns its own, then the median of the last five learned, each from a draw that follows an hour's rest and that the tank gave two litres or more of itself (its reading just before the draw against its peak during it). None while water flows; after a draw it ramps in over the hour as the pipe cools. A reload keeps what was learned; a restart starts from the starting value. `null` before a sweep, when its sweep can't be estimated (fewer than two good probes), and once it is older than 2 minutes |
+| `stored_kwh`, `mean_c`, `top_c`, `hot_l`, `usable_l40`, `usable_l40_low` | the estimate from the probe profile: heat stored above the cold feed, the mean and top temperature, litres at 40 °C or above, and this tank's usable litres of 40 °C mix (the drawable water runs to the top of the dome: the outlet has an internal pipe up to it). The hot-outlet probe reads low at rest, heat-sunk by its pipe, and true only while water flows, by a fraction of the water's height above the cold feed (about 0.16). The profile carries it that much higher: a configured starting value per tank (`starting_outlet_underread`) until washhouse learns its own, then the median of the last five learned, each from a draw that follows an hour's rest and that the tank gave two litres or more of itself (its reading just before the draw against its peak during it). None while water flows; after a draw it ramps in over the hour as the pipe cools. A restart starts again from the starting value. `null` before a sweep, when its sweep can't be estimated (fewer than two good probes), and once it is older than 2 minutes |
 | `power_kw` | the smoothed rate of change of stored heat: positive heating, negative losing. `null` while unknown: at start until enough sweeps have come, and during a draw until about 17 min after the meter ends it (the inlet plume and the probes settle for 12 min, then the power needs fresh sweeps). The first value after a big draw can still carry some of that settling (−1.33 kW, 18 min after a 50 L shower, on a tank losing about 0.4 kW), so treat a value soon after a draw as indicative; the settle time is provisional |
 | `ua_w_per_k` | the tank's heat loss per kelvin against the boiler room, fitted online over quiet stretches; the configured starting value (`starting_heat_loss_w_per_k`) until the fit has evidence. It is measured against the room, so a tank whose secondary return loop is running reads above a bare cylinder's: the loop sheds heat into the pipework |
 | `probes_ok`, `probes_total` | probes the latest sweep's profile used, of those tanktemp reported. A suspect 85 °C reading is not used unless the config trusts suspects. `null` before a sweep |
@@ -671,7 +669,7 @@ and restored, 2 minutes after its first estimated sweep:
 | `state_since` | the new `state_since`: always the event's `timestamp`, so State and the event agree |
 
 Every change of the State's `state` is a `system_state_changed`, sent
-before the State that carries it. The first after a start or a reload has
+before the State that carries it. The first after a start has
 `prev` `unknown`. A change to `drawing` is dated at the draw's first litre
 (System state), so, like `draw_started`, it can carry a `timestamp` older
 than an event or a State already sent: don't drop it as stale when
@@ -700,7 +698,7 @@ ordering by `timestamp`.
 | `event` | `STARTUP`, `HEARTBEAT`, `SHUTDOWN` or `LWT` |
 | `timestamp` | washhouse's wall clock (the only wall-clock time on the wire) |
 | `version` | the commit washhouse was built from |
-| `ready` | `true` once washhouse has its config and is subscribed to its inputs. It never goes back to `false` while washhouse runs (a reconnect resubscribes, and a failed config reload keeps the last good config); a new run starts `false` at STARTUP |
+| `ready` | `true` once washhouse has its config and is subscribed to its inputs. It never goes back to `false` while washhouse runs (a reconnect resubscribes); a new run starts `false` at STARTUP |
 | `uptime_s` | seconds since start |
 | `tanks` | the configured cylinders, in config order |
 | `reason` | SHUTDOWN only, after `tanks`: the signal (`SIGTERM`, `SIGINT`) or `context` |
@@ -737,36 +735,11 @@ or vanished.
   `online: false`, the retained state and tank messages are the last it
   published, not the present (`active_draw`, `low_hot_water` and the tank
   states included). Gate on status, as for tanktemp.
-- **A behaviour reload is a restart** of everything below, though the
-  process and its status carry on: when washhouse applies a changed
-  behaviour document (on SIGHUP), its engine starts again, so a draw
-  running at the reload is cut as above. The next state comes from the
-  new engine. It is given the
-  latest input on each topic, as a restart's retained messages would be,
-  so these carry on:
-  - the programmer, the room, tanktemp's status and each tank's estimate;
-  - each cylinder's blind spell: a cylinder blind or lost before the
-    reload keeps its `fault`'s `since` and `lost_at`, so `tank_lost` and
-    `tank_restored` each come once, when they would have. A cylinder the
-    reload removes from the config gets no `tank_restored`;
-  - `low_hot_water`, with its hysteresis: a `true` held inside the margin
-    stays `true`. Changed levels apply at once, judged at the reload;
-  - `cold`'s smoothed room and hysteresis (System state);
-  - a drip's creep run and its continuous flow, and a litre still being
-    settled (about a minute after its reed opens): litres after the
-    reload continue the run or the flow, with no one-litre draws and none
-    lost. A tap's first litre between its pulse and its open is kept the
-    same way; a draw already running is cut, as above;
-  - whether the latest sweep was the first after an outage, so State's
-    hold for that sweep's tanks (above) is as it was.
-
-  What is learnt over time resets: each tank's `state` is `unknown` with
-  `power_kw` `null` until its power is judged again, so the system's
-  `state` is `unknown` (or `drawing`) and `state_since` `null` until it
-  next changes; `ua_w_per_k` goes back to its starting value; and
-  `litres_since_start` starts at 0. Reconcile a cut draw the same way,
-  from `active_draw`. `/healthz` shows when the running document was
-  applied (`behaviour_applied_at`).
+- **A new behaviour document is a restart.** washhouse reads its
+  behaviour document only when it starts: to apply a changed one it is
+  restarted, with a STARTUP status, and everything below resets.
+  `/healthz` shows when the running document was applied
+  (`behaviour_applied_at`), which is when washhouse started.
 - **What a restart resets**, since it is all in memory: `ua_w_per_k` goes
   back to its starting value until the fit has evidence again, so a step
   in it after a restart isn't a change in the tank; each tank is `unknown`
@@ -782,6 +755,15 @@ or vanished.
   (Continuous flow); `litres_since_start` starts at 0.
 
 ## Changes
+
+- **2026-12-13, v1, a change (not of shape):** washhouse no longer
+  reloads its behaviour document on SIGHUP. A changed document is
+  applied by restarting washhouse, so it comes with a STARTUP status
+  and resets what a restart resets (Delivery); before, a reload
+  restarted the engine without a STARTUP and carried some judgements
+  over. `behaviour_applied_at` on `/healthz` stays, and is when
+  washhouse started. Payloads are unchanged. The entries below that
+  describe a reload are history.
 
 - **2026-12-13, v1, wording (not of shape):** the behaviour document
   keeps only the facts about the house and the owner's choices; the

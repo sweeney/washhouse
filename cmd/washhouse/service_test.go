@@ -3,18 +3,13 @@ package main
 import (
 	"bufio"
 	"compress/gzip"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
-	"math"
-	"net/http"
 	"os"
 	"reflect"
-	"regexp"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -98,14 +93,6 @@ func exampleDoc(t *testing.T, edit func(string) string) document {
 	}
 	return d
 }
-
-func replace(from, to string) func(string) string {
-	return func(s string) string { return strings.Replace(s, from, to, 1) }
-}
-
-// aChange is an edit that changes the document but nothing the tests
-// watch: a shower's least flow, nudged below anything a fixture draws.
-var aChange = replace(`"shower_min_flow_l_per_min": 3`, `"shower_min_flow_l_per_min": 2.9`)
 
 func newTestService(t *testing.T, base string) (*service, *mqttpubtest.Fake, *clock) {
 	t.Helper()
@@ -535,108 +522,8 @@ func TestSweepsAloneAreTanktempHeard(t *testing.T) {
 	}
 }
 
-// A reload of the same document (reformatted is the same) changes
-// nothing: the engine, and what it has learnt, carry on.
-func TestReloadUnchangedKeepsTheEngine(t *testing.T) {
-	s, _, _ := newTestService(t, "water/hot")
-	eng := s.eng
-	d := exampleDoc(t, replace(`"low_hot_water_clear_margin_litres": 10,`, `"low_hot_water_clear_margin_litres":   10,`))
-	changed, err := s.apply(d)
-	if err != nil || changed {
-		t.Fatalf("changed %v, err %v", changed, err)
-	}
-	if s.eng != eng {
-		t.Error("the engine was rebuilt")
-	}
-}
-
-// A changed document rebuilds the engine (a restart, for consumers), and
-// keeps event time.
-func TestReloadChangedRebuilds(t *testing.T) {
-	s, fake, c := newTestService(t, "water/hot")
-	c.t = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
-	for _, l := range readLines(t, showerFixture)[:20] {
-		c.t = l.at
-		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
-	}
-	eng, lastEvent, published := s.eng, s.lastEvent, len(fake.Snapshot())
-	if lastEvent.IsZero() {
-		t.Fatal("no event time")
-	}
-	d := exampleDoc(t, aChange)
-	changed, err := s.apply(d)
-	if err != nil || !changed {
-		t.Fatalf("changed %v, err %v", changed, err)
-	}
-	if s.eng == eng {
-		t.Error("the engine wasn't rebuilt")
-	}
-	if s.lastEvent != lastEvent {
-		t.Errorf("event time %v, was %v", s.lastEvent, lastEvent)
-	}
-	if n := len(fake.Snapshot()); n != published {
-		t.Errorf("a reload published %d messages; the next input publishes", n-published)
-	}
-	if !bytesEqual(s.raw, d.raw) {
-		t.Error("the running document isn't the new one")
-	}
-}
-
-func bytesEqual(a, b []byte) bool { return string(a) == string(b) }
-
-// The subscriptions are made at start, so a changed room sensor needs a
-// restart: the document is refused whole, and nothing changes.
-func TestReloadRefusesAnAmbientChange(t *testing.T) {
-	s, _, _ := newTestService(t, "water/hot")
-	eng, raw := s.eng, s.raw
-	d := exampleDoc(t, replace(`"room_temperature_topic": "house/state/devices/climate_groundfloor_boiler-room"`, `"room_temperature_topic": "house/state/devices/elsewhere"`))
-	changed, err := s.apply(d)
-	if err == nil || !strings.Contains(err.Error(), "restart") || changed {
-		t.Fatalf("changed %v, err %v", changed, err)
-	}
-	if s.eng != eng || !bytesEqual(s.raw, raw) {
-		t.Error("a refused document changed something")
-	}
-}
-
-// The status names the tanks of the running document.
-func TestReloadRenamesTheTanks(t *testing.T) {
-	s, _, _ := newTestService(t, "water/hot")
-	d := exampleDoc(t, func(x string) string {
-		return strings.ReplaceAll(x, "hot_water_cylinder_left", "cylinder_a")
-	})
-	if _, err := s.apply(d); err != nil {
-		t.Fatal(err)
-	}
-	m, err := s.status(lifecycle.Event{Kind: lifecycle.Heartbeat, At: time.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(m.Payload, `"tanks":["cylinder_a","hot_water_cylinder_right"]`) {
-		t.Errorf("status %s", m.Payload)
-	}
-}
-
-// reload hands the document to the loop and waits for its answer.
-func TestReloadRunsOnTheLoop(t *testing.T) {
-	s, _, _ := newTestService(t, "water/hot")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan struct{})
-	go func() { defer close(done); s.loop(ctx, nil) }()
-	changed, err := s.reload(ctx, exampleDoc(t, aChange))
-	if err != nil || !changed {
-		t.Errorf("changed %v, err %v", changed, err)
-	}
-	cancel()
-	<-done
-	if _, err := s.reload(ctx, exampleDoc(t, nil)); err == nil {
-		t.Error("a reload with the loop gone didn't fail")
-	}
-}
-
-// /healthz carries the namespace's status, and is degraded while the
-// latest fetch was refused (washhouse runs the last good document).
+// /healthz carries the namespace's status: the fetch at start, which
+// washhouse needed to start at all.
 func TestHealthShowsTheNamespace(t *testing.T) {
 	s, _, _ := newTestService(t, "water/hot")
 	t0 := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -648,15 +535,6 @@ func TestHealthShowsTheNamespace(t *testing.T) {
 	if r := s.report(true, t0); r.Status != "ok" || !hasField(r, "remote_config") {
 		t.Errorf("landed: %s %q %v", r.Status, r.Detail, r.Fields)
 	}
-	s.remote.tracker.Record("washhouse", errors.New("washhouse: config: colour"))
-	r := s.report(true, t0)
-	if r.Status != "degraded" || r.Detail != "the last behaviour fetch failed or was refused (running the last good): washhouse: config: colour" {
-		t.Errorf("refused: %s %q", r.Status, r.Detail)
-	}
-	s.remote.tracker.Record("washhouse", nil)
-	if r := s.report(true, t0); r.Status != "ok" {
-		t.Errorf("landed again: %s %q", r.Status, r.Detail)
-	}
 }
 
 func hasField(r health.Report, key string) bool {
@@ -666,27 +544,6 @@ func hasField(r health.Report, key string) bool {
 		}
 	}
 	return false
-}
-
-// A document that fetched and parsed but that the service refuses (here,
-// a new room sensor) counts as refused on /healthz.
-func TestRefusedReloadShowsOnHealth(t *testing.T) {
-	s, _, _ := newTestService(t, "water/hot")
-	cs := newConfigService(t)
-	r, err := newRemote(localFor(t, cs), "dev")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.remote = r
-	b, _ := os.ReadFile(behaviourExample)
-	cs.set(strings.Replace(string(b), "climate_groundfloor_boiler-room", "elsewhere", 1), http.StatusOK)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go s.loop(ctx, nil)
-	s.reloadFrom(ctx, r)
-	if st := r.status(); st.OK || !strings.Contains(st.Error, "restart") {
-		t.Errorf("status %+v", st)
-	}
 }
 
 // Before any fetch there is nothing refused.
@@ -703,15 +560,18 @@ func TestHealthBeforeAnyFetch(t *testing.T) {
 }
 
 // /healthz shows each namespace's fetch (when, how long ago, the error),
-// and when the running document was applied: an engine rebuilt by a reload
-// shows there (statehouse's review of #6).
+// and when the running document was applied: at start, since a new
+// document is a restart.
 func TestHealthShowsTheFetchAndTheApply(t *testing.T) {
-	s, _, c := newTestService(t, "water/hot")
 	now := time.Now()
-	c.t = now.Add(-time.Hour)
-	if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
+	c := &clock{t: now.Add(-time.Hour)}
+	lc := localConfig{MQTT: mqttConfig{BaseTopic: "water/hot", TanktempTopic: "water/hot/tanktemp", BoilerTopic: "energy/boiler/sensor"}}
+	s, err := newService(lc, exampleDoc(t, nil), &mqttpubtest.Fake{}, c.now, log.New(io.Discard, "", 0))
+	if err != nil {
 		t.Fatal(err)
 	}
+	start := c.t
+	c.t = now
 	s.mu.Lock()
 	s.h.lastReceived, s.h.lastTanktemp = now, now
 	s.mu.Unlock()
@@ -732,137 +592,8 @@ func TestHealthShowsTheFetchAndTheApply(t *testing.T) {
 	if !ok || st.OK || st.Error != "no" || st.FetchedAt.IsZero() || st.FetchedAgo < 89 || st.FetchedAgo > 91 {
 		t.Errorf("remote_config %+v", ns)
 	}
-	if want := c.t.UTC().Format(time.RFC3339); applied == nil || *applied != want {
+	if want := start.UTC().Format(time.RFC3339); applied == nil || *applied != want {
 		t.Errorf("behaviour_applied_at %v, want %s", applied, want)
-	}
-}
-
-// A changed reload replays the latest admitted input on each topic into
-// the new engine, as a restart's retained messages would, so the
-// programmer, the room, tanktemp's status, the tanks and the meter are
-// known at once, not when each next speaks (tanktemp's review of #6).
-// The replay publishes nothing.
-func TestReloadReplaysTheLatestInputs(t *testing.T) {
-	s, fake, c := newTestService(t, "water/hot")
-	for _, l := range readLines(t, showerFixture) {
-		c.t = l.at
-		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
-	}
-	before, published := s.eng.State(), len(fake.Snapshot())
-	if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
-		t.Fatal(err)
-	}
-	after := s.eng.State()
-	same := func(what string, a, b *bool) {
-		if a == nil || b == nil || *a != *b {
-			t.Errorf("%s: %v, was %v", what, b, a)
-		}
-	}
-	same("low hot water", before.LowHotWater, after.LowHotWater)
-	same("boiler hw", before.Boiler.HW, after.Boiler.HW)
-	same("boiler ch", before.Boiler.CH, after.Boiler.CH)
-	same("tanktemp online", before.Tanktemp.Online, after.Tanktemp.Online)
-	if after.AmbientC == nil || *after.AmbientC != *before.AmbientC {
-		t.Errorf("ambient %v, was %v", after.AmbientC, before.AmbientC)
-	}
-	for i, tk := range after.Tanks {
-		if tk.StoredKWh == nil || *tk.StoredKWh != *before.Tanks[i].StoredKWh {
-			t.Errorf("%s stored %v, was %v", tk.DeviceID, tk.StoredKWh, before.Tanks[i].StoredKWh)
-		}
-	}
-	if after.Meter.Count == nil || *after.Meter.Count != *before.Meter.Count || after.ActiveDraw != nil {
-		t.Errorf("meter %+v, active %v", after.Meter, after.ActiveDraw)
-	}
-	if !after.At.Equal(before.At) {
-		t.Errorf("event time %v, was %v", after.At, before.At)
-	}
-	if n := len(fake.Snapshot()); n != published {
-		t.Errorf("the replay published %d messages", n-published)
-	}
-}
-
-// A changed reload carries whether the latest sweep came after an outage
-// (tanktemp's review of #38). right-bus-lost to its 00:10:00 sweep; then
-// both tanks' states stop while the meter's sweeps go on, for longer than
-// stale_after. The replay has the tanks' states from 00:10:00 and the
-// meter's latest sweep reading; taken alone, that looks like the first
-// sweep after an outage, and would hold State for the tanks.
-func TestReloadKeepsWhetherTheSweepIsAfterAnOutage(t *testing.T) {
-	s, _, c := newTestService(t, "water/hot")
-	lines := readLines(t, "../../testdata/fixtures/right-bus-lost.log.gz")
-	silent, reload := time.Date(2001, 1, 1, 0, 10, 5, 0, time.UTC), time.Date(2001, 1, 1, 0, 15, 0, 0, time.UTC)
-	for _, l := range lines {
-		if !l.at.Before(reload) {
-			break
-		}
-		if !l.at.Before(silent) && strings.HasSuffix(l.topic, "/state") {
-			continue // the tanks are silent; the meter sweeps on
-		}
-		c.t = l.at
-		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
-	}
-	if s.eng.State().SweepPending {
-		t.Fatal("before the reload: pending")
-	}
-	if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
-		t.Fatal(err)
-	}
-	if s.eng.State().SweepPending {
-		t.Error("after the reload: pending, the replayed sweep taken as after an outage")
-	}
-}
-
-// A changed reload carries the smoothed room that cold is judged against
-// (sweeney/washhouse#25, tanktemp's review): the replay of the latest room
-// reading doesn't seed it afresh.
-func TestReloadKeepsTheSmoothedRoom(t *testing.T) {
-	s, _, c := newTestService(t, "water/hot")
-	for _, l := range readLines(t, showerFixture) {
-		c.t = l.at
-		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
-	}
-	before, ok := s.eng.Room()
-	if !ok {
-		t.Fatal("no room after the fixture")
-	}
-	if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
-		t.Fatal(err)
-	}
-	if after, ok := s.eng.Room(); !ok || after != before {
-		t.Errorf("room after the reload %v (%v), was %v", after, ok, before)
-	}
-}
-
-// The latest input on a topic is replayed, whatever the engine made of it:
-// a sweep with no usable probe is the tank's present (no estimate), as
-// the retained message would be after a restart, not the good sweep
-// before it.
-func TestReloadReplaysAFailedSweep(t *testing.T) {
-	s, _, c := newTestService(t, "water/hot")
-	var last line
-	for _, l := range readLines(t, showerFixture) {
-		c.t = l.at
-		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
-		if strings.HasSuffix(l.topic, "cylinder_left/state") {
-			last = l
-		}
-	}
-	bad := regexp.MustCompile(`"(temp|raw)_c":[-0-9.]+`).ReplaceAllString(string(last.payload), `"${1}_c":null`)
-	bad = strings.ReplaceAll(bad, `"error":null`, `"error":"crc"`)
-	at := last.at.Add(30 * time.Second)
-	bad = regexp.MustCompile(`"timestamp":"[^"]*"`).ReplaceAllString(bad, `"timestamp":"`+at.UTC().Format(time.RFC3339)+`"`)
-	c.t = at
-	s.handle(mqttpub.Received{Topic: last.topic, Payload: []byte(bad)})
-	before := s.eng.State().Tanks[0]
-	if before.StoredKWh != nil {
-		t.Fatalf("the bad sweep left an estimate (%+v)", s.health())
-	}
-	if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
-		t.Fatal(err)
-	}
-	after := s.eng.State().Tanks[0]
-	if after.StoredKWh != nil || before.StoredKWh != nil || after.ProbesOK == nil || *after.ProbesOK != *before.ProbesOK {
-		t.Errorf("after the reload %+v\nbefore %+v", after, before)
 	}
 }
 
@@ -877,7 +608,7 @@ func TestServiceRecordsForTheAPI(t *testing.T) {
 		c.t = l.at
 		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
 	}
-	c.t = s.lastWall.Add(s.eng.Settle() + s.silence())
+	c.t = s.lastWall.Add(s.eng.Settle() + s.fresh.Silence)
 	s.tick()
 	snap := s.rec.Snapshot()
 	states := fake.All("water/hot/state")
@@ -896,310 +627,6 @@ func TestServiceRecordsForTheAPI(t *testing.T) {
 	if string(snap.Draws[0].Ended) != ended {
 		t.Errorf("draw %s\nwant %s", snap.Draws[0].Ended, ended)
 	}
-
-	// A reload keeps the draws, and the API shows the new behaviour.
-	d := exampleDoc(t, aChange)
-	c.t = c.t.Add(time.Minute)
-	if _, err := s.apply(d); err != nil {
-		t.Fatal(err)
-	}
-	after := s.rec.Snapshot()
-	if len(after.Draws) != len(snap.Draws) || string(after.Behaviour) != string(d.raw) || !after.AppliedAt.Equal(c.t) {
-		t.Errorf("after the reload: %d draws, applied %v", len(after.Draws), after.AppliedAt)
-	}
-}
-
-// A reload carries low_hot_water's held value (sweeney/washhouse#29): set
-// below low_hot_water_litres, it holds until usable_l40_low clears the margin,
-// so a reload inside the margin keeps true, never a false all-clear that
-// alerts again at the next dip. Here the margin is wide, so once set it
-// holds; the reload comes where the level is back above low_hot_water_litres.
-func TestReloadKeepsLowHotWater(t *testing.T) {
-	lines := readLines(t, showerFixture)
-	// A first pass finds the levels: the reload goes where usable_l40_low
-	// has risen 2 L above its lowest so far, and low_hot_water_litres 1 L above
-	// that lowest, so it was below it and isn't now.
-	s, _, c := newTestService(t, "water/hot")
-	lowest, at := math.Inf(1), -1
-	for i, l := range lines {
-		c.t = l.at
-		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
-		u := s.eng.State().UsableL40Low
-		if u == nil {
-			continue
-		}
-		if *u > lowest+2 {
-			at = i
-			break
-		}
-		lowest = math.Min(lowest, *u)
-	}
-	if at < 0 {
-		t.Fatal("usable_l40_low never rose 2 L above its lowest: the fixture doesn't reach the case")
-	}
-	level := fmt.Sprintf(`"low_hot_water_litres": %.3f,`, lowest+1)
-	doc := func(changed bool) document {
-		return exampleDoc(t, func(x string) string {
-			x = replace(`"low_hot_water_litres": 30,`, level)(x)
-			x = replace(`"low_hot_water_clear_margin_litres": 10,`, `"low_hot_water_clear_margin_litres": 1000,`)(x)
-			if changed {
-				x = aChange(x)
-			}
-			return x
-		})
-	}
-	s, _, c = newTestService(t, "water/hot")
-	if changed, err := s.apply(doc(false)); err != nil || !changed {
-		t.Fatalf("the levels: changed %v, err %v", changed, err)
-	}
-	for _, l := range lines[:at+1] {
-		c.t = l.at
-		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
-	}
-	if v := s.eng.State().LowHotWater; v == nil || !*v {
-		t.Fatalf("before the reload: low_hot_water %v, want true held inside the margin", boolText(v))
-	}
-	if changed, err := s.apply(doc(true)); err != nil || !changed {
-		t.Fatalf("reload: changed %v, err %v", changed, err)
-	}
-	if v := s.eng.State().LowHotWater; v == nil || !*v {
-		t.Errorf("after the reload: low_hot_water %v, want true kept", boolText(v))
-	}
-}
-
-func boolText(b *bool) string {
-	if b == nil {
-		return "null"
-	}
-	return fmt.Sprint(*b)
-}
-
-// Changed low_hot_water levels apply at the reload itself: the replay
-// judges against them, whatever was held (greenhouse's review of #30).
-// Raising low_hot_water_litres above the level sets it; shrinking the margin
-// below the level clears a held true. The next publish carries it.
-func TestReloadAppliesNewLowHotWaterLevels(t *testing.T) {
-	lines := readLines(t, showerFixture)
-	levels := func(level, margin float64) func(string) string {
-		return func(x string) string {
-			x = replace(`"low_hot_water_litres": 30,`, fmt.Sprintf(`"low_hot_water_litres": %.3f,`, level))(x)
-			return replace(`"low_hot_water_clear_margin_litres": 10,`, fmt.Sprintf(`"low_hot_water_clear_margin_litres": %.3f,`, margin))(x)
-		}
-	}
-	for _, c := range []struct {
-		name          string
-		before, after func(u float64) func(string) string
-		held, want    bool
-	}{
-		{"raised above the level", func(u float64) func(string) string { return levels(60, 10) },
-			func(u float64) func(string) string { return levels(u+5, 10) }, false, true},
-		{"margin shrunk below the level", func(u float64) func(string) string { return levels(u+5, 1000) },
-			func(u float64) func(string) string { return levels(u-5, 0) }, true, false},
-	} {
-		// The level the fixture's first full estimate gives.
-		probe, _, pc := newTestService(t, "water/hot")
-		k, u := -1, 0.0
-		for i, l := range lines {
-			pc.t = l.at
-			probe.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
-			if x := probe.eng.State().UsableL40Low; x != nil {
-				k, u = i, *x
-				break
-			}
-		}
-		if k < 0 {
-			t.Fatal("no usable_l40_low in the fixture")
-		}
-		s, fake, clk := newTestService(t, "water/hot")
-		if _, err := s.apply(exampleDoc(t, c.before(u))); err != nil {
-			t.Fatal(err)
-		}
-		for _, l := range lines[:k+1] {
-			clk.t = l.at
-			s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
-		}
-		if v := s.eng.State().LowHotWater; v == nil || *v != c.held {
-			t.Fatalf("%s: before the reload low_hot_water %s, want %v", c.name, boolText(v), c.held)
-		}
-		if _, err := s.apply(exampleDoc(t, c.after(u))); err != nil {
-			t.Fatal(err)
-		}
-		if v := s.eng.State().LowHotWater; v == nil || *v != c.want {
-			t.Errorf("%s: at the reload low_hot_water %s, want %v", c.name, boolText(v), c.want)
-		}
-		n := len(fake.Snapshot())
-		for _, l := range lines[k+1:] {
-			clk.t = l.at
-			s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
-			if last := lastState(t, fake.Snapshot()[n:]); last != nil {
-				break
-			}
-		}
-		last := lastState(t, fake.Snapshot()[n:])
-		if last == nil || last.LowHotWater == nil || *last.LowHotWater != c.want {
-			t.Errorf("%s: the next published state %+v, want low_hot_water %v", c.name, last, c.want)
-		}
-	}
-}
-
-// lastState is the last State in msgs, decoded, or nil.
-func lastState(t *testing.T, msgs []mqttpub.Message) *washhouse.State {
-	t.Helper()
-	var last *washhouse.State
-	for _, m := range msgs {
-		if m.Topic == "water/hot/state" {
-			st, err := washhouse.DecodeState([]byte(m.Payload))
-			if err != nil {
-				t.Fatal(err)
-			}
-			last = &st
-		}
-	}
-	return last
-}
-
-// meterFeed makes tanktemp meter messages (tanktemp's WIRE.md) for a test,
-// numbered by seq: a sweep every 30 s, and drip litres whose reed stays
-// closed 15 s.
-type meterFeed struct {
-	since      time.Time
-	seq, count uint64
-	lastPulse  *time.Time
-	lastClosed *int64
-}
-
-func (m *meterFeed) msg(at time.Time, trigger, level string) []byte {
-	m.seq++
-	ts := func(t *time.Time) string {
-		if t == nil {
-			return "null"
-		}
-		return `"` + t.UTC().Format("2006-01-02T15:04:05.000Z") + `"`
-	}
-	closed := "null"
-	if m.lastClosed != nil {
-		closed = fmt.Sprint(*m.lastClosed)
-	}
-	return []byte(fmt.Sprintf(`{"device_id":"hot_water_meter","timestamp":"%s","clock_synced":true,"trigger":"%s","seq":%d,`+
-		`"litres_per_pulse":1,"level":"%s","counting_since":"%s","count":%d,"last_pulse_at":%s,"last_interval_ms":null,`+
-		`"last_closed_ms":%s,"noise":0,"short":0,"glitches":0,"lost":0}`,
-		at.UTC().Truncate(time.Second).Format(time.RFC3339), trigger, m.seq, level, m.since.UTC().Format(time.RFC3339),
-		m.count, ts(m.lastPulse), closed))
-}
-
-// feedMeter gives s what tanktemp would send from from to to: a sweep
-// every 30 s, and a drip litre at each of litres.
-func feedMeter(s *service, clk *clock, m *meterFeed, from, to time.Time, litres ...time.Time) {
-	type in struct {
-		at time.Time
-		b  []byte
-	}
-	var ins []in
-	for at := from; !at.After(to); at = at.Add(30 * time.Second) {
-		ins = append(ins, in{at: at})
-	}
-	for _, l := range litres {
-		ins = append(ins, in{at: l, b: []byte("pulse")}, in{at: l.Add(15 * time.Second), b: []byte("open")})
-	}
-	sort.SliceStable(ins, func(i, j int) bool { return ins[i].at.Before(ins[j].at) })
-	for _, x := range ins {
-		var p []byte
-		switch string(x.b) {
-		case "pulse":
-			at := x.at
-			m.count++
-			m.lastPulse, m.lastClosed = &at, nil
-			p = m.msg(x.at, "pulse", "closed")
-		case "open":
-			ms := int64(15000)
-			m.lastClosed = &ms
-			p = m.msg(x.at, "open", "open")
-		default:
-			p = m.msg(x.at, "sweep", "open")
-		}
-		clk.t = x.at
-		s.handle(mqttpub.Received{Topic: "water/hot/tanktemp/meter", Payload: p})
-	}
-}
-
-// A reload carries a drip's creep run and continuous flow (TakeMeter,
-// sweeney/washhouse#31): the litres after it continue the flow, with no
-// one-litre draws.
-func TestReloadKeepsTheCreep(t *testing.T) {
-	t0 := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
-	every := func(from time.Time, n int) []time.Time {
-		var out []time.Time
-		for i := range n {
-			out = append(out, from.Add(time.Duration(i)*5*time.Minute+time.Second))
-		}
-		return out
-	}
-	events := func(msgs []mqttpub.Message, ty washhouse.EventType) []washhouse.Event {
-		var out []washhouse.Event
-		for _, m := range msgs {
-			if e, err := washhouse.DecodeEvent([]byte(m.Payload)); err == nil && m.Topic == "water/hot/events" && e.Event == ty {
-				out = append(out, e)
-			}
-		}
-		return out
-	}
-	t.Run("mid-drip", func(t *testing.T) {
-		s, fake, clk := newTestService(t, "water/hot")
-		m := &meterFeed{since: t0.Add(-time.Hour)}
-		feedMeter(s, clk, m, t0, t0.Add(33*time.Minute), every(t0.Add(time.Minute), 7)...)
-		if n := len(events(fake.Snapshot(), washhouse.EventContinuousFlowStarted)); n != 1 {
-			t.Fatalf("before the reload: %d continuous_flow_started, want 1", n)
-		}
-		n := len(fake.Snapshot())
-		if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
-			t.Fatal(err)
-		}
-		feedMeter(s, clk, m, t0.Add(33*time.Minute+30*time.Second), t0.Add(57*time.Minute), every(t0.Add(36*time.Minute), 4)...)
-		after := fake.Snapshot()[n:]
-		if d := events(after, washhouse.EventDrawStarted); len(d) != 0 {
-			t.Errorf("after the reload: %d draw_started, want none: the drip continues", len(d))
-		}
-		if f := events(after, washhouse.EventContinuousFlowStarted); len(f) != 0 {
-			t.Errorf("after the reload: %d continuous_flow_started, want none", len(f))
-		}
-	})
-	// A litre still settling at the reload (its open sent, DrawEnd not yet
-	// past) is carried too, not lost (greenhouse's review of #32): within a
-	// flow it still counts; mid-run its loss would leave a double gap, so the
-	// run would fail and four more one-litre draws would follow.
-	pending := func(t *testing.T, before, after int) (drawsAfter, flowsAfter []washhouse.Event, flowLitres float64) {
-		s, fake, clk := newTestService(t, "water/hot")
-		m := &meterFeed{since: t0.Add(-time.Hour)}
-		litres := every(t0.Add(time.Minute), before+after)
-		reloadAt := litres[before-1].Add(20 * time.Second) // its open sent at +15 s; settles at +75 s
-		feedMeter(s, clk, m, t0, reloadAt.Add(-20*time.Second), litres[:before]...)
-		feedMeter(s, clk, m, reloadAt.Add(-5*time.Second), reloadAt) // nothing more until the reload
-		n := len(fake.Snapshot())
-		if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
-			t.Fatal(err)
-		}
-		feedMeter(s, clk, m, reloadAt.Add(10*time.Second), litres[len(litres)-1].Add(3*time.Minute), litres[before:]...)
-		post := fake.Snapshot()[n:]
-		if f := s.eng.State().Meter.ContinuousFlow; f != nil {
-			flowLitres = f.Litres
-		}
-		return events(post, washhouse.EventDrawStarted), events(post, washhouse.EventContinuousFlowStarted), flowLitres
-	}
-	t.Run("a litre settling at the reload, within a flow", func(t *testing.T) {
-		d, f, l := pending(t, 7, 4)
-		// The flow starts at the 5th litre: litres 5 to 11 are 7 L.
-		if len(d) != 0 || len(f) != 0 || l != 7 {
-			t.Errorf("after the reload: %d draw_started, %d continuous_flow_started, flow %v L; want none, none, 7 L", len(d), len(f), l)
-		}
-	})
-	t.Run("the 4th candidate settling at the reload", func(t *testing.T) {
-		d, f, l := pending(t, 4, 4)
-		// The 4th settles as a one-litre draw after the reload; the 5th
-		// starts the flow, which has the 5th to 8th: 4 L.
-		if len(d) != 1 || len(f) != 1 || l != 4 {
-			t.Errorf("after the reload: %d draw_started, %d continuous_flow_started, flow %v L; want 1, 1, 4 L", len(d), len(f), l)
-		}
-	})
 }
 
 // The freshness rules in code: each above 0, stale longer than
@@ -1211,8 +638,8 @@ func TestDefaultTuning(t *testing.T) {
 		t.Errorf("tuning %+v", tu)
 	}
 	s, _, _ := newTestService(t, "water/hot")
-	if s.gate.Ahead != tu.Ahead || s.gate.Stale != tu.Stale || s.silence() != tu.Silence {
-		t.Errorf("gate %+v, silence %v; want the tuning %+v", s.gate, s.silence(), tu)
+	if s.gate.Ahead != tu.Ahead || s.gate.Stale != tu.Stale || s.fresh.Silence != tu.Silence {
+		t.Errorf("gate %+v, silence %v; want the tuning %+v", s.gate, s.fresh.Silence, tu)
 	}
 	// /api/v1/model shows the core's tuning and this, in seconds: what
 	// internal/httpapi's exampleTuning, which the spec is tested with, says.

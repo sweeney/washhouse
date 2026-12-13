@@ -405,36 +405,6 @@ func TestABlindTankStopsHeatingAtOnce(t *testing.T) {
 	}
 }
 
-// A reload mid-fault carries it on: no second tank_lost, and the restore
-// gives the first since.
-func TestAReloadKeepsAFault(t *testing.T) {
-	e := newEngine(t, faultCfg())
-	sweepEvery(t, e, t0, t0.Add(time.Minute), 60, hot)
-	t1 := t0.Add(90 * time.Second)
-	sweepEvery(t, e, t1, t1.Add(6*time.Minute), 60, blindAt("bus_low"))
-	n := newEngine(t, faultCfg())
-	n.TakeFaults(e)
-	t2 := t1.Add(390 * time.Second)
-	ev := sweepEvery(t, n, t2, t2.Add(2*time.Minute), 60, blindAt("bus_low"))
-	if f := n.State().Tanks[1].Fault; f == nil || !f.Lost || !f.Since.Equal(t1) {
-		t.Errorf("after the reload: fault %+v, want lost since %v", f, t1)
-	}
-	// Before the new engine's first sweep of it, the fault keeps its errors
-	// (tanktemp's review of #18).
-	m := newEngine(t, faultCfg())
-	m.TakeFaults(e)
-	m.TankState(uniform(left, t2, 60))
-	if f := m.State().Tanks[1].Fault; f == nil || !maps.Equal(f.Errors, map[string]int{"bus_low": 5}) {
-		t.Errorf("after the reload, before a sweep of it: fault %+v, want bus_low ×5 kept", f)
-	}
-	t3 := t2.Add(150 * time.Second)
-	ev = append(ev, sweepEvery(t, n, t3, t3.Add(3*time.Minute), 60, hot)...)
-	if lost, restored := ofType(ev, EventTankLost), ofType(ev, EventTankRestored); len(lost) != 0 || len(restored) != 1 ||
-		!restored[0].Restored.LostSince.Equal(t1) {
-		t.Errorf("after the reload: %d tank_lost, restored %+v, want none and one since %v", len(lost), restored, t1)
-	}
-}
-
 // The delays are required.
 func TestFaultDelaysAreValidated(t *testing.T) {
 	for _, c := range []func(*settings){

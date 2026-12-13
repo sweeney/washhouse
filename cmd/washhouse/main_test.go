@@ -215,14 +215,14 @@ func TestRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig, hup := make(chan os.Signal, 1), make(chan os.Signal, 1)
+	sig := make(chan os.Signal, 1)
 	tick := make(chan time.Time)
 	done := make(chan error, 1)
 	fi := newFakeInflux()
 	sink := newInfluxSink(fi, nil, influx.Mapper{Base: "water/hot", Site: "home"}, time.Now)
 	go func() {
 		done <- run(context.Background(), s, deps{Conn: c, Wall: time.Now, Listener: ln, Signals: sig, Tick: tick,
-			HeartbeatTick: make(chan time.Time), Logger: log.New(logs, "", 0), Version: "abc1234", Remote: r, Reload: hup,
+			HeartbeatTick: make(chan time.Time), Logger: log.New(logs, "", 0), Version: "abc1234", Remote: r,
 			Auth: tokenGate, Influx: sink})
 	}()
 
@@ -296,25 +296,6 @@ func TestRun(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s isn't in /healthz:\n%s", want, body)
 		}
-	}
-
-	// SIGHUP: a changed document is applied; a refused one keeps the last
-	// good, and /healthz says so; the same document again changes nothing.
-	b, _ := os.ReadFile(behaviourExample)
-	cs.set(strings.Replace(string(b), `"shower_min_flow_l_per_min": 3`, `"shower_min_flow_l_per_min": 2.9`, 1), http.StatusOK)
-	hup <- syscall.SIGHUP
-	waitFor(t, "the reload", func() bool { return strings.Contains(logs.String(), "behaviour reloaded") })
-	cs.set(`{"colour":"blue"}`, http.StatusOK)
-	hup <- syscall.SIGHUP
-	waitFor(t, "the refusal", func() bool { return strings.Contains(healthz(), "the last behaviour fetch failed or was refused") })
-	if !strings.Contains(logs.String(), "keeping the running behaviour") {
-		t.Errorf("log:\n%s", logs.String())
-	}
-	cs.set(strings.Replace(string(b), `"shower_min_flow_l_per_min": 3`, `"shower_min_flow_l_per_min": 2.9`, 1), http.StatusOK)
-	hup <- syscall.SIGHUP
-	waitFor(t, "the reload", func() bool { return strings.Contains(logs.String(), "behaviour unchanged") })
-	if body := healthz(); !strings.Contains(body, `"status": "ok"`) || !strings.Contains(body, `"remote_config"`) {
-		t.Errorf("/healthz after a good reload:\n%s", body)
 	}
 
 	sig <- syscall.SIGTERM

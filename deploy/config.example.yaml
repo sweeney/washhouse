@@ -21,8 +21,8 @@ http:
   # every caller's tokens do.
   audience: warn
 # The behaviour document is the config service's namespace (its shape is
-# testdata/behaviour.example.json); washhouse refuses to start without it,
-# and SIGHUP fetches it again.
+# testdata/behaviour.example.json); washhouse reads it only at start,
+# and refuses to start without it.
 remote_config:
   base_url: https://config.example
   namespace: washhouse

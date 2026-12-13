@@ -119,11 +119,9 @@ func (r *Recorder) After(st engine.State, ev []engine.Event) error {
 	return nil
 }
 
-// Behaviour records the running document, when it was applied, and how
-// many draws it keeps.
-func (r *Recorder) Behaviour(raw []byte, at time.Time, keep int) {
-	r.cur.Behaviour, r.cur.AppliedAt, r.keep = raw, at, keep
-	r.trim()
+// Behaviour records the running document and when it was applied.
+func (r *Recorder) Behaviour(raw []byte, at time.Time) {
+	r.cur.Behaviour, r.cur.AppliedAt = raw, at
 	r.store()
 }
 

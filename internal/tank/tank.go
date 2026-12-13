@@ -178,21 +178,6 @@ func (t *Tank) LearnOutletUnderread(k float64) {
 	}
 }
 
-// OutletUnderreads is what has been learned, oldest first, to hand to a new
-// tank (SetOutletUnderreads) when a reload rebuilds the engine.
-func (t *Tank) OutletUnderreads() []float64 { return slices.Clone(t.learned) }
-
-// SetOutletUnderreads replaces what has been learned with ks, oldest first.
-func (t *Tank) SetOutletUnderreads(ks []float64) {
-	t.learned = nil
-	for _, k := range ks {
-		t.LearnOutletUnderread(k)
-	}
-}
-
-// FlowState is what Flow last told the tank, to hand to a new tank.
-func (t *Tank) FlowState() (running bool, lastEnded time.Time) { return t.flowing, t.ended }
-
 // SetRamp sets the time after a draw over which the offset ramps in.
 func (t *Tank) SetRamp(d time.Duration) { t.ramp = d }
 

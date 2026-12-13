@@ -73,24 +73,6 @@ func TestOutletUnderread(t *testing.T) {
 	}
 }
 
-// What was learned can be handed to a new tank (a reload rebuilds the
-// engine).
-func TestOutletUnderreadCarriesOver(t *testing.T) {
-	a := mustTank(t, rightTank())
-	for _, x := range []float64{0.2, 0.1, 0.25} {
-		a.LearnOutletUnderread(x)
-	}
-	b := mustTank(t, rightTank())
-	b.SetOutletUnderreads(a.OutletUnderreads())
-	sw, err := b.Sweep(state(f(20), f(25), f(38), f(34), f(40)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sw.Estimate.TopC != 47.5 {
-		t.Errorf("carried over: top %v, want 40 + the median 0.2's 7.5", sw.Estimate.TopC)
-	}
-}
-
 func TestPriorOutletUnderreadValidated(t *testing.T) {
 	for _, x := range []float64{-0.1, 1, math.NaN(), math.Inf(1)} {
 		c := rightTank()

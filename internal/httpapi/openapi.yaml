@@ -134,11 +134,11 @@ paths:
       tags: [draws]
       summary: Recent draws, newest first.
       description: |
-        The draws ended since washhouse started (a reload keeps them), at
-        most the behaviour document's `recent_draws`. Longer history is in
+        The draws ended since washhouse started, at most 50. Longer
+        history is in
         Influx. A draw is listed from its `draw_ended`; `balanced` is
         `null` until its `draw_balanced`. A draw cut by a washhouse restart
-        or a behaviour reload never gets a `draw_ended`, so it is never
+        never gets a `draw_ended`, so it is never
         listed (docs/WIRE.md, Delivery): reconcile those from the state's
         `active_draw`.
       responses:
@@ -315,7 +315,7 @@ components:
         state_since:
           description: >-
             When state last changed, in event time; null until its first
-            change after washhouse starts or reloads.
+            change after washhouse starts.
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/Time"
@@ -860,4 +860,5 @@ components:
                 silence_s:
                   type: number
         applied_at:
+          description: When the running document was applied, which is when washhouse started.
           $ref: "#/components/schemas/Time"

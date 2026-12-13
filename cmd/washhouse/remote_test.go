@@ -105,7 +105,7 @@ func TestFetchReadsTheNamespace(t *testing.T) {
 	if cs.bearers[0] != "Bearer tok-1" || cs.agents[0] != "washhouse/abc1234" {
 		t.Errorf("bearer %q, agent %q", cs.bearers[0], cs.agents[0])
 	}
-	if st := r.status(); !st.OK || st.FetchedAt.IsZero() {
+	if st := r.tracker.Statuses()[r.ns]; !st.OK || st.FetchedAt.IsZero() {
 		t.Errorf("status %+v", st)
 	}
 }
@@ -122,7 +122,7 @@ func TestFetchRefusesABadDocument(t *testing.T) {
 	if _, err := r.fetch(context.Background()); err == nil || !strings.Contains(err.Error(), "colour") {
 		t.Fatalf("got %v", err)
 	}
-	if st := r.status(); st.OK || !strings.Contains(st.Error, "colour") || !strings.Contains(st.Error, "washhouse") {
+	if st := r.tracker.Statuses()[r.ns]; st.OK || !strings.Contains(st.Error, "colour") || !strings.Contains(st.Error, "washhouse") {
 		t.Errorf("status %+v", st)
 	}
 }

@@ -122,7 +122,7 @@ state asked for before the first input. Switch `http.audience` to
 |---|---|
 | `GET /api/v1/state` | The system's state: `{base}/state`'s payload, byte for byte (503 before the first input). |
 | `GET /api/v1/tanks/{id}` | One tank: `{base}/tank/{id}`'s payload. |
-| `GET /api/v1/draws` | Recent draws, newest first, each its `draw_ended` and `draw_balanced` events (`balanced` is `null` until it comes); at most 50, kept across a reload. A draw cut by a restart or a reload has no `draw_ended`, so it is never listed. |
+| `GET /api/v1/draws` | Recent draws, newest first, each its `draw_ended` and `draw_balanced` events (`balanced` is `null` until it comes); at most 50, since washhouse started. A draw cut by a restart has no `draw_ended`, so it is never listed. |
 | `GET /api/v1/model` | The running behaviour document, when it was applied, and `tuning`: every value in code the service judges with, by package (durations in seconds), so every number it runs with is visible. |
 
 ```
@@ -130,24 +130,20 @@ curl -s -H "Authorization: Bearer $TOKEN" localhost:8095/api/v1/state
 ```
 
 To change the behaviour, check the new document with the installed build
-first, write it to the namespace, then send SIGHUP:
+first, write it to the namespace, then restart washhouse:
 
 ```
 /opt/washhouse/current/washhouse -check-behaviour new-behaviour.json
-sudo systemctl reload washhouse   # the unit's reload is SIGHUP
+sudo systemctl restart washhouse
 ```
 
-On SIGHUP, washhouse fetches the namespace again. A fetch that fails, or a
-document it refuses (invalid, or a new `room_temperature_topic`, which needs a
-restart because the subscriptions are made at start), leaves it running
-the last good one, and
-`/healthz` is degraded until a good one lands (it shows each namespace's
-last fetch, with `fetched_ago` in seconds, and `behaviour_applied_at`). An unchanged document
-changes nothing. A changed one starts the engine again, fed the latest
-input on each topic (as a restart's retained messages would be), which
-consumers see as a restart (docs/WIRE.md, Delivery): the UA fit goes back to its
-priors, and a draw in progress gets no `draw_ended`. A cylinder's blind
-spell carries over (it isn't lost again, and its restore counts on).
+washhouse reads the namespace only when it starts; there is no reload.
+A restart is what consumers see (docs/WIRE.md, Delivery): a STARTUP
+status, the heat-loss fit back at its starting values, and a draw in
+progress cut, with no `draw_ended`. A document washhouse refuses stops
+it starting, and systemd tries again every 5 s, so check it first.
+`/healthz` shows the namespace's fetch (`fetched_ago` in seconds) and
+`behaviour_applied_at`, which is when washhouse started.
 
 ## A blind cylinder
 
