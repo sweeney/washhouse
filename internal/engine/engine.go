@@ -40,7 +40,7 @@ type Engine struct {
 	prog programmer
 
 	held []meter.Draw // ended by the meter, draw_ended not yet given
-	low  *bool        // low_hot_water's held value; nil before it was judged
+	low  lowLatch
 
 	room room
 	// The system state (judgeSystem): its verdict, when it last changed
@@ -114,7 +114,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 	}
 	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, sys: SystemUnknown,
 		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats), room: newRoom(cfg.ColdAmbientTau),
-		recent: newRecentDraws(cfg.RecentDraws)}
+		recent: newRecentDraws(cfg.RecentDraws), low: newLowLatch(cfg.LowHotWaterL, cfg.LowHotWaterMarginL)}
 	for _, tc := range cfg.Tanks {
 		m, err := tank.New(tc.Config, est)
 		if err != nil {
@@ -728,13 +728,10 @@ func (e *Engine) State() State {
 	}
 	if sys, ok := e.system(); ok {
 		s.StoredKWh, s.UsableL40, s.UsableL40Low = &sys.storedKWh, &sys.usableL40, &sys.usableL40Low
-		if e.low != nil { // judged at the end of every input
-			low := *e.low
-			s.LowHotWater = &low
-		}
+		s.LowHotWater = e.low.value() // judged at the end of every input
 	} else if p := e.partial(); p != nil {
 		s.Partial = p
-		if e.enoughWithout(p) {
+		if e.low.enough(p.UsableL40Low) {
 			low := false
 			s.LowHotWater = &low
 		}
@@ -816,12 +813,6 @@ func (e *Engine) partial() *Partial {
 	return p
 }
 
-// enoughWithout says whether the known tanks alone clear low_hot_water's
-// level and margin: then it is false whatever the blind ones hold.
-func (e *Engine) enoughWithout(p *Partial) bool {
-	return p.UsableL40Low > e.cfg.LowHotWaterL+e.cfg.LowHotWaterMarginL
-}
-
 // estimated says whether slot's latest sweep was estimated and isn't stale.
 func (e *Engine) estimated(slot *tankSlot) bool {
 	return slot.seen && slot.ok && e.now.Sub(slot.last.At) <= e.thermal.StaleAfter()
@@ -830,27 +821,11 @@ func (e *Engine) estimated(slot *tankSlot) bool {
 // judgeLow updates low_hot_water's held value from the system's
 // usable_l40_low, with hysteresis; while that is unknown the value is held.
 func (e *Engine) judgeLow() {
-	sys, ok := e.system()
-	if !ok {
-		// A partial that clears the level and margin clears the hold;
-		// otherwise it is kept for when every tank is known again.
-		if p := e.partial(); p != nil && e.enoughWithout(p) {
-			low := false
-			e.low = &low
-		}
-		return
+	if sys, ok := e.system(); ok {
+		e.low.judge(sys.usableL40Low)
+	} else if p := e.partial(); p != nil {
+		e.low.judgePartial(p.UsableL40Low)
 	}
-	u := sys.usableL40Low
-	var low bool
-	switch {
-	case e.low == nil:
-		low = u < e.cfg.LowHotWaterL
-	case *e.low:
-		low = !(u > e.cfg.LowHotWaterL+e.cfg.LowHotWaterMarginL)
-	default:
-		low = u < e.cfg.LowHotWaterL
-	}
-	e.low = &low
 }
 
 func (e *Engine) tankState(id string) TankState {

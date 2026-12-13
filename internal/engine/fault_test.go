@@ -116,16 +116,16 @@ func TestLowHotWaterFromAPartial(t *testing.T) {
 		if _, err := e.TankState(uniform(left, t1, 20)); err != nil {
 			t.Fatal(err)
 		}
-		if e.low == nil || !*e.low {
-			t.Fatalf("right blind, left cold: the held value is %v, want true kept", e.low)
+		if e.low.held == nil || !*e.low.held {
+			t.Fatalf("right blind, left cold: the held value is %v, want true kept", e.low.held)
 		}
 		t1 = t1.Add(30 * time.Second)
 		sweepEvery(t, e, t1, t1, 60, blindAt("bus_low"))
 		if lw := e.State().LowHotWater; lw == nil || *lw {
 			t.Fatalf("left hot alone, right blind: low_hot_water %v, want false", lw)
 		}
-		if e.low == nil || *e.low {
-			t.Fatalf("the held value is %v, want false: a partial that clears the level clears the hold", e.low)
+		if e.low.held == nil || *e.low.held {
+			t.Fatalf("the held value is %v, want false: a partial that clears the level clears the hold", e.low.held)
 		}
 		// Back with the right cold: the left alone is well above, so false holds.
 		t2 := t1.Add(30 * time.Second)
@@ -145,8 +145,8 @@ func TestLowHotWaterFromAPartial(t *testing.T) {
 		if lw := e.State().LowHotWater; lw != nil {
 			t.Errorf("left cold, right blind: low_hot_water %v, want unknown (the right may hold plenty)", *lw)
 		}
-		if e.low == nil || *e.low {
-			t.Errorf("the held value is %v, want false kept for the right's return", e.low)
+		if e.low.held == nil || *e.low.held {
+			t.Errorf("the held value is %v, want false kept for the right's return", e.low.held)
 		}
 	})
 }
