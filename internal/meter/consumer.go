@@ -77,7 +77,7 @@ type counted struct {
 	ref    Ref
 	closed *int64 // how long its reed stayed closed, if known
 	// long: its reed is known to have stayed closed CreepClosed or more. If
-	// no litre follows within DrawEnd it is a creep candidate (cands).
+	// no litre follows within DrawEnd it is a creep candidate (dripCandidates).
 	long bool
 }
 
@@ -97,21 +97,21 @@ type flowState struct {
 // Consumer is the meter consumer. It is not safe for concurrent use: one
 // goroutine feeds it.
 type Consumer struct {
-	cfg       Config
-	tu        tuning
-	runs      map[int64]*run // by counting_since, in Unix ns
-	cur       *run
-	now       time.Time // event time: only ever moves forward
-	lastLitre time.Time // the latest timed litre's closing
-	pend      *counted  // a litre that would start a draw, until its closed time settles creep or not
-	draw      *drawState
-	flow      *flowState
-	// cands is the run of creep candidates (at most CreepMinLitres) since
+	cfg          Config
+	tu           tuning
+	runs         map[int64]*run // by counting_since, in Unix ns
+	cur          *run
+	now          time.Time // event time: only ever moves forward
+	lastLitre    time.Time // the latest timed litre's closing
+	waitingLitre *counted  // a litre that would start a draw, until its closed time settles creep or not
+	draw         *drawState
+	flow         *flowState
+	// dripCandidates is the run of creep candidates (at most CreepMinLitres) since
 	// the last gap of more than CreepWindow or the last ordinary draw, while
 	// no flow runs: each a lone long-closed litre, given as a one-litre draw
 	// unless it completes a regular run.
-	cands []time.Time
-	h     Health
+	dripCandidates []time.Time
+	h              Health
 }
 
 // New returns a consumer with cfg, which must validate.
@@ -162,8 +162,8 @@ func (c *Consumer) Feed(m tanktemp.Meter) []Event {
 		// A litre still waiting to be settled can't be any more: creep if
 		// its reed was known to stay closed, else a draw's, since count is
 		// the truth for volume.
-		if c.pend != nil {
-			ev = c.settle(ev, c.pend.long, c.pend.closed)
+		if c.waitingLitre != nil {
+			ev = c.settle(ev, c.waitingLitre.long, c.waitingLitre.closed)
 		}
 		r = &run{}
 		if m.Seq > 1 && c.cur == nil {
@@ -253,10 +253,10 @@ func (c *Consumer) pulses(ev []Event, m tanktemp.Meter, delta int) []Event {
 				At: m.Timestamp, Pulses: delta, Skipped: delta, Litres: float64(delta) * k, Total: c.h.Litres,
 				DrawID: d.ID, Ref: ref,
 			}})
-		case c.pend != nil:
-			c.pend.pulses += delta
-			c.pend.count = m.Count
-			c.pend.total = c.h.Litres
+		case c.waitingLitre != nil:
+			c.waitingLitre.pulses += delta
+			c.waitingLitre.count = m.Count
+			c.waitingLitre.total = c.h.Litres
 		default:
 			c.h.Unattributed += delta
 		}
@@ -276,7 +276,7 @@ func (c *Consumer) pulses(ev []Event, m tanktemp.Meter, delta int) []Event {
 // litre places a new timed litre: in the running draw, or as a litre that
 // would start one.
 func (c *Consumer) litre(ev []Event, l counted, m tanktemp.Meter) []Event {
-	if p := c.pend; p != nil {
+	if p := c.waitingLitre; p != nil {
 		// The reed closed again at l.at, so the waiting litre had opened.
 		// Its closed time is this pulse's last_closed_ms when no pulse was
 		// skipped between them.
@@ -297,7 +297,7 @@ func (c *Consumer) litre(ev []Event, l counted, m tanktemp.Meter) []Event {
 		// advance has ended any draw DrawEnd or more before l.at
 		return c.join(ev, l)
 	}
-	c.pend = &l
+	c.waitingLitre = &l
 	return c.evidence(ev, m)
 }
 
@@ -312,7 +312,7 @@ func (c *Consumer) isLong(closedMS int64) bool {
 // is not compared, since tanktemp can round it differently between a
 // litre's pulse and its open.
 func (c *Consumer) evidence(ev []Event, m tanktemp.Meter) []Event {
-	p := c.pend
+	p := c.waitingLitre
 	if p == nil || m.CountingSince.UnixNano() != p.ref.CountingSince.UnixNano() || m.Count != p.count {
 		return ev
 	}
@@ -342,8 +342,8 @@ func (c *Consumer) evidence(ev []Event, m tanktemp.Meter) []Event {
 // a continuous flow or completes a regular run (#22), else a one-litre
 // draw.
 func (c *Consumer) settle(ev []Event, candidate bool, closed *int64) []Event {
-	p := c.pend
-	c.pend = nil
+	p := c.waitingLitre
+	c.waitingLitre = nil
 	p.closed = closed
 	if candidate && c.isCreep(*p) {
 		return c.creep(ev, *p)
@@ -351,7 +351,7 @@ func (c *Consumer) settle(ev []Event, candidate bool, closed *int64) []Event {
 	if !candidate {
 		// An ordinary draw: people, not a drip, so any run starts again
 		// (tanktemp's review of #23).
-		c.cands = c.cands[:0]
+		c.dripCandidates = c.dripCandidates[:0]
 	}
 	c.draw = &drawState{
 		d: Draw{ID: DrawID(p.ref), Start: p.at, End: p.at, Pulses: p.pulses, Litres: p.litres(),
@@ -407,17 +407,17 @@ func (c *Consumer) isCreep(l counted) bool {
 	if c.flow != nil && l.at.Sub(c.flow.f.Last) <= c.tu.creepWindow {
 		return true
 	}
-	if n := len(c.cands); n > 0 && l.at.Sub(c.cands[n-1]) > c.tu.creepWindow {
-		c.cands = c.cands[:0]
+	if n := len(c.dripCandidates); n > 0 && l.at.Sub(c.dripCandidates[n-1]) > c.tu.creepWindow {
+		c.dripCandidates = c.dripCandidates[:0]
 	}
-	c.cands = append(c.cands, l.at)
-	if n := len(c.cands); n > c.tu.creepMinLitres {
-		c.cands = append(c.cands[:0], c.cands[n-c.tu.creepMinLitres:]...) // only the last run counts
+	c.dripCandidates = append(c.dripCandidates, l.at)
+	if n := len(c.dripCandidates); n > c.tu.creepMinLitres {
+		c.dripCandidates = append(c.dripCandidates[:0], c.dripCandidates[n-c.tu.creepMinLitres:]...) // only the last run counts
 	}
-	if len(c.cands) < c.tu.creepMinLitres {
+	if len(c.dripCandidates) < c.tu.creepMinLitres {
 		return false
 	}
-	return regular(gapsOf(c.cands), c.tu.creepSpread)
+	return regular(gapsOf(c.dripCandidates), c.tu.creepSpread)
 }
 
 // gapsOf is the seconds between consecutive times.
@@ -455,8 +455,8 @@ func (c *Consumer) creep(ev []Event, l counted) []Event {
 	}
 	// The run's earlier litres were given as one-litre draws: the flow
 	// starts at this one, at the run's rate.
-	run := gapsOf(c.cands)
-	c.cands = c.cands[:0]
+	run := gapsOf(c.dripCandidates)
+	c.dripCandidates = c.dripCandidates[:0]
 	c.flow = &flowState{
 		f:       ContinuousFlow{Since: l.at, Last: l.at, Pulses: l.pulses, Litres: l.litres()},
 		secPerL: run,
@@ -472,7 +472,7 @@ func (c *Consumer) advance(ev []Event, t time.Time) []Event {
 	if t.After(c.now) {
 		c.now = t
 	}
-	if p := c.pend; p != nil && p.long && !c.now.Before(p.at.Add(c.tu.drawEnd)) {
+	if p := c.waitingLitre; p != nil && p.long && !c.now.Before(p.at.Add(c.tu.drawEnd)) {
 		ev = c.settle(ev, true, p.closed) // long-closed, and no litre followed
 	}
 	var drawAt, flowAt time.Time

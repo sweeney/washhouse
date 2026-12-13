@@ -7,7 +7,7 @@
 // the inputs: tanktemp's sweep timestamps, the programmer's switch times, the
 // boiler-room climate readings and the meter's draw times (and Tick, which
 // the caller drives). Feed inputs in arrival order; each call returns the
-// events it decided. Every threshold is in Config; none is in code.
+// events it decided. The thresholds are the package's tuning (defaultTuning).
 //
 // The rules, and where they come from:
 //   - power: the least-squares slope of the tank's energy over the last
@@ -461,18 +461,18 @@ type tankTrack struct {
 	seen      bool
 	at        time.Time // the latest sweep used
 	probesOK  bool      // it had enough usable probes
-	sig       uint64    // which probes the energy used
+	probeSet  uint64    // which probes the energy used
 	samples   []sample  // within PowerWindow of at, all with sig
 	power     *float64
 	powerFrom time.Time // the first sample the power used
 
-	decided  bool // heating is known (power has been judged since the tank was last unknown)
-	heating  bool
-	state    State
-	source   Source
-	lastEval time.Time // when state was last settled
-	reported bool      // heating, as the last events said
-	episode  Source    // the heating episode's latest source
+	heatingKnown    bool // heating is known (power has been judged since the tank was last unknown)
+	heating         bool
+	state           State
+	source          Source
+	lastEval        time.Time // when state was last settled
+	heatingReported bool      // heating, as the last events said
+	heatingSource   Source    // the heating episode's latest source
 
 	// The loss fit: a forgetting weighted mean of loss/ΔT samples, each
 	// weighted by its hours, seeded with the prior's hours.
@@ -560,10 +560,10 @@ func (t *Tracker) Sweep(sw tank.Sweep) ([]Event, error) {
 	tk.at = sw.At
 	kwh, meanC, sig, ok := t.energy(sw)
 	tk.probesOK = ok
-	if !ok || sig != tk.sig {
+	if !ok || sig != tk.probeSet {
 		tk.samples = tk.samples[:0]
 	}
-	tk.sig = sig
+	tk.probeSet = sig
 	if ok {
 		tk.samples = append(tk.samples, sample{at: sw.At, kwh: kwh, meanC: meanC})
 	}
@@ -678,7 +678,7 @@ func (t *Tracker) judgeAfterDraw(tk *tankTrack, at time.Time) {
 		}
 	}
 	if p, ok := slope(ss, t.cfg.PowerMinSamples, t.cfg.PowerMinSpan); ok && p >= t.cfg.HeatingOnAfterDrawKW {
-		tk.heating, tk.decided = true, true
+		tk.heating, tk.heatingKnown = true, true
 	}
 }
 
@@ -691,7 +691,7 @@ func (t *Tracker) judge(tk *tankTrack) {
 	} else {
 		tk.heating = p >= t.cfg.HeatingOnKW
 	}
-	tk.decided = true
+	tk.heatingKnown = true
 }
 
 // stale says whether tk's input is too old or too thin to know anything.
@@ -702,24 +702,24 @@ func (t *Tracker) stale(tk *tankTrack, at time.Time) bool {
 // evaluate settles tk's state at at and appends the events its change
 // makes.
 func (t *Tracker) evaluate(ev []Event, tk *tankTrack, at time.Time) []Event {
-	wasHeating, prev, prevSource := tk.reported, tk.state, tk.source
+	wasHeating, prev, prevSource := tk.heatingReported, tk.state, tk.source
 	state, source := StateUnknown, SourceNone
 	switch {
 	case t.stale(tk, at):
-		tk.decided, tk.heating = false, false
+		tk.heatingKnown, tk.heating = false, false
 	case t.drawing(at):
 		// The heating decision holds through a draw: its loss swamps the
 		// power, and is judged again once the window is clear of it.
 		state = StateDrawing
-	case !tk.decided:
+	case !tk.heatingKnown:
 	case tk.heating:
 		state, source = StateHeating, t.source(at)
 	default:
 		state = StateCooling
 	}
-	tk.state, tk.source, tk.lastEval, tk.reported = state, source, at, tk.heating
+	tk.state, tk.source, tk.lastEval, tk.heatingReported = state, source, at, tk.heating
 	if state == StateHeating {
-		tk.episode = source
+		tk.heatingSource = source
 	}
 	switch {
 	case state != StateCooling:
@@ -735,8 +735,8 @@ func (t *Tracker) evaluate(ev []Event, tk *tankTrack, at time.Time) []Event {
 	case tk.heating && !wasHeating:
 		ev = append(ev, Event{Type: EventHeatingStarted, DeviceID: tk.cfg.DeviceID, At: at, State: state, Prev: prev, Source: source, PowerKW: power})
 	case !tk.heating && wasHeating:
-		ev = append(ev, Event{Type: EventHeatingEnded, DeviceID: tk.cfg.DeviceID, At: at, State: state, Prev: prev, Source: tk.episode, PowerKW: power})
-		tk.episode = SourceNone
+		ev = append(ev, Event{Type: EventHeatingEnded, DeviceID: tk.cfg.DeviceID, At: at, State: state, Prev: prev, Source: tk.heatingSource, PowerKW: power})
+		tk.heatingSource = SourceNone
 	}
 	return ev
 }
@@ -857,7 +857,7 @@ func (t *Tracker) ExpireStale(at time.Time) []Event {
 // judgement is tk's heating decision as of its last evaluation.
 func judgement(tk *tankTrack) State {
 	switch {
-	case !tk.decided:
+	case !tk.heatingKnown:
 		return StateUnknown
 	case tk.heating:
 		return StateHeating

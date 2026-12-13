@@ -54,7 +54,7 @@
 //     one that completed the run were already given as one-litre draws:
 //     a draw is never taken back.
 //
-// Every threshold is in Config; none is in code.
+// The thresholds are the package's tuning (defaultTuning).
 package meter
 
 import (
