@@ -68,9 +68,6 @@ func TestExampleConfigIsThePlans(t *testing.T) {
 	if fc.AmbientTopic != "house/state/devices/climate_groundfloor_boiler-room" {
 		t.Errorf("ambient topic %q", fc.AmbientTopic)
 	}
-	if got, want := fc.Fresh(), (Freshness{Ahead: 90 * time.Second, Stale: 90 * time.Second, Silence: 2 * time.Minute}); got != want {
-		t.Errorf("freshness %+v, want %+v", got, want)
-	}
 }
 
 func TestConfigIsStrict(t *testing.T) {
@@ -100,10 +97,6 @@ func TestConfigIsStrict(t *testing.T) {
 		{"missing outlet split", `"outlet_split": 0.89,`, ``, "outlet_split"},
 		{"split not summing to 1", `"outlet_split": 0.89,`, `"outlet_split": 0.8,`, "OutletSplit"},
 		{"no middle probe", `{"position": "middle", "role": "bulk", "height_mm": 825},`, ``, "cold-layer check"},
-		{"missing freshness", `"silence": "2m"`, `"silence_x": "2m"`, "silence"},
-		{"no silence", `"silence": "2m"`, `"silence": "0s"`, "silence"},
-		{"no ahead", `"ahead": "90s"`, `"ahead": "0s"`, "ahead"},
-		{"negative stale", `"stale": "90s"`, `"stale": "-1s"`, "stale"},
 		{"a key now in code", `"bath_min_litres": 20,`, `"bath_min_litres": 20, "draw_end": "60s",`, "draw_end"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

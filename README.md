@@ -34,7 +34,7 @@ config service, and writes its history to Influx; deploying it is next.
 | `internal/httpapi` | The HTTP API and its spec (`openapi.yaml`), which a test checks against every response over every fixture. |
 | `deploy/` | Setting up the host and deploying to it (below); the unit, `washhouse.service`. |
 | `deploy/config.example.yaml` | The service's local config: the broker, HTTP, the topics, where the behaviour document is (the config service, read with identity client credentials), the site, and Influx. |
-| `testdata/behaviour.example.json` | The behaviour document (cylinders, meter rules, thresholds) with the plan's values: the shape of the `washhouse` namespace. |
+| `testdata/behaviour.example.json` | The behaviour document (the cylinders and their probes, the meter, the room sensor, what makes a bath or a shower, when hot water is low) with the plan's values: the shape of the `washhouse` namespace. |
 
 ## Development
 
@@ -96,7 +96,7 @@ state asked for before the first input. Switch `http.audience` to
 |---|---|
 | `GET /api/v1/state` | The system's state: `{base}/state`'s payload, byte for byte (503 before the first input). |
 | `GET /api/v1/tanks/{id}` | One tank: `{base}/tank/{id}`'s payload. |
-| `GET /api/v1/draws` | Recent draws, newest first, each its `draw_ended` and `draw_balanced` events (`balanced` is `null` until it comes); at most `recent_draws`, kept across a reload. A draw cut by a restart or a reload has no `draw_ended`, so it is never listed. |
+| `GET /api/v1/draws` | Recent draws, newest first, each its `draw_ended` and `draw_balanced` events (`balanced` is `null` until it comes); at most 50, kept across a reload. A draw cut by a restart or a reload has no `draw_ended`, so it is never listed. |
 | `GET /api/v1/model` | The running behaviour document and when it was applied. |
 
 ```
@@ -131,10 +131,10 @@ its `fault` says since when and why, with tanktemp's error codes, and its
 state is `unknown` at once. The house's totals stay `null`; `partial`
 gives what the other cylinder holds, a lower bound, and `low_hot_water` is
 `false` from it when that alone clears the threshold and margin. After
-`tank_fault_after` (5 min) it sends `tank_lost`, logs it once, and
+5 min blind it sends `tank_lost`, logs it once, and
 `/healthz` is degraded, naming the cylinder, since when and why (its
 `tanks` lists each cylinder's probes, fault and `lost_since`); after
-`tank_restore_after` (2 min) of good sweeps, `tank_restored` and one log
+2 min of good sweeps, `tank_restored` and one log
 line. The `fault` holds until then (with `lost_at` once lost, the
 retained record of `tank_lost` for a consumer that starts mid-fault), so
 it never flaps while the cylinder is being read again. The blind sweeps themselves are not feed errors and aren't logged

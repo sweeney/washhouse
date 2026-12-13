@@ -546,8 +546,8 @@ func TestReloadUnchangedKeepsTheEngine(t *testing.T) {
 	}
 }
 
-// A changed document rebuilds the engine (a restart, for consumers) and
-// the gate, and keeps event time.
+// A changed document rebuilds the engine (a restart, for consumers), and
+// keeps event time.
 func TestReloadChangedRebuilds(t *testing.T) {
 	s, fake, c := newTestService(t, "water/hot")
 	c.t = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -559,20 +559,13 @@ func TestReloadChangedRebuilds(t *testing.T) {
 	if lastEvent.IsZero() {
 		t.Fatal("no event time")
 	}
-	d := exampleDoc(t, replace(`"freshness": {"ahead": "90s", "stale": "90s", "silence": "2m"}`,
-		`"freshness": {"ahead": "60s", "stale": "90s", "silence": "5m"}`))
+	d := exampleDoc(t, aChange)
 	changed, err := s.apply(d)
 	if err != nil || !changed {
 		t.Fatalf("changed %v, err %v", changed, err)
 	}
-	if s.eng == eng || s.gate.Ahead != time.Minute || s.silence() != 5*time.Minute {
-		t.Errorf("engine rebuilt %v, gate %+v, silence %v", s.eng != eng, s.gate, s.silence())
-	}
-	s.mu.Lock()
-	s.h.lastReceived, s.h.lastTanktemp = c.t, c.t
-	s.mu.Unlock()
-	if r := s.report(true, c.t.Add(3*time.Minute)); r.Status != "ok" {
-		t.Errorf("/healthz judges the silence by the old document: %s %q", r.Status, r.Detail)
+	if s.eng == eng {
+		t.Error("the engine wasn't rebuilt")
 	}
 	if s.lastEvent != lastEvent {
 		t.Errorf("event time %v, was %v", s.lastEvent, lastEvent)
@@ -1203,4 +1196,18 @@ func TestReloadKeepsTheCreep(t *testing.T) {
 			t.Errorf("after the reload: %d draw_started, %d continuous_flow_started, flow %v L; want 1, 1, 4 L", len(d), len(f), l)
 		}
 	})
+}
+
+// The freshness rules in code: each above 0, stale longer than
+// tanktemp's 30 s sweep plus a sweep's length, and the service's gate and
+// silence are them.
+func TestDefaultTuning(t *testing.T) {
+	tu := defaultTuning
+	if tu.Ahead <= 0 || tu.Stale <= 45*time.Second || tu.Silence <= 0 {
+		t.Errorf("tuning %+v", tu)
+	}
+	s, _, _ := newTestService(t, "water/hot")
+	if s.gate.Ahead != tu.Ahead || s.gate.Stale != tu.Stale || s.silence() != tu.Silence {
+		t.Errorf("gate %+v, silence %v; want the tuning %+v", s.gate, s.silence(), tu)
+	}
 }

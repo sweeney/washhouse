@@ -17,7 +17,6 @@ import (
 	"github.com/sweeney/common/lifecycle"
 	"github.com/sweeney/common/mqttpub"
 	"github.com/sweeney/common/wire/washhouse"
-	"github.com/sweeney/washhouse/internal/behaviour"
 	"github.com/sweeney/washhouse/internal/engine"
 	"github.com/sweeney/washhouse/internal/httpapi"
 	"github.com/sweeney/washhouse/internal/ingest"
@@ -78,12 +77,25 @@ type service struct {
 	appliedAt    time.Time // wall clock: when the running document was applied
 }
 
+// tuning is the service's freshness rules. Ahead and Stale are
+// ingest.Gate's: a dated input more than Ahead ahead of the clock, or more
+// than Stale behind it, is refused. Stale must exceed tanktemp's 30 s
+// sweep interval plus a sweep's length, or a current retained sweep is
+// refused; 90 s is three sweeps. After Silence with no dated tanktemp
+// input, the service moves event time on by its own clock: four missed
+// sweeps.
+type tuning struct {
+	Ahead, Stale, Silence time.Duration
+}
+
+var defaultTuning = tuning{Ahead: 90 * time.Second, Stale: 90 * time.Second, Silence: 2 * time.Minute}
+
 // running is what a behaviour document makes: the engine and everything
 // else a reload replaces.
 type running struct {
 	raw   []byte
 	gate  ingest.Gate
-	fresh behaviour.Freshness
+	fresh tuning
 	eng   *engine.Engine
 	pub   *publish.Publisher
 	tanks []string
@@ -160,7 +172,7 @@ func (s *service) build(d document) (running, error) {
 	if err != nil {
 		return running{}, err
 	}
-	fr := d.bc.Fresh()
+	fr := defaultTuning
 	r := running{raw: d.raw, gate: ingest.Gate{Ahead: fr.Ahead, Stale: fr.Stale}, fresh: fr, eng: eng, pub: pub}
 	for _, t := range d.ec.Tanks {
 		r.tanks = append(r.tanks, t.DeviceID)

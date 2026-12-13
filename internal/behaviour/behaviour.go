@@ -39,48 +39,11 @@ type Config struct {
 	AmbientTopic       string       `json:"ambient_topic"`
 	LowHotWaterL       float64      `json:"low_hot_water_l"`
 	LowHotWaterMarginL float64      `json:"low_hot_water_margin_l"`
-	Freshness          freshFile    `json:"freshness"`
 	ColdC              float64      `json:"cold_c"`
 	Vessel             vesselFile   `json:"vessel"`
 	Estimate           estimateFile `json:"estimate"`
 	Tanks              []tankFile   `json:"tanks"`
 	Meter              meterFile    `json:"meter"`
-}
-
-// freshFile is the service's freshness rules (internal/ingest's Gate, and
-// how long without an input before event time moves on by the clock).
-type freshFile struct {
-	Ahead   duration `json:"ahead"`
-	Stale   duration `json:"stale"`
-	Silence duration `json:"silence"`
-}
-
-// Freshness is the service's freshness rules: Ahead and Stale are
-// ingest.Gate's (Stale must exceed tanktemp's sweep interval plus a
-// sweep's length, or a current retained sweep is refused); after Silence
-// with no dated tanktemp input, the service moves event time on by its own
-// clock.
-type Freshness struct {
-	Ahead, Stale, Silence time.Duration
-}
-
-// Fresh is fc's freshness rules.
-func (fc Config) Fresh() Freshness {
-	return Freshness{Ahead: time.Duration(fc.Freshness.Ahead), Stale: time.Duration(fc.Freshness.Stale),
-		Silence: time.Duration(fc.Freshness.Silence)}
-}
-
-// validate refuses a rule that isn't more than 0.
-func (f Freshness) validate() error {
-	for _, x := range []struct {
-		name string
-		d    time.Duration
-	}{{"ahead", f.Ahead}, {"stale", f.Stale}, {"silence", f.Silence}} {
-		if x.d <= 0 {
-			return fmt.Errorf("freshness.%s is %v; it must be more than 0", x.name, x.d)
-		}
-	}
-	return nil
 }
 
 type vesselFile struct {
@@ -150,9 +113,6 @@ func Load(r io.Reader) (Config, engine.Config, error) {
 	}
 	ec, err := fc.Engine()
 	if err != nil {
-		return Config{}, engine.Config{}, fmt.Errorf("config: %w", err)
-	}
-	if err := fc.Fresh().validate(); err != nil {
 		return Config{}, engine.Config{}, fmt.Errorf("config: %w", err)
 	}
 	return fc, ec, nil

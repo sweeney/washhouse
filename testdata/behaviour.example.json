@@ -2,7 +2,6 @@
   "ambient_topic": "house/state/devices/climate_groundfloor_boiler-room",
   "low_hot_water_l": 30,
   "low_hot_water_margin_l": 10,
-  "freshness": {"ahead": "90s", "stale": "90s", "silence": "2m"},
   "cold_c": 10,
   "vessel": {
     "capacity_l": 200,
