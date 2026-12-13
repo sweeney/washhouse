@@ -21,17 +21,20 @@ writes them: `RECEIVE-TIME TOPIC PAYLOAD`, the payload one line of JSON.
 - **Prelude.** The first lines, all stamped `2001-01-01T00:00:00+0000`, are
   each kept topic's last message before the start, in the order they were
   received: what a consumer connecting at the start would know. That
-  includes topics the broker doesn't retain (boiler events, the boiler-room
-  climate); their payload timestamps say how old they are.
+  includes topics the broker doesn't retain (boiler events); their payload
+  timestamps say how old they are.
 - **Retained replays dropped.** A topic and payload seen before (the broker
   replaying retained messages when the recorder reconnected) appears once.
 - **Topics kept:** `water/hot/tanktemp/` `status`, `meter` and
   `+/state` (under `energy/hot_water/` in the older watch48b recording), `energy/boiler/sensor/events`,
   `energy/boiler/sensor/system` (a heartbeat keeps only
   `status.{event,ch,hw,ready,timestamp}`, a system event only
-  `system.{timestamp,event,reason,source}`), and
-  `zigbee2mqtt/climate_groundfloor_boiler-room` reduced to `humidity` and
-  `temperature`. Nothing else: no statehouse topics, no network details.
+  `system.{timestamp,event,reason,source}`), and statehouse's device
+  message for the boiler-room climate sensor
+  (`house/state/devices/climate_groundfloor_boiler-room`) reduced to
+  `availability` and `latest.{temperature_c,last_seen,stale}`. Nothing
+  else: no other statehouse topics, no names or radio addresses, no network
+  details.
   tanktemp's state, status and meter keep only the keys in its WIRE.md, and
   boiler events only `boiler.{timestamp,event,ch.state,hw.state}`; any other
   key is dropped, and each cut reports how many. tanktemp's `version` reads
@@ -52,15 +55,15 @@ meter_audit's segments (a draw ends after a minute with no litre).
 | Fixture | Length | Size | Metered | What it shows |
 |---|---|---|---|---|
 | `shower-layered` | 55 min | 23 KB | 72 L | The 50 L shower from a well-layered tank, then the 15 L draw after it |
-| `bath-in-reheat` | 27.5 min | 15 KB | 82 L | The 72 L bath during an HW reheat, taps before it |
+| `bath-in-reheat` | 27.5 min | 16 KB | 82 L | The 72 L bath during an HW reheat, taps before it |
 | `bath-87` | 37.5 min | 22 KB | 106 L | The 87 L bath (also during that reheat), taps after |
-| `taps-small` | 69.5 min | 21 KB | 9 L | Five 1–4 L tap draws in a CH-only spell |
-| `creep-evening` | 2 h 35 min | 47 KB | 28 L | Creep: lone litres with the reed closed for minutes, among taps |
-| `quiet-night` | 7 h 47 min | 53 KB | 0 L | A metered night with no draws |
-| `reheat-morning` | 80 min | 19 KB | 3 L | An HW + CH reheat from HW_ON to HW_OFF |
+| `taps-small` | 69.5 min | 22 KB | 9 L | Five 1–4 L tap draws in a CH-only spell |
+| `creep-evening` | 2 h 35 min | 48 KB | 28 L | Creep: lone litres with the reed closed for minutes, among taps |
+| `quiet-night` | 7 h 47 min | 55 KB | 0 L | A metered night with no draws |
+| `reheat-morning` | 80 min | 20 KB | 3 L | An HW + CH reheat from HW_ON to HW_OFF |
 | `ch-only-right-reheat` | 64 min | 8 KB | no meter | CH-only spell heating the right tank (probe-only) |
-| `ch-only-no-heat` | 2 h 3.5 min | 24 KB | 8 L | A CH-only spell that heats neither tank |
-| `night-loop-stopped` | 7 h 15 min | 51 KB | 0 L | A metered night with no draws while air had stopped the right tank's return loop (its loss about 5 W/K, like the left); ends at the morning HW_ON |
+| `ch-only-no-heat` | 2 h 3.5 min | 25 KB | 8 L | A CH-only spell that heats neither tank |
+| `night-loop-stopped` | 7 h 15 min | 54 KB | 0 L | A metered night with no draws while air had stopped the right tank's return loop (its loss about 5 W/K, like the left); ends at the morning HW_ON |
 | `right-bus-lost` | 46 h 54 min | 410 KB | 363 L | The right tank's whole probe bus failing (a jumper lead worked loose on the Pi) and, 46 h later, reseated: one cylinder blind |
 
 ### shower-layered

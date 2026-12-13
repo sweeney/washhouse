@@ -3,7 +3,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE"
-python3 -m unittest -q smoke_test meter_audit_test
+python3 -m unittest -q smoke_test meter_audit_test wirediff_test
 # The Go meter consumer's parity scenarios must be what meter_audit.py says
 # today: regenerate them and compare (python3 tools/meter_scenarios.py to fix).
 SCEN=$(mktemp -d)

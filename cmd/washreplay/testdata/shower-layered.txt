@@ -1,4 +1,5 @@
-2001-01-01T00:00:00.000Z state unknown since=- stored=- usable_l40=- usable_l40_low=- low_hot_water=- hw=off ch=off ambient=25.7 draw=- meter=- creep=false | hot_water_cylinder_left unknown src=- kwh=- mean=- top=- usable=- power=- ua=4.0 | hot_water_cylinder_right unknown src=- kwh=- mean=- top=- usable=- power=- ua=17.0
+2000-12-31T23:54:45.000Z state unknown since=- stored=- usable_l40=- usable_l40_low=- low_hot_water=- hw=off ch=off ambient=- draw=- meter=- creep=false | hot_water_cylinder_left unknown src=- kwh=- mean=- top=- usable=- power=- ua=4.0 | hot_water_cylinder_right unknown src=- kwh=- mean=- top=- usable=- power=- ua=17.0
+2001-01-01T00:00:13.000Z state unknown since=- stored=22.63 usable_l40=614.0 usable_l40_low=521.9 low_hot_water=off hw=off ch=off ambient=25.7 draw=- meter=0 creep=false | hot_water_cylinder_left unknown src=- kwh=11.51 mean=59.5 top=66.0 usable=312.8 power=- ua=4.0 | hot_water_cylinder_right unknown src=- kwh=11.12 mean=57.8 top=63.5 usable=301.3 power=- ua=17.0
 2001-01-01T00:01:22.208Z draw_started id=20001231T235443Z-15 started=2001-01-01T00:01:22.208Z litres=1 flow=- kind=tap
 2001-01-01T00:01:22.208Z tank_state_changed tank=hot_water_cylinder_left unknown->drawing source=- power=-
 2001-01-01T00:01:22.208Z tank_state_changed tank=hot_water_cylinder_right unknown->drawing source=- power=-
@@ -24,7 +25,7 @@
 2001-01-01T00:18:54.000Z system_state_changed drawing->unknown
 2001-01-01T00:19:54.000Z tank_state_changed tank=hot_water_cylinder_left drawing->unknown source=- power=-
 2001-01-01T00:19:54.000Z tank_state_changed tank=hot_water_cylinder_right drawing->unknown source=- power=-
-2001-01-01T00:20:04.000Z state unknown since=2001-01-01T00:18:54.000Z stored=19.45 usable_l40=514.0 usable_l40_low=436.9 low_hot_water=off hw=off ch=off ambient=25.7 draw=- meter=56 creep=false | hot_water_cylinder_left unknown src=- kwh=10.65 mean=55.8 top=63.3 usable=289.5 power=- ua=4.0 | hot_water_cylinder_right unknown src=- kwh=8.80 mean=47.8 top=61.3 usable=224.5 power=- ua=17.0
+2001-01-01T00:20:04.000Z state unknown since=2001-01-01T00:18:54.000Z stored=19.45 usable_l40=514.0 usable_l40_low=436.9 low_hot_water=off hw=off ch=off ambient=- draw=- meter=56 creep=false | hot_water_cylinder_left unknown src=- kwh=10.65 mean=55.8 top=63.3 usable=289.5 power=- ua=4.0 | hot_water_cylinder_right unknown src=- kwh=8.80 mean=47.8 top=61.3 usable=224.5 power=- ua=17.0
 2001-01-01T00:25:54.000Z draw_balanced id=20001231T235443Z-76 ended=2001-01-01T00:17:46.608Z shares=hot_water_cylinder_left:0.11,hot_water_cylinder_right:0.89 outlet=62.3 inlet_drop=24.5 energy=2.92 hb=48.0 reliable=true reasons=- masked=false
 2001-01-01T00:30:03.000Z state unknown since=2001-01-01T00:18:54.000Z stored=18.87 usable_l40=492.5 usable_l40_low=418.6 low_hot_water=off hw=off ch=off ambient=25.6 draw=- meter=56 creep=false | hot_water_cylinder_left unknown src=- kwh=10.81 mean=56.5 top=63.2 usable=292.0 power=- ua=4.0 | hot_water_cylinder_right unknown src=- kwh=8.06 mean=44.7 top=60.2 usable=200.5 power=- ua=17.0
 2001-01-01T00:34:08.688Z draw_started id=20001231T235443Z-307 started=2001-01-01T00:34:08.688Z litres=1 flow=- kind=tap

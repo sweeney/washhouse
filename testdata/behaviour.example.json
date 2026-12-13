@@ -1,5 +1,5 @@
 {
-  "ambient_topic": "zigbee2mqtt/climate_groundfloor_boiler-room",
+  "ambient_topic": "house/state/devices/climate_groundfloor_boiler-room",
   "low_hot_water_l": 60,
   "low_hot_water_margin_l": 10,
   "cold_on_k": 3,

@@ -82,7 +82,7 @@ func TestExampleConfigIsThePlans(t *testing.T) {
 	if want := planConfig(); !reflect.DeepEqual(got, want) {
 		t.Errorf("example config\n got %+v\nwant %+v", got, want)
 	}
-	if fc.AmbientTopic != "zigbee2mqtt/climate_groundfloor_boiler-room" {
+	if fc.AmbientTopic != "house/state/devices/climate_groundfloor_boiler-room" {
 		t.Errorf("ambient topic %q", fc.AmbientTopic)
 	}
 	if got, want := fc.Fresh(), (Freshness{Ahead: 90 * time.Second, Stale: 90 * time.Second, Silence: 2 * time.Minute}); got != want {

@@ -27,7 +27,7 @@ import (
 
 const (
 	fixtureDir   = "../../testdata/fixtures"
-	ambientTopic = "zigbee2mqtt/climate_groundfloor_boiler-room"
+	ambientTopic = "house/state/devices/climate_groundfloor_boiler-room"
 )
 
 var allFixtures = []string{"shower-layered", "bath-in-reheat", "bath-87", "taps-small", "creep-evening",

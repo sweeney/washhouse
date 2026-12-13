@@ -19,7 +19,7 @@ import (
 
 const (
 	fixtureDir   = "../../testdata/fixtures"
-	ambientTopic = "zigbee2mqtt/climate_groundfloor_boiler-room"
+	ambientTopic = "house/state/devices/climate_groundfloor_boiler-room"
 )
 
 // snap is a tank's status just after one of its sweeps.

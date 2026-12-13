@@ -133,7 +133,7 @@ func TestCheckBehaviour(t *testing.T) {
 	if code := realMain([]string{"-check-behaviour", behaviourExample}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
-	if want := behaviourExample + ": ok: 2 tanks (hot_water_cylinder_left, hot_water_cylinder_right), meter hot_water_meter, room zigbee2mqtt/climate_groundfloor_boiler-room\n"; out.String() != want {
+	if want := behaviourExample + ": ok: 2 tanks (hot_water_cylinder_left, hot_water_cylinder_right), meter hot_water_meter, room house/state/devices/climate_groundfloor_boiler-room\n"; out.String() != want {
 		t.Errorf("got  %q\nwant %q", out.String(), want)
 	}
 	bad := filepath.Join(t.TempDir(), "behaviour.json")

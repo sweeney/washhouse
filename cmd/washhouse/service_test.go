@@ -62,6 +62,16 @@ func readLines(t *testing.T, path string) []line {
 	return out
 }
 
+// roomTopic is the example document's room topic.
+const roomTopic = "house/state/devices/climate_groundfloor_boiler-room"
+
+// roomReading is statehouse's device message for the room, seen at at.
+func roomReading(at time.Time, c float64) mqttpub.Received {
+	p := fmt.Sprintf(`{"availability":"online","latest":{"temperature_c":%g,"last_seen":%q,"stale":false}}`,
+		c, at.UTC().Format(time.RFC3339Nano))
+	return mqttpub.Received{Topic: roomTopic, Payload: []byte(p)}
+}
+
 // clock is the wall clock, set by hand.
 type clock struct{ t time.Time }
 
@@ -276,7 +286,7 @@ func TestSubscribesToTheSources(t *testing.T) {
 	}
 	got := strings.Join(fake.Subscriptions(), " ")
 	want := "water/hot/tanktemp/+/state water/hot/tanktemp/status water/hot/tanktemp/meter " +
-		"energy/boiler/sensor/events energy/boiler/sensor/system zigbee2mqtt/climate_groundfloor_boiler-room"
+		"energy/boiler/sensor/events energy/boiler/sensor/system house/state/devices/climate_groundfloor_boiler-room"
 	if got != want {
 		t.Errorf("subscriptions\n got %s\nwant %s", got, want)
 	}
@@ -419,8 +429,11 @@ func TestRoomReadingsDoNotHideTanktempsSilence(t *testing.T) {
 	stopped := c.t
 	for at := 90 * time.Second; at <= time.Hour; at += 90 * time.Second {
 		c.t = stopped.Add(at)
-		s.handle(mqttpub.Received{Topic: "zigbee2mqtt/climate_groundfloor_boiler-room", Payload: []byte(`{"temperature":20}`)})
+		s.handle(roomReading(c.t, 20))
 		s.tick()
+	}
+	if a := s.eng.State().AmbientC; a == nil || *a != 20 {
+		t.Fatalf("the room readings weren't read: ambient %v", a)
 	}
 	var ended bool
 	for _, m := range fake.Snapshot()[n:] {
@@ -474,7 +487,10 @@ func TestUnsyncedSweepsDoNotHideTanktempsSilence(t *testing.T) {
 func TestTanktempNeverHeardStillTicks(t *testing.T) {
 	s, fake, c := newTestService(t, "water/hot")
 	c.t = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
-	s.handle(mqttpub.Received{Topic: "zigbee2mqtt/climate_groundfloor_boiler-room", Payload: []byte(`{"temperature":20}`)})
+	s.handle(roomReading(c.t, 20))
+	if a := s.eng.State().AmbientC; a == nil || *a != 20 {
+		t.Fatalf("the room reading wasn't read: ambient %v", a)
+	}
 	c.t = c.t.Add(time.Hour)
 	s.tick()
 	m, ok := fake.Find("water/hot/state")
@@ -572,7 +588,7 @@ func bytesEqual(a, b []byte) bool { return string(a) == string(b) }
 func TestReloadRefusesAnAmbientChange(t *testing.T) {
 	s, _, _ := newTestService(t, "water/hot")
 	eng, raw := s.eng, s.raw
-	d := exampleDoc(t, replace(`"ambient_topic": "zigbee2mqtt/climate_groundfloor_boiler-room"`, `"ambient_topic": "zigbee2mqtt/elsewhere"`))
+	d := exampleDoc(t, replace(`"ambient_topic": "house/state/devices/climate_groundfloor_boiler-room"`, `"ambient_topic": "house/state/devices/elsewhere"`))
 	changed, err := s.apply(d)
 	if err == nil || !strings.Contains(err.Error(), "restart") || changed {
 		t.Fatalf("changed %v, err %v", changed, err)

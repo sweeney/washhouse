@@ -13,7 +13,7 @@ import (
 var live = Sources{
 	Tanktemp: []string{"water/hot/tanktemp"},
 	Boiler:   "energy/boiler/sensor",
-	Ambient:  "zigbee2mqtt/climate_room",
+	Ambient:  "house/state/devices/climate_room",
 }
 
 var now = time.Date(2001, 1, 1, 7, 0, 0, 0, time.UTC)
@@ -27,7 +27,7 @@ func TestFiltersCoverWhatDecodeReads(t *testing.T) {
 		"water/hot/tanktemp/meter",
 		"energy/boiler/sensor/events",
 		"energy/boiler/sensor/system",
-		"zigbee2mqtt/climate_room",
+		"house/state/devices/climate_room",
 	}
 	filters := live.Filters()
 	for _, topic := range read {
@@ -55,7 +55,7 @@ func TestNoAmbientNoAmbientFilter(t *testing.T) {
 	s := live
 	s.Ambient = ""
 	for _, f := range s.Filters() {
-		if f == "" || strings.Contains(f, "zigbee") {
+		if f == "" || strings.Contains(f, "climate_room") {
 			t.Errorf("filter %q", f)
 		}
 	}
@@ -126,8 +126,8 @@ func TestGate(t *testing.T) {
 		{"a retained boiler event, old", Msg{BoilerEvent: &boiler.Event{Timestamp: at(-time.Hour)}}, true, true},
 		{"a boiler system ahead", Msg{BoilerSystem: &boiler.System{Timestamp: at(time.Hour)}}, false, false},
 		{"the room", Msg{Ambient: &Ambient{At: now, TempC: 20}}, true, true},
-		{"the room via statehouse, dated", Msg{Ambient: &Ambient{At: at(-30 * time.Minute), TempC: 20, Dated: true}}, true, true},
-		{"the room via statehouse, ahead", Msg{Ambient: &Ambient{At: at(time.Hour), TempC: 20, Dated: true}}, false, false},
+		{"the room via statehouse, dated", Msg{Ambient: &Ambient{At: at(-30 * time.Minute), TempC: 20}}, true, true},
+		{"the room via statehouse, ahead", Msg{Ambient: &Ambient{At: at(time.Hour), TempC: 20}}, false, false},
 	} {
 		err := g.Admit(c.m, c.retained, now)
 		if (err == nil) != c.ok {
@@ -154,8 +154,10 @@ func TestDecodeRoutesByTopic(t *testing.T) {
 		got            func(Msg) bool
 	}{
 		{"energy/boiler/sensor/events", `{"boiler":{"timestamp":"2001-01-01T06:30:01Z","event":"HW_ON","ch":{"state":"ON"},"hw":{"state":"ON"}}}`, true, func(m Msg) bool { return m.BoilerEvent != nil }},
-		{"zigbee2mqtt/climate_room", `{"temperature":19.5,"humidity":50}`, true, func(m Msg) bool { return m.Ambient != nil && m.Ambient.TempC == 19.5 && m.Ambient.At.Equal(now) }},
-		{"zigbee2mqtt/climate_room", `{"humidity":50}`, false, nil},
+		{"house/state/devices/climate_room", `{"availability":"online","latest":{"temperature_c":19.5,"last_seen":"2001-01-01T06:59:30Z","stale":false}}`, true, func(m Msg) bool {
+			return m.Ambient != nil && m.Ambient.TempC == 19.5 && m.Ambient.At.Equal(now.Add(-30*time.Second))
+		}},
+		{"house/state/devices/climate_room", `{"temperature":19.5,"humidity":50}`, false, nil},
 		{"water/hot/tanktemp/a/b/state", `{}`, false, nil},
 		{"water/hot/tanktemp/other", `{}`, false, nil},
 		{"water/hot/state", `{}`, false, nil},
@@ -194,7 +196,7 @@ func TestDecodeStatehouseAmbient(t *testing.T) {
 	}
 	ls := `"` + seen.Format(time.RFC3339Nano) + `"`
 	m, ok, err := src.Decode(src.Ambient, msg("online", "24", ls, false), now)
-	if err != nil || !ok || m.Ambient == nil || m.Ambient.TempC != 24 || !m.Ambient.At.Equal(seen) || !m.Ambient.Dated {
+	if err != nil || !ok || m.Ambient == nil || m.Ambient.TempC != 24 || !m.Ambient.At.Equal(seen) {
 		t.Fatalf("a good reading: %+v %v %v; want 24 °C dated %v by last_seen", m.Ambient, ok, err, seen)
 	}
 	for name, b := range map[string][]byte{
@@ -227,9 +229,8 @@ func TestDecodeStatehouseAmbient(t *testing.T) {
 			t.Errorf("last_seen %s: %+v %v %v", x, m.Ambient, ok, err)
 		}
 	}
-	// zigbee2mqtt's own message still decodes (the fixtures carry it).
-	if m, ok, err := src.Decode(src.Ambient, []byte(`{"temperature":19.5,"humidity":50}`), now); err != nil || !ok ||
-		m.Ambient.TempC != 19.5 || !m.Ambient.At.Equal(now) || m.Ambient.Dated {
-		t.Errorf("a zigbee2mqtt message: %+v %v %v", m.Ambient, ok, err)
+	// zigbee2mqtt's own message is not statehouse's: no reading.
+	if m, ok, err := src.Decode(src.Ambient, []byte(`{"temperature":19.5,"humidity":50}`), now); err != nil || ok || m.Ambient != nil {
+		t.Errorf("a zigbee2mqtt message: %+v %v %v; want no reading, no error", m.Ambient, ok, err)
 	}
 }

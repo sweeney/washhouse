@@ -21,8 +21,7 @@ set -euo pipefail
 TOPICS=(
     'water/hot/#'                                   # tanktemp (probes, status, meter) and washhouse (state, tanks, events, status)
     'energy/boiler/#'                               # programmer HW/CH: events + system heartbeat
-    'zigbee2mqtt/climate_groundfloor_boiler-room'   # ambient for UA
-    'house/state/devices/climate_groundfloor_boiler-room'
+    'house/state/devices/climate_groundfloor_boiler-room'   # the boiler room, as washhouse reads it
     'house/state/devices/hot_water'                 # statehouse's view, before/after its changes
     'house/state/devices/central_heating'
     'house/state/devices/climate_weatherstation'    # outdoors: how cold weather drives heating and loss
