@@ -20,12 +20,18 @@ const (
 	right = "hot_water_cylinder_right"
 )
 
+// What package draw's tuning makes of a draw, as these tests read it: a
+// draw ends once every tank has a sweep a minute after its last litre,
+// waiting up to two minutes past that (ShareSettle + MaxSweepGap); below
+// 20 L its heat balance is unreliable (MinReliableLitres).
+const (
+	shareWait         = 3 * time.Minute
+	minReliableLitres = 20
+)
+
 // planConfig is the plan's values, copied from the other packages' test
 // helpers (each says where its values come from):
-//   - Meter: internal/meter's planConfig, plus UpdateEvery 60 s, which
-//     this package chose (meter's tests leave draw_updated off): statehouse
-//     refreshes a draw's expiry on it, and once a minute is plenty against
-//     its 30-minute safety.
+//   - Meter: internal/meter's planConfig.
 //   - Vessel and Estimate: internal/thermal's testEstimator (avail.py's
 //     STI 210, drawable from the cold inlet to the hot outlet).
 //   - Tanks: internal/tank's houseTanks.
@@ -84,17 +90,9 @@ func planConfig() Config {
 			},
 		},
 		Draw: draw.Config{
-			Tanks:             []string{left, right},
-			ColdC:             10,
-			KWhPerLitreK:      4.186 / 3600,
-			ShareSettle:       60 * time.Second,
-			BalanceSettle:     8 * time.Minute,
-			MaxSweepGap:       2 * time.Minute,
-			MinReliableLitres: 20,
-			GainKWh:           0.05,
-			ThermoclineC:      40,
-			Gaps:              []draw.Gap{{Low: "lower", High: "middle"}},
-			OutletSplit:       []float64{0.11, 0.89},
+			Tanks:       []string{left, right},
+			ColdC:       10,
+			OutletSplit: []float64{0.11, 0.89},
 		},
 		OutletSplit:            []float64{0.11, 0.89},
 		LowHotWaterL:           60,

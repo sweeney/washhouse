@@ -4,54 +4,19 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 )
 
-// Config holds every value attribution uses. It has no defaults: the values
-// come from washhouse's config, and Validate refuses a zero where one makes
-// no sense.
+// Config is the house's: its cylinders, the mains temperature and the
+// pipework's split. It has no defaults.
 type Config struct {
 	// Tanks: the cylinders' device IDs, in the order attributions list
 	// them. Every draw is attributed over all of them.
 	Tanks []string
-	// ColdC: the mains temperature, T_cold (10 °C). A litre from a tank's
-	// outlet carries KWhPerLitreK × (outlet peak − ColdC).
+	// ColdC: the mains temperature, T_cold. A litre from a tank's outlet
+	// carries estimate.KWhPerLitreK × (outlet peak − ColdC).
 	ColdC float64
-	// KWhPerLitreK: water's heat capacity, c (4.186/3600 kWh per L·K).
-	KWhPerLitreK float64
-	// ShareSettle: the share sweep is each tank's first sweep at or after
-	// the last litre + ShareSettle (60 s): long enough for the probes' 1–43
-	// s lag. Outlet peaks and inlet drops come from it, the draw's end is
-	// given once every tank has it (StageEnded), and the shares fall back
-	// to it when the balance sweep is cut short (shares_early).
-	ShareSettle time.Duration
-	// BalanceSettle: the balance sweep is each tank's first sweep at or
-	// after the last litre + BalanceSettle (8 min), at least ShareSettle.
-	// The shares, the energy used and the heat-balance volume come from
-	// it: the right tank's lower probe keeps falling for minutes after a
-	// big draw, so the heat lost reads short (and the split wrong) until
-	// then.
-	BalanceSettle time.Duration
-	// MaxSweepGap: a tank whose before sweep is older than this before the
-	// first litre, or whose share or balance sweep comes more than this
-	// after its target, is not reporting for that sweep (2 min: four
-	// missed 30 s sweeps). It also bounds how long a pending draw waits.
-	MaxSweepGap time.Duration
-	// MinReliableLitres: a heat balance on a smaller draw is unreliable
-	// (20 L: on 1–6 L draws it reads 3–5× too high, from the inlet probe's
-	// transient dip).
-	MinReliableLitres float64
-	// GainKWh: a tank whose stored energy rose by more than this across the
-	// draw (before sweep to balance sweep) gained heat, so a reheat masked
-	// the draw (0.05 kWh, about a litre's worth; 0 means any rise).
-	GainKWh float64
-	// ThermoclineC and Gaps: at the before sweep, a tank whose Low probe
-	// reads below ThermoclineC while its High probe reads at or above it
-	// has its cold layer between the two, where the profile can't see it
-	// move (T_min 40 °C; lower, 400 mm, to middle, 825 mm: a gap of about
-	// 71 L in the 460 mm bore). Every pair in Gaps is checked.
-	ThermoclineC float64
-	Gaps         []Gap
 	// OutletSplit: the fraction of every litre each tank gives through the
 	// merged outlet (the pipework's split, in Tanks order; summing to 1).
 	// When the shares are withheld (a reheat, or HW unknown, so the split
@@ -59,6 +24,66 @@ type Config struct {
 	// the heat balance weight the outlet peaks by this instead. The engine
 	// sets it from its own OutletSplit.
 	OutletSplit []float64
+}
+
+// tuning is which sweeps attribution reads and when it doubts them. Its
+// fields keep the names they had as config. The package doc gives the
+// evidence for each.
+type tuning struct {
+	// ShareSettle: the share sweep is each tank's first sweep at or after
+	// the last litre + ShareSettle: long enough for the probes' 1–43 s
+	// lag. Outlet peaks and inlet drops come from it, the draw's end is
+	// given once every tank has it (StageEnded), and the shares fall back
+	// to it when the balance sweep is cut short (shares_early).
+	ShareSettle time.Duration
+	// BalanceSettle: the balance sweep is each tank's first sweep at or
+	// after the last litre + BalanceSettle, at least ShareSettle. The
+	// shares, the energy used and the heat-balance volume come from it: a
+	// tank's lower probe keeps falling for minutes after a big draw, so the
+	// heat lost reads short (and the split wrong) until then.
+	BalanceSettle time.Duration
+	// MaxSweepGap: a tank whose before sweep is older than this before the
+	// first litre, or whose share or balance sweep comes more than this
+	// after its target, is not reporting for that sweep (four missed 30 s
+	// sweeps). It also bounds how long a pending draw waits.
+	MaxSweepGap time.Duration
+	// MinReliableLitres: a heat balance on a smaller draw is unreliable: on
+	// 1–6 L draws it reads 3–5× too high, from the inlet probe's transient
+	// dip.
+	MinReliableLitres float64
+	// GainKWh: a tank whose stored energy rose by more than this across the
+	// draw (before sweep to balance sweep) gained heat, so a reheat masked
+	// the draw: about a litre's worth; 0 would mean any rise.
+	GainKWh float64
+	// ThermoclineC and Gaps: at the before sweep, a tank whose Low probe
+	// reads below ThermoclineC while its High probe reads at or above it
+	// has its cold layer between the two, where the profile can't see it
+	// move (T_min, 40 °C; lower to middle is a gap of about 71 L in the
+	// 460 mm bore). Every pair in Gaps is checked, and every tank must have
+	// both probes of each (the engine checks that, through Gaps).
+	ThermoclineC float64
+	Gaps         []Gap
+}
+
+var defaultTuning = tuning{
+	ShareSettle:       60 * time.Second,
+	BalanceSettle:     8 * time.Minute,
+	MaxSweepGap:       2 * time.Minute,
+	MinReliableLitres: 20,
+	GainKWh:           0.05,
+	ThermoclineC:      40,
+	Gaps:              []Gap{{Low: "lower", High: "middle"}},
+}
+
+// Gaps is the probe pairs the cold-layer check reads: every tank needs
+// both probes of each.
+func Gaps() []Gap { return slices.Clone(defaultTuning.Gaps) }
+
+// settings is what attribution runs with: the house's config and the
+// tuning.
+type settings struct {
+	Config
+	tuning
 }
 
 // Gap names two probes by position (tanktemp's sensor positions, such as
@@ -69,8 +94,11 @@ type Gap struct {
 	Low, High string
 }
 
+// Validate reports the problems with c and the tuning, or nil.
+func (c Config) Validate() error { return settings{c, defaultTuning}.Validate() }
+
 // Validate reports the problems with c, or nil.
-func (c Config) Validate() error {
+func (c settings) Validate() error {
 	var errs []error
 	if len(c.Tanks) == 0 {
 		errs = append(errs, errors.New("no Tanks set: at least one tank is needed"))
@@ -93,9 +121,6 @@ func (c Config) Validate() error {
 		return true
 	}
 	finite("ColdC", c.ColdC)
-	if finite("KWhPerLitreK", c.KWhPerLitreK) && !(c.KWhPerLitreK > 0) {
-		errs = append(errs, fmt.Errorf("KWhPerLitreK %v: must be > 0", c.KWhPerLitreK))
-	}
 	if c.ShareSettle <= 0 {
 		errs = append(errs, fmt.Errorf("ShareSettle %v: must be > 0", c.ShareSettle))
 	}

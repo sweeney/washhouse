@@ -15,7 +15,7 @@ import (
 // window (as bigShower's), so a test without HW input isn't hw_unknown.
 func newAttributor(t *testing.T) *Attributor {
 	t.Helper()
-	a, err := New(testConfig())
+	a, err := newWithTuning(testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestAttributorBufferBounded(t *testing.T) {
 func TestNewRefusesBadConfig(t *testing.T) {
 	cfg := testConfig()
 	cfg.ShareSettle = 0
-	if _, err := New(cfg); err == nil {
+	if _, err := newWithTuning(cfg); err == nil {
 		t.Fatal("New took an invalid config")
 	}
 }

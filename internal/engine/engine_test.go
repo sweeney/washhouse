@@ -551,7 +551,7 @@ func TestDrawEndedThenBalanced(t *testing.T) {
 	if a := e.State().ActiveDraw; a == nil || a.DrawID != st[0].Draw.DrawID || a.LitresSoFar != 5 {
 		t.Fatalf("active %+v after the meter's end, want it held until draw_ended", a)
 	}
-	deadline := last.Add(c.Draw.ShareSettle + c.Draw.MaxSweepGap)
+	deadline := last.Add(shareWait)
 	if ev = e.Tick(deadline); len(ofType(ev, EventDrawEnded)) != 0 || e.State().ActiveDraw == nil {
 		t.Fatalf("draw_ended at the deadline itself")
 	}
@@ -571,7 +571,7 @@ func TestDrawEndedThenBalanced(t *testing.T) {
 	if n := len(ofType(ev, EventDrawBalanced)); n != 0 {
 		t.Errorf("draw_balanced with draw_ended: %d", n)
 	}
-	ev = e.Tick(last.Add(c.Draw.BalanceSettle + c.Draw.MaxSweepGap + time.Second))
+	ev = e.Tick(last.Add(e.attr.Settle() + time.Second))
 	bal := ofType(ev, EventDrawBalanced)
 	if len(bal) != 1 {
 		t.Fatalf("draw_balanced %d after the attribution's wait, want 1", len(bal))
@@ -648,8 +648,7 @@ func TestRecentIsARing(t *testing.T) {
 	// A draw ended but not yet balanced is in Recent without its balance.
 	at = at.Add(time.Hour)
 	m.draw(e, at, 2, 10*time.Second)
-	c := planConfig()
-	e.Tick(at.Add(10*time.Second + c.Draw.ShareSettle + c.Draw.MaxSweepGap + time.Second))
+	e.Tick(at.Add(10*time.Second + shareWait + time.Second))
 	if got := e.Recent(); len(got) != 2 || got[1].Litres != 2 || got[1].Balanced != nil {
 		t.Errorf("recent %+v, want the new draw last, unbalanced", got)
 	}

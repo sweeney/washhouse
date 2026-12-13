@@ -70,7 +70,7 @@ func houseTanks(t *testing.T) map[string]*tank.Tank {
 
 // replayFixture feeds a fixture through tank, meter and an Attributor with
 // cfg, and returns every attribution and every ended draw.
-func replayFixture(t *testing.T, name string, cfg Config) ([]Attribution, []meter.Draw) {
+func replayFixture(t *testing.T, name string, cfg settings) ([]Attribution, []meter.Draw) {
 	t.Helper()
 	msgs, err := replay.ReadFile(filepath.Join(fixtureDir, name+".log.gz"), replay.Options{})
 	if err != nil {
@@ -81,7 +81,7 @@ func replayFixture(t *testing.T, name string, cfg Config) ([]Attribution, []mete
 	if err != nil {
 		t.Fatal(err)
 	}
-	at, err := New(cfg)
+	at, err := newWithTuning(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

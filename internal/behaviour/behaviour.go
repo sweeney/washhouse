@@ -51,7 +51,6 @@ type Config struct {
 	Estimate               estimateFile `json:"estimate"`
 	Tanks                  []tankFile   `json:"tanks"`
 	Meter                  meterFile    `json:"meter"`
-	Draw                   drawFile     `json:"draw"`
 }
 
 // freshFile is the service's freshness rules (internal/ingest's Gate, and
@@ -126,22 +125,6 @@ type meterFile struct {
 	ShowerMinLitres      float64  `json:"shower_min_litres"`
 	ShowerMinDuration    duration `json:"shower_min_duration"`
 	ShowerMinFlowLPerMin float64  `json:"shower_min_flow_l_per_min"`
-}
-
-type drawFile struct {
-	ShareSettle       duration  `json:"share_settle"`
-	BalanceSettle     duration  `json:"balance_settle"`
-	MaxSweepGap       duration  `json:"max_sweep_gap"`
-	MinReliableLitres float64   `json:"min_reliable_litres"`
-	GainKWh           float64   `json:"gain_kwh"`
-	ThermoclineC      float64   `json:"thermocline_c"`
-	Gaps              []gapFile `json:"gaps"`
-}
-
-// gapFile is a thermocline gap: two probe positions, low below high.
-type gapFile struct {
-	Low  string `json:"low"`
-	High string `json:"high"`
 }
 
 // duration is a time.Duration written as a Go duration string.
@@ -337,14 +320,7 @@ func (fc Config) Engine() (engine.Config, error) {
 			DomeDepthMM: fc.Vessel.DomeDepthMM, Z0MM: fc.Vessel.Z0MM},
 		Estimate: estimate.Config{ColdC: fc.ColdC, DrawFromMM: fc.Estimate.DrawFromMM, DrawToMM: fc.Estimate.DrawToMM},
 		Draw: draw.Config{
-			ColdC:             fc.ColdC,
-			KWhPerLitreK:      estimate.KWhPerLitreK,
-			ShareSettle:       time.Duration(fc.Draw.ShareSettle),
-			BalanceSettle:     time.Duration(fc.Draw.BalanceSettle),
-			MaxSweepGap:       time.Duration(fc.Draw.MaxSweepGap),
-			MinReliableLitres: fc.Draw.MinReliableLitres,
-			GainKWh:           fc.Draw.GainKWh,
-			ThermoclineC:      fc.Draw.ThermoclineC,
+			ColdC: fc.ColdC,
 		},
 		LowHotWaterL:           fc.LowHotWaterL,
 		LowHotWaterMarginL:     fc.LowHotWaterMarginL,
@@ -356,9 +332,6 @@ func (fc Config) Engine() (engine.Config, error) {
 		ColdMarginK:            fc.ColdMarginK,
 		ColdAmbientTau:         time.Duration(fc.ColdAmbientTau),
 		TankRestoreAfter:       time.Duration(fc.TankRestoreAfter),
-	}
-	for _, g := range fc.Draw.Gaps {
-		c.Draw.Gaps = append(c.Draw.Gaps, draw.Gap{Low: g.Low, High: g.High})
 	}
 	for _, t := range fc.Tanks {
 		tc := tank.Config{DeviceID: t.DeviceID, PriorOutletUnderread: t.PriorOutletUnderread}

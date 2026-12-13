@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/sweeney/common/wire/boiler"
+	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/tank"
 )
@@ -137,7 +138,7 @@ type Attribution struct {
 //     likewise; or, if the next draw (w.Cut) starts first, the last sweep
 //     before it (ReasonInterrupted), and never earlier than the share
 //     sweep.
-func Attribute(cfg Config, d meter.Draw, w Window) Attribution {
+func Attribute(cfg settings, d meter.Draw, w Window) Attribution {
 	a := Attribution{Draw: d}
 	var reasons reasonSet
 	shareTarget := d.End.Add(cfg.ShareSettle)
@@ -235,7 +236,7 @@ func Attribute(cfg Config, d meter.Draw, w Window) Attribution {
 		litres := make([]float64, len(a.Tanks))
 		sum := 0.0
 		for k, ta := range a.Tanks {
-			per := cfg.KWhPerLitreK * (*ta.PeakUsedC - cfg.ColdC)
+			per := estimate.KWhPerLitreK * (*ta.PeakUsedC - cfg.ColdC)
 			if per > 0 && *ta.LostKWh > 0 {
 				litres[k] = *ta.LostKWh / per
 			}
@@ -312,7 +313,7 @@ func Attribute(cfg Config, d meter.Draw, w Window) Attribution {
 		if total <= 0 {
 			a.HeatBalanceL = ptr(0)
 		} else if a.OutletC != nil && *a.OutletC > cfg.ColdC {
-			a.HeatBalanceL = ptr(max(0, total/(cfg.KWhPerLitreK*(*a.OutletC-cfg.ColdC))))
+			a.HeatBalanceL = ptr(max(0, total/(estimate.KWhPerLitreK*(*a.OutletC-cfg.ColdC))))
 		}
 	}
 	return a
@@ -321,7 +322,7 @@ func Attribute(cfg Config, d meter.Draw, w Window) Attribution {
 // thermocline flags a before sweep whose cold layer sits between a pair
 // of gap probes: the low one below ThermoclineC, the high one at or above
 // it.
-func thermocline(cfg Config, s *tank.Sweep, r *reasonSet) {
+func thermocline(cfg settings, s *tank.Sweep, r *reasonSet) {
 	for _, g := range cfg.Gaps {
 		lo, hi := readingAt(s, g.Low), readingAt(s, g.High)
 		switch {

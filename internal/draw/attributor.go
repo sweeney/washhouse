@@ -53,7 +53,7 @@ type Result struct {
 // there is none, plus the one sweep before that. It is not safe for
 // concurrent use.
 type Attributor struct {
-	cfg     Config
+	cfg     settings
 	sweeps  map[string][]tank.Sweep
 	hw      []Programmer
 	active  *meter.Draw // started, not ended
@@ -64,7 +64,13 @@ type Attributor struct {
 }
 
 // New validates cfg and returns an empty Attributor.
-func New(cfg Config) (*Attributor, error) {
+func New(c Config) (*Attributor, error) { return newWithTuning(settings{c, defaultTuning}) }
+
+// Settle is how long after a draw's last litre its balance can still be
+// waiting for: the balance sweep's settling and the gap it may lag by.
+func (a *Attributor) Settle() time.Duration { return a.cfg.BalanceSettle + a.cfg.MaxSweepGap }
+
+func newWithTuning(cfg settings) (*Attributor, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}

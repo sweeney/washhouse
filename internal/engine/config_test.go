@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sweeney/washhouse/internal/draw"
 	"github.com/sweeney/washhouse/internal/tank"
 	"github.com/sweeney/washhouse/internal/thermal"
 )
@@ -37,14 +36,13 @@ func TestConfigRefuses(t *testing.T) {
 		{"thermal tanks order", func(c *Config) {
 			c.Thermal.Tanks[0], c.Thermal.Tanks[1] = c.Thermal.Tanks[1], c.Thermal.Tanks[0]
 		}, "thermal tanks"},
-		{"draw", func(c *Config) { c.Draw.ShareSettle = 0 }, "ShareSettle"},
+		{"draw", func(c *Config) { c.Draw.Tanks = nil }, "Tanks"},
 		{"draw tanks", func(c *Config) { c.Draw.Tanks = []string{right, left} }, "draw tanks"},
 		{"draw cold", func(c *Config) { c.Draw.ColdC = 12 }, "cold"},
 		{"draw split", func(c *Config) { c.Draw.OutletSplit = []float64{0.5, 0.5} }, "draw outlet split"},
 		{"device id with a slash", func(c *Config) { c.Tanks[0].DeviceID = "left/top" }, "[a-z0-9_-]+"},
 		{"device id with a wildcard", func(c *Config) { c.Tanks[1].DeviceID = "right+" }, "[a-z0-9_-]+"},
 		{"device id in capitals", func(c *Config) { c.Tanks[1].DeviceID = "Right" }, "[a-z0-9_-]+"},
-		{"draw heat capacity", func(c *Config) { c.Draw.KWhPerLitreK = 0.001 }, "heat capacity"},
 		{"low hot water negative", func(c *Config) { c.LowHotWaterL = -1 }, "LowHotWaterL"},
 		{"low hot water NaN", func(c *Config) { c.LowHotWaterL = math.NaN() }, "LowHotWaterL"},
 		{"low hot water inf", func(c *Config) { c.LowHotWaterL = math.Inf(1) }, "LowHotWaterL"},
@@ -58,12 +56,14 @@ func TestConfigRefuses(t *testing.T) {
 		{"heartbeat zero", func(c *Config) { c.BoilerHeartbeat = 0 }, "BoilerHeartbeat"},
 		{"missed heartbeats one", func(c *Config) { c.BoilerMissedHeartbeats = 1 }, "BoilerMissedHeartbeats"},
 		{"missed heartbeats NaN", func(c *Config) { c.BoilerMissedHeartbeats = math.NaN() }, "BoilerMissedHeartbeats"},
-		{"gap position missing", func(c *Config) { c.Draw.Gaps = []draw.Gap{{Low: "lower", High: "attic"}} }, "attic"},
-		{"gap position missing on one tank", func(c *Config) {
+		{"gap probe missing on one tank", func(c *Config) {
 			c.Tanks[1].Probes = append([]tank.ProbeConfig(nil), c.Tanks[1].Probes...)
 			c.Tanks[1].Probes[1].Position = "low"
-		}, "lower"},
-		{"gap upside down", func(c *Config) { c.Draw.Gaps = []draw.Gap{{Low: "middle", High: "lower"}} }, "below"},
+		}, `tank "hot_water_cylinder_right" has no "lower" probe: the cold-layer check reads every tank's lower and middle probes`},
+		{"gap upside down", func(c *Config) {
+			c.Tanks[0].Probes = append([]tank.ProbeConfig(nil), c.Tanks[0].Probes...)
+			c.Tanks[0].Probes[1].HeightMM = 900
+		}, "below"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := planConfig()

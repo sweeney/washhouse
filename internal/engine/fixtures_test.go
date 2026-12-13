@@ -129,8 +129,7 @@ func feed(t *testing.T, e *Engine, name string, o feedOpts) run {
 			add(e.Ambient(m.Ambient.At, m.Ambient.TempC))
 		}
 	}
-	c := planConfig()
-	collect(e.Tick(last.Add(e.meter.DrawEnd() + c.Draw.BalanceSettle + c.Draw.MaxSweepGap + time.Second)))
+	collect(e.Tick(last.Add(e.meter.DrawEnd() + e.attr.Settle() + time.Second)))
 	return r
 }
 
@@ -426,7 +425,7 @@ func TestFixtureHeatBalance(t *testing.T) {
 		r := replayOne(t, name)
 		for _, d := range r.balanced {
 			e := r.endedOf(t, d.DrawID)
-			if e.Litres >= planConfig().Draw.MinReliableLitres {
+			if e.Litres >= minReliableLitres {
 				continue
 			}
 			small++

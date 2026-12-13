@@ -57,14 +57,5 @@
     "shower_min_litres": 20,
     "shower_min_duration": "180s",
     "shower_min_flow_l_per_min": 3
-  },
-  "draw": {
-    "share_settle": "60s",
-    "balance_settle": "8m",
-    "max_sweep_gap": "2m",
-    "min_reliable_litres": 20,
-    "gain_kwh": 0.05,
-    "thermocline_c": 40,
-    "gaps": [{"low": "lower", "high": "middle"}]
   }
 }

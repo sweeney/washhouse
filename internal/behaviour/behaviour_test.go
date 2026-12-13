@@ -43,9 +43,7 @@ func planConfig() engine.Config {
 		Tanks:    []tank.Config{{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16}, {DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17}},
 		Thermal: thermal.Config{
 			Tanks: []thermal.TankConfig{{DeviceID: left, PriorUAWPerK: 4}, {DeviceID: right, PriorUAWPerK: 4}}},
-		Draw: draw.Config{Tanks: []string{left, right}, ColdC: 10, KWhPerLitreK: 4.186 / 3600, ShareSettle: 60 * time.Second,
-			BalanceSettle: 8 * time.Minute, MaxSweepGap: 2 * time.Minute, MinReliableLitres: 20, GainKWh: 0.05,
-			ThermoclineC: 40, Gaps: []draw.Gap{{Low: "lower", High: "middle"}}, OutletSplit: []float64{0.11, 0.89}},
+		Draw:                   draw.Config{Tanks: []string{left, right}, ColdC: 10, OutletSplit: []float64{0.11, 0.89}},
 		OutletSplit:            []float64{0.11, 0.89},
 		LowHotWaterL:           30,
 		LowHotWaterMarginL:     10,
@@ -99,7 +97,7 @@ func TestConfigIsStrict(t *testing.T) {
 		{"duplicate key", `"recent_draws": 50,`, `"recent_draws": 50, "recent_draws": 40,`, "duplicate"},
 		{"duplicate key ignoring case", `"recent_draws": 50,`, `"recent_draws": 50, "Recent_Draws": 40,`, "duplicate"},
 		{"missing key", `"recent_draws": 50,`, ``, "recent_draws"},
-		{"missing nested key", `"gain_kwh": 0.05,`, ``, "gain_kwh"},
+		{"missing nested key", `"bath_min_litres": 20,`, ``, "bath_min_litres"},
 		{"missing probe key", `{"position": "top", "role": "outlet", "height_mm": 1215}`, `{"position": "top", "role": "outlet"}`, "height_mm"},
 		{"integer with a fraction", `"recent_draws": 50,`, `"recent_draws": 50.5,`, "recent_draws"},
 		{"duration as a number", `"shower_min_duration": "180s",`, `"shower_min_duration": 180,`, "shower_min_duration"},
@@ -115,14 +113,12 @@ func TestConfigIsStrict(t *testing.T) {
 		{"missing missed heartbeats", `"boiler_missed_heartbeats": 2.5,`, ``, "boiler_missed_heartbeats"},
 		{"missing outlet split", `"outlet_split": 0.89,`, ``, "outlet_split"},
 		{"split not summing to 1", `"outlet_split": 0.89,`, `"outlet_split": 0.8,`, "OutletSplit"},
-		{"missing gaps", `"gaps": [{"low": "lower", "high": "middle"}]`, `"gaps_x": []`, "gaps"},
-		{"unknown gap key", `{"low": "lower", "high": "middle"}`, `{"low": "lower", "high": "middle", "mm": 1}`, "mm"},
-		{"gap position unknown", `{"low": "lower", "high": "middle"}`, `{"low": "lower", "high": "attic"}`, "attic"},
+		{"no middle probe", `{"position": "middle", "role": "bulk", "height_mm": 825},`, ``, "cold-layer check"},
 		{"missing freshness", `"silence": "2m"`, `"silence_x": "2m"`, "silence"},
 		{"no silence", `"silence": "2m"`, `"silence": "0s"`, "silence"},
 		{"no ahead", `"ahead": "90s"`, `"ahead": "0s"`, "ahead"},
 		{"negative stale", `"stale": "90s"`, `"stale": "-1s"`, "stale"},
-		{"old gap key", `"thermocline_c": 40,`, `"thermocline_c": 40, "gap_low_mm": 400,`, "gap_low_mm"},
+		{"a key now in code", `"bath_min_litres": 20,`, `"bath_min_litres": 20, "draw_end": "60s",`, "draw_end"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if !strings.Contains(ex, tc.from) {

@@ -117,12 +117,10 @@ func (c Config) Validate() error {
 	if c.Draw.ColdC != c.Estimate.ColdC {
 		add(fmt.Errorf("engine: draw cold %v °C must be the estimate's %v °C", c.Draw.ColdC, c.Estimate.ColdC))
 	}
-	if c.Draw.KWhPerLitreK != estimate.KWhPerLitreK {
-		add(fmt.Errorf("engine: draw heat capacity %v must be the estimate's %v kWh per L·K", c.Draw.KWhPerLitreK, estimate.KWhPerLitreK))
-	}
-	// Every tank has both probes of every thermocline gap, the low one
-	// below the high one where the config gives their heights.
-	for _, g := range c.Draw.Gaps {
+	// Every tank has both probes of every gap the cold-layer check reads
+	// (package draw's, fixed in code: lower and middle), the low one below
+	// the high one.
+	for _, g := range draw.Gaps() {
 		for _, tc := range c.Tanks {
 			lo, okLo := probeAt(tc, g.Low)
 			hi, okHi := probeAt(tc, g.High)
@@ -131,7 +129,7 @@ func (c Config) Validate() error {
 				ok  bool
 			}{{g.Low, okLo}, {g.High, okHi}} {
 				if !x.ok {
-					add(fmt.Errorf("engine: tank %q has no %q probe for the thermocline gap %s–%s", tc.DeviceID, x.pos, g.Low, g.High))
+					add(fmt.Errorf("engine: tank %q has no %q probe: the cold-layer check reads every tank's %s and %s probes", tc.DeviceID, x.pos, g.Low, g.High))
 				}
 			}
 			if okLo && okHi && lo.HeightMM > 0 && hi.HeightMM > 0 && !(lo.HeightMM < hi.HeightMM) {
