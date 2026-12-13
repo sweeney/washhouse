@@ -56,7 +56,7 @@ type Engine struct {
 
 	tanktemp TanktempStatus
 
-	recent []DrawRecord // a ring of the last RecentDraws, oldest first
+	recent recentDraws
 
 	// The outlet probes' heat-sink offset (learnOutlet): when the last
 	// draw ended, and each draw's outlet readings at rest just before it
@@ -113,7 +113,8 @@ func newWithTuning(cfg settings) (*Engine, error) {
 		return nil, err
 	}
 	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, sys: SystemUnknown,
-		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats), room: newRoom(cfg.ColdAmbientTau)}
+		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats), room: newRoom(cfg.ColdAmbientTau),
+		recent: newRecentDraws(cfg.RecentDraws)}
 	for _, tc := range cfg.Tanks {
 		m, err := tank.New(tc.Config, est)
 		if err != nil {
@@ -397,20 +398,12 @@ func (e *Engine) attributions(out []Event, rs []draw.Result) []Event {
 		case draw.StageEnded:
 			d := endedOf(r.Draw)
 			e.held = slices.DeleteFunc(e.held, func(h meter.Draw) bool { return h.ID == d.DrawID })
-			if len(e.recent) == e.cfg.RecentDraws {
-				e.recent = append(e.recent[:0], e.recent[1:]...)
-			}
-			e.recent = append(e.recent, DrawRecord{DrawEnded: d})
+			e.recent.ended(d)
 			out = append(out, Event{Type: EventDrawEnded, At: e.now, Ended: &d})
 		case draw.StageBalanced:
 			e.learnOutlet(r)
 			b := balancedOf(r.Attribution)
-			for i := range e.recent {
-				if e.recent[i].DrawID == b.DrawID {
-					x := b
-					e.recent[i].Balanced = &x
-				}
-			}
+			e.recent.balanced(b)
 			out = append(out, Event{Type: EventDrawBalanced, At: e.now, Balanced: &b})
 		}
 	}
@@ -916,16 +909,7 @@ func switchOf(s boiler.Switch) *bool {
 
 // Recent returns the ended draws kept (the last RecentDraws), oldest
 // first, each with its balance once given. The slice is the caller's.
-func (e *Engine) Recent() []DrawRecord {
-	out := append([]DrawRecord(nil), e.recent...)
-	for i := range out {
-		if b := out[i].Balanced; b != nil {
-			x := *b
-			out[i].Balanced = &x
-		}
-	}
-	return out
-}
+func (e *Engine) Recent() []DrawRecord { return e.recent.list() }
 
 // LastSweep returns tank id's latest estimated sweep, with its probes and
 // profile.
