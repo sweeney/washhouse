@@ -67,15 +67,7 @@ type tankSlot struct {
 	ok    bool           // the latest sweep was estimated
 	errs  map[string]int // tanktemp's error codes in the latest sweep, counted
 
-	// The tank's blind spell (judgeFaults): when it began (zero while the
-	// tank is estimated and not lost), why it is blind now, whether it is
-	// lost, and, while a lost tank is estimated again, its first estimated
-	// sweep since.
-	blindSince time.Time
-	reason     FaultReason
-	lost       bool
-	lostAt     time.Time
-	goodSince  time.Time
+	spell faultSpell // its blind spell (judgeFaults)
 }
 
 // New validates cfg and returns an engine with nothing known.
@@ -218,67 +210,51 @@ func errorsOf(st tanktemp.State) map[string]int {
 	return out
 }
 
-// blindNow says whether slot is blind at event time (not estimated), since
+// standing says whether slot is estimated at event time, or blind, since
 // when it would have become so, and why. A tank never heard from is blind
 // only once Thermal.StaleAfter has passed since the engine's first input:
 // at a start it is only not heard from yet.
-func (e *Engine) blindNow(slot *tankSlot) (since time.Time, reason FaultReason, blind bool) {
+func (e *Engine) standing(slot *tankSlot) blindness {
 	stale := e.thermal.StaleAfter()
+	b := blindness{blind: true}
 	switch {
 	case e.estimated(slot):
-		return time.Time{}, "", false
+		return blindness{estimated: true}
 	case !slot.seen:
 		if e.started.IsZero() || e.now.Sub(e.started) <= stale {
-			return time.Time{}, "", false
+			return blindness{}
 		}
-		since, reason = e.started.Add(stale), FaultStale
+		b.since, b.reason = e.started.Add(stale), FaultStale
 	case e.now.Sub(slot.last.At) > stale:
-		since, reason = slot.last.At.Add(stale), FaultStale
+		b.since, b.reason = slot.last.At.Add(stale), FaultStale
 	default:
-		since, reason = slot.last.At, FaultProbes // refused: too few usable probes
+		b.since, b.reason = slot.last.At, FaultProbes // refused: too few usable probes
 	}
-	if reason == FaultStale && e.tanktemp.Online != nil && !*e.tanktemp.Online {
-		reason = FaultTanktempOffline
+	if b.reason == FaultStale && e.tanktemp.Online != nil && !*e.tanktemp.Online {
+		b.reason = FaultTanktempOffline
 	}
-	return since, reason, true
+	return b
 }
 
-// judgeFaults follows each tank's blind spells: lost (tank_lost) once one
-// has lasted TankFaultAfter, restored (tank_restored) once a lost tank has
-// been estimated again for TankRestoreAfter. A spell shorter than
-// TankFaultAfter leaves nothing behind; a lost tank that goes blind again
-// before it is restored stays lost, its spell unbroken.
+// judgeFaults follows each tank's blind spell (faultSpell.judge) and
+// appends its tank_lost or tank_restored.
 func (e *Engine) judgeFaults(out []Event) []Event {
+	d := faultDelays{after: e.cfg.TankFaultAfter, restoreAfter: e.cfg.TankRestoreAfter}
 	for _, id := range e.order {
 		slot := e.tanks[id]
-		since, reason, blind := e.blindNow(slot)
+		b := e.standing(slot)
+		c := slot.spell.judge(e.now, b, slot.last.At, d)
 		switch {
-		case blind:
-			slot.goodSince, slot.reason = time.Time{}, reason
-			if slot.blindSince.IsZero() {
-				slot.blindSince = since
+		case c.lost:
+			errs := maps.Clone(slot.errs)
+			if errs == nil {
+				errs = map[string]int{}
 			}
-			if !slot.lost && e.now.Sub(slot.blindSince) >= e.cfg.TankFaultAfter {
-				slot.lost, slot.lostAt = true, e.now
-				out = append(out, Event{Type: EventTankLost, At: e.now, Lost: &TankLost{DeviceID: id, Reason: reason,
-					Errors: maps.Clone(slot.errs), Since: slot.blindSince}})
-				if out[len(out)-1].Lost.Errors == nil {
-					out[len(out)-1].Lost.Errors = map[string]int{}
-				}
-			}
-		case !e.estimated(slot):
-			// Not heard from yet: neither blind nor good.
-		case !slot.lost:
-			slot.blindSince = time.Time{}
-		default:
-			if slot.goodSince.IsZero() {
-				slot.goodSince = slot.last.At
-			}
-			if e.now.Sub(slot.goodSince) >= e.cfg.TankRestoreAfter {
-				out = append(out, Event{Type: EventTankRestored, At: e.now, Restored: &TankRestored{DeviceID: id,
-					LostSince: slot.blindSince, Duration: slot.goodSince.Sub(slot.blindSince)}})
-				slot.lost, slot.lostAt, slot.blindSince, slot.goodSince = false, time.Time{}, time.Time{}, time.Time{}
-			}
+			out = append(out, Event{Type: EventTankLost, At: e.now, Lost: &TankLost{DeviceID: id, Reason: b.reason,
+				Errors: errs, Since: c.since}})
+		case c.restored:
+			out = append(out, Event{Type: EventTankRestored, At: e.now, Restored: &TankRestored{DeviceID: id,
+				LostSince: c.since, Duration: c.duration}})
 		}
 	}
 	return out
@@ -686,7 +662,7 @@ func (e *Engine) partial() *Partial {
 	for _, id := range e.order {
 		slot := e.tanks[id]
 		if !e.estimated(slot) {
-			if _, _, blind := e.blindNow(slot); !blind {
+			if !e.standing(slot).blind {
 				return nil
 			}
 			p.Missing = append(p.Missing, id)
@@ -726,25 +702,7 @@ func (e *Engine) tankState(id string) TankState {
 		ua := st.UA.WPerK
 		ts.UAWPerK = &ua
 	}
-	_, reason, blind := e.blindNow(slot)
-	if !blind {
-		reason = slot.reason // a lost tank read again: why it was lost
-	}
-	if (blind || slot.lost) && !slot.blindSince.IsZero() {
-		errs := maps.Clone(slot.errs)
-		if errs == nil {
-			errs = map[string]int{}
-		}
-		ts.Fault = &Fault{Since: slot.blindSince, Reason: reason, Errors: errs, Lost: slot.lost}
-		if slot.lost {
-			at := slot.lostAt
-			ts.Fault.LostAt = &at
-		}
-	}
-	if slot.lost {
-		since := slot.blindSince
-		ts.LostSince = &since
-	}
+	ts.Fault, ts.LostSince = slot.spell.report(e.standing(slot), slot.errs)
 	if !slot.seen {
 		return ts
 	}
