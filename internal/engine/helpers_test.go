@@ -58,7 +58,7 @@ const (
 //     tank has been seen at room temperature. ColdAmbientTau 12 h:
 //     tanktemp's review of #25 (the boiler room swings 5 K at p90 within
 //     3 h; a tank answers it over about two days).
-func planConfig() Config {
+func planConfig() settings {
 	probes := func(upper profile.Role) []tank.ProbeConfig {
 		return []tank.ProbeConfig{
 			{Position: "bottom", Role: profile.RoleInlet, HeightMM: 265},
@@ -68,7 +68,7 @@ func planConfig() Config {
 			{Position: "top", Role: profile.RoleOutlet, HeightMM: 1215},
 		}
 	}
-	return Config{
+	return settings{Config: Config{
 		Meter: meter.Config{
 			DeviceID:             "hot_water_meter",
 			BathFlowLPerMin:      10,
@@ -94,9 +94,10 @@ func planConfig() Config {
 			ColdC:       10,
 			OutletSplit: []float64{0.11, 0.89},
 		},
-		OutletSplit:            []float64{0.11, 0.89},
-		LowHotWaterL:           60,
-		LowHotWaterMarginL:     10,
+		OutletSplit:        []float64{0.11, 0.89},
+		LowHotWaterL:       60,
+		LowHotWaterMarginL: 10,
+	}, tuning: tuning{
 		BoilerHeartbeat:        15 * time.Minute,
 		BoilerMissedHeartbeats: 2.5,
 		RecentDraws:            50,
@@ -105,12 +106,12 @@ func planConfig() Config {
 		ColdOnK:                3,
 		ColdMarginK:            2,
 		ColdAmbientTau:         12 * time.Hour,
-	}
+	}}
 }
 
-func newEngine(t testing.TB, cfg Config) *Engine {
+func newEngine(t testing.TB, cfg settings) *Engine {
 	t.Helper()
-	e, err := New(cfg)
+	e, err := newWithTuning(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

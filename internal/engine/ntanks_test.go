@@ -26,7 +26,7 @@ func tankIDs(n int) []string {
 
 // nTankConfig is planConfig with n tanks, alike but for their names, the
 // draw split evenly.
-func nTankConfig(n int) Config {
+func nTankConfig(n int) settings {
 	c := planConfig()
 	base, therm := c.Tanks[0], c.Thermal.Tanks[0]
 	ids := tankIDs(n)

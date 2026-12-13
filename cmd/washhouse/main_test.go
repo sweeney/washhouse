@@ -301,7 +301,7 @@ func TestRun(t *testing.T) {
 	// SIGHUP: a changed document is applied; a refused one keeps the last
 	// good, and /healthz says so; the same document again changes nothing.
 	b, _ := os.ReadFile(behaviourExample)
-	cs.set(strings.Replace(string(b), `"recent_draws": 50`, `"recent_draws": 40`, 1), http.StatusOK)
+	cs.set(strings.Replace(string(b), `"shower_min_flow_l_per_min": 3`, `"shower_min_flow_l_per_min": 2.9`, 1), http.StatusOK)
 	hup <- syscall.SIGHUP
 	waitFor(t, "the reload", func() bool { return strings.Contains(logs.String(), "behaviour reloaded") })
 	cs.set(`{"colour":"blue"}`, http.StatusOK)
@@ -310,7 +310,7 @@ func TestRun(t *testing.T) {
 	if !strings.Contains(logs.String(), "keeping the running behaviour") {
 		t.Errorf("log:\n%s", logs.String())
 	}
-	cs.set(strings.Replace(string(b), `"recent_draws": 50`, `"recent_draws": 40`, 1), http.StatusOK)
+	cs.set(strings.Replace(string(b), `"shower_min_flow_l_per_min": 3`, `"shower_min_flow_l_per_min": 2.9`, 1), http.StatusOK)
 	hup <- syscall.SIGHUP
 	waitFor(t, "the reload", func() bool { return strings.Contains(logs.String(), "behaviour unchanged") })
 	if body := healthz(); !strings.Contains(body, `"status": "ok"`) || !strings.Contains(body, `"remote_config"`) {

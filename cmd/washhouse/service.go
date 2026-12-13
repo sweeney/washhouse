@@ -144,8 +144,8 @@ func newService(lc localConfig, d document, out mqttpub.Publisher, wall func() t
 	if err != nil {
 		return nil, err
 	}
-	s.rec = httpapi.NewRecorder(d.ec.RecentDraws)
-	s.install(r, d.ec.RecentDraws)
+	s.rec = httpapi.NewRecorder(r.eng.RecentDraws())
+	s.install(r, r.eng.RecentDraws())
 	return s, nil
 }
 
@@ -233,7 +233,7 @@ func (s *service) apply(d document) (bool, error) {
 	// the new config (greenhouse's review of #28; #31).
 	r.eng.TakeFaults(s.eng)
 	r.eng.TakeMeter(s.eng)
-	s.install(r, d.ec.RecentDraws)
+	s.install(r, r.eng.RecentDraws())
 	return true, nil
 }
 

@@ -1,11 +1,13 @@
 // Package behaviour is washhouse's behaviour config: the document that
-// says what the cylinders are, how the meter's litres become draws, and
-// every threshold. washreplay reads it from a file; the service will read
-// the same document from the config service's washhouse namespace.
+// gives the facts about the house (the cylinders, their probes, the
+// meter, the room sensor) and the owner's choices (what makes a bath or a
+// shower, when hot water is low). How the service judges them is tuning,
+// in each package's code. washreplay reads the document from a file; the
+// service reads it from the config service's washhouse namespace.
 //
 // It is decoded strictly: every key is required, unknown keys and
-// duplicate keys (ignoring case) are refused, an integer must be written
-// as one, and a duration is a Go duration string ("60s").
+// duplicate keys (ignoring case) are refused, and a duration is a Go
+// duration string ("60s").
 package behaviour
 
 import (
@@ -34,23 +36,15 @@ import (
 // fit's priors, their share of the merged outlet, and the order every list
 // uses).
 type Config struct {
-	AmbientTopic           string       `json:"ambient_topic"`
-	LowHotWaterL           float64      `json:"low_hot_water_l"`
-	LowHotWaterMarginL     float64      `json:"low_hot_water_margin_l"`
-	ColdOnK                float64      `json:"cold_on_k"`
-	ColdMarginK            float64      `json:"cold_margin_k"`
-	ColdAmbientTau         duration     `json:"cold_ambient_tau"`
-	BoilerHeartbeat        duration     `json:"boiler_heartbeat"`
-	BoilerMissedHeartbeats float64      `json:"boiler_missed_heartbeats"`
-	RecentDraws            int          `json:"recent_draws"`
-	TankFaultAfter         duration     `json:"tank_fault_after"`
-	TankRestoreAfter       duration     `json:"tank_restore_after"`
-	Freshness              freshFile    `json:"freshness"`
-	ColdC                  float64      `json:"cold_c"`
-	Vessel                 vesselFile   `json:"vessel"`
-	Estimate               estimateFile `json:"estimate"`
-	Tanks                  []tankFile   `json:"tanks"`
-	Meter                  meterFile    `json:"meter"`
+	AmbientTopic       string       `json:"ambient_topic"`
+	LowHotWaterL       float64      `json:"low_hot_water_l"`
+	LowHotWaterMarginL float64      `json:"low_hot_water_margin_l"`
+	Freshness          freshFile    `json:"freshness"`
+	ColdC              float64      `json:"cold_c"`
+	Vessel             vesselFile   `json:"vessel"`
+	Estimate           estimateFile `json:"estimate"`
+	Tanks              []tankFile   `json:"tanks"`
+	Meter              meterFile    `json:"meter"`
 }
 
 // freshFile is the service's freshness rules (internal/ingest's Gate, and
@@ -322,16 +316,8 @@ func (fc Config) Engine() (engine.Config, error) {
 		Draw: draw.Config{
 			ColdC: fc.ColdC,
 		},
-		LowHotWaterL:           fc.LowHotWaterL,
-		LowHotWaterMarginL:     fc.LowHotWaterMarginL,
-		BoilerHeartbeat:        time.Duration(fc.BoilerHeartbeat),
-		BoilerMissedHeartbeats: fc.BoilerMissedHeartbeats,
-		RecentDraws:            fc.RecentDraws,
-		TankFaultAfter:         time.Duration(fc.TankFaultAfter),
-		ColdOnK:                fc.ColdOnK,
-		ColdMarginK:            fc.ColdMarginK,
-		ColdAmbientTau:         time.Duration(fc.ColdAmbientTau),
-		TankRestoreAfter:       time.Duration(fc.TankRestoreAfter),
+		LowHotWaterL:       fc.LowHotWaterL,
+		LowHotWaterMarginL: fc.LowHotWaterMarginL,
 	}
 	for _, t := range fc.Tanks {
 		tc := tank.Config{DeviceID: t.DeviceID, PriorOutletUnderread: t.PriorOutletUnderread}

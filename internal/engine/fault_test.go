@@ -49,7 +49,7 @@ func blindAt(code string) func(time.Time) tanktemp.State {
 	return func(at time.Time) tanktemp.State { return blind(right, at, code) }
 }
 
-func faultCfg() Config {
+func faultCfg() settings {
 	c := planConfig()
 	c.TankFaultAfter, c.TankRestoreAfter = 5*time.Minute, 2*time.Minute
 	return c
@@ -437,13 +437,13 @@ func TestAReloadKeepsAFault(t *testing.T) {
 
 // The delays are required.
 func TestFaultDelaysAreValidated(t *testing.T) {
-	for _, c := range []func(*Config){
-		func(c *Config) { c.TankFaultAfter = 0 },
-		func(c *Config) { c.TankRestoreAfter = -time.Second },
+	for _, c := range []func(*settings){
+		func(c *settings) { c.TankFaultAfter = 0 },
+		func(c *settings) { c.TankRestoreAfter = -time.Second },
 	} {
 		cfg := faultCfg()
 		c(&cfg)
-		if _, err := New(cfg); err == nil {
+		if _, err := newWithTuning(cfg); err == nil {
 			t.Errorf("%+v was accepted", cfg)
 		}
 	}

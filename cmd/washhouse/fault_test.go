@@ -226,16 +226,13 @@ func TestTheFirstSweepAfterAnOutagePublishesOneState(t *testing.T) {
 // (sweeney/washhouse#27): tank_lost and tank_restored come once each, at
 // the times they would with no reload. right-bus-lost: blind since
 // 0:30:17, lost at 0:35:17 (tank_fault_after 5m), reading again at
-// 46:53:23, restored 2 min later (tank_restore_after 2m). A reload that
-// shortens a delay past the point the spell has reached makes its event
-// at the next input, never inside the reload, whose replay publishes
-// nothing (greenhouse's review of #28).
+// 46:53:23, restored 2 min later (tank_restore_after 2m).
 func TestAReloadKeepsTheFaults(t *testing.T) {
 	start := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 	since := start.Add(30*time.Minute + 17*time.Second)
 	back := start.Add(46*time.Hour + 53*time.Minute + 23*time.Second)
 	lines := readLines(t, "../../testdata/fixtures/right-bus-lost.log.gz")
-	recent := replace(`"recent_draws": 50,`, `"recent_draws": 40,`)
+	recent := aChange
 	for _, c := range []struct {
 		name   string
 		reload time.Time
@@ -247,10 +244,6 @@ func TestAReloadKeepsTheFaults(t *testing.T) {
 		{"blind, not yet lost", since.Add(2 * time.Minute), recent, since.Add(5 * time.Minute), back.Add(2 * time.Minute)},
 		{"lost", start.Add(time.Hour), recent, since.Add(5 * time.Minute), back.Add(2 * time.Minute)},
 		{"reading again, not yet restored", back.Add(time.Minute), recent, since.Add(5 * time.Minute), back.Add(2 * time.Minute)},
-		{"tank_fault_after shortened past the spell", since.Add(3*time.Minute + 13*time.Second),
-			replace(`"tank_fault_after": "5m",`, `"tank_fault_after": "2m",`), time.Time{}, back.Add(2 * time.Minute)},
-		{"tank_restore_after shortened past the recovery", back.Add(time.Minute),
-			replace(`"tank_restore_after": "2m",`, `"tank_restore_after": "30s",`), since.Add(5 * time.Minute), time.Time{}},
 	} {
 		s, fake, clk := newTestService(t, "water/hot")
 		reloaded, after := false, time.Time{}

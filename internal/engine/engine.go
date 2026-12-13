@@ -22,7 +22,7 @@ import (
 // Engine holds the system's in-memory state. It is not safe for concurrent
 // use.
 type Engine struct {
-	cfg Config
+	cfg settings
 	now time.Time // event time: the latest any input carried
 	// started is tanktemp's first dated input's time (a sweep or a meter
 	// message): the programmer's silence, a never-heard tank's grace and a
@@ -111,7 +111,12 @@ type tankSlot struct {
 }
 
 // New validates cfg and returns an engine with nothing known.
-func New(cfg Config) (*Engine, error) {
+func New(c Config) (*Engine, error) { return newWithTuning(settings{c, defaultTuning}) }
+
+// RecentDraws is how many ended draws Recent keeps.
+func (e *Engine) RecentDraws() int { return e.cfg.RecentDraws }
+
+func newWithTuning(cfg settings) (*Engine, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}

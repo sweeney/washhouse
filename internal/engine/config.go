@@ -16,9 +16,9 @@ import (
 	"github.com/sweeney/washhouse/internal/vessel"
 )
 
-// Config is everything the engine runs with: each package's own config,
-// and the engine's few values. It has no defaults; Validate refuses what
-// is missing or inconsistent.
+// Config is the house's: each package's own config, the outlet split and
+// the owner's low-water line. It has no defaults; Validate refuses what is
+// missing or inconsistent.
 type Config struct {
 	Meter    meter.Config
 	Vessel   vessel.Params // every cylinder's shape (the house's are the same model)
@@ -43,27 +43,87 @@ type Config struct {
 	// LowHotWaterMarginL, so it doesn't flip on every sweep near the line.
 	LowHotWaterL       float64
 	LowHotWaterMarginL float64
+}
+
+// tuning is the engine's own judgement: of the programmer, of a tank's
+// faults and of a cold system. Its fields keep the names they had as
+// config.
+type tuning struct {
 	// BoilerHeartbeat: boiler-sensor's heartbeat interval, used when a
-	// heartbeat doesn't carry its own (config.heartbeat_ms).
-	// BoilerMissedHeartbeats: HW and CH are unknown once event time is more
-	// than this many intervals past the last heartbeat or event (2.5).
+	// heartbeat doesn't carry its own (config.heartbeat_ms): 15 min, its
+	// heartbeat_ms of 900000. BoilerMissedHeartbeats: HW and CH are
+	// unknown once event time is more than this many intervals past the
+	// last heartbeat or event: two missed heartbeats and half of the next.
 	BoilerHeartbeat        time.Duration
 	BoilerMissedHeartbeats float64
-	// RecentDraws: how many ended draws Recent keeps.
+	// RecentDraws: how many ended draws Recent keeps: a day is a few dozen
+	// draws.
 	RecentDraws int
 	// TankFaultAfter: a tank blind (not estimated) for this long is lost
-	// (tank_lost). TankRestoreAfter: a lost tank estimated again for this
-	// long is restored (tank_restored). Both above 0.
+	// (tank_lost); a blip of a few failed sweeps is no loss.
+	// TankRestoreAfter: a lost tank estimated again for this long is
+	// restored (tank_restored); a restore must hold.
 	TankFaultAfter   time.Duration
 	TankRestoreAfter time.Duration
 	// The system is cold when every tank's mean is at most ColdOnK above
-	// the room, smoothed with time constant ColdAmbientTau (the boiler
-	// room swings within hours; a tank answers it over days), and stays
-	// cold until one is more than ColdOnK + ColdMarginK above it.
-	// ColdOnK above 0, ColdMarginK at or above 0, ColdAmbientTau above 0.
+	// the room, smoothed with time constant ColdAmbientTau, and stays cold
+	// until one is more than ColdOnK + ColdMarginK above it. The boiler
+	// room swings 5 K within three hours, and a tank answers it over about
+	// two days, so the room is smoothed over half a day. ColdOnK and
+	// ColdMarginK are provisional until a tank has been seen at room
+	// temperature.
 	ColdOnK        float64
 	ColdMarginK    float64
 	ColdAmbientTau time.Duration
+}
+
+var defaultTuning = tuning{
+	BoilerHeartbeat:        15 * time.Minute,
+	BoilerMissedHeartbeats: 2.5,
+	RecentDraws:            50,
+	TankFaultAfter:         5 * time.Minute,
+	TankRestoreAfter:       2 * time.Minute,
+	ColdOnK:                3,
+	ColdMarginK:            2,
+	ColdAmbientTau:         12 * time.Hour,
+}
+
+// settings is what an Engine runs with: the house's config and the
+// tuning.
+type settings struct {
+	Config
+	tuning
+}
+
+// Validate reports the problems with both, or nil.
+func (s settings) Validate() error { return errors.Join(s.Config.Validate(), s.validate()) }
+
+// validate reports the problems with tu, or nil.
+func (tu tuning) validate() error {
+	var errs []error
+	add := func(err error) { errs = append(errs, err) }
+	if tu.TankFaultAfter <= 0 || tu.TankRestoreAfter <= 0 {
+		add(fmt.Errorf("engine: tank fault after %v and restore after %v must both be above 0", tu.TankFaultAfter, tu.TankRestoreAfter))
+	}
+	if tu.BoilerHeartbeat <= 0 {
+		add(fmt.Errorf("engine: BoilerHeartbeat %v must be above 0", tu.BoilerHeartbeat))
+	}
+	if math.IsNaN(tu.BoilerMissedHeartbeats) || math.IsInf(tu.BoilerMissedHeartbeats, 0) || !(tu.BoilerMissedHeartbeats > 1) {
+		add(fmt.Errorf("engine: BoilerMissedHeartbeats %v must be finite and above 1", tu.BoilerMissedHeartbeats))
+	}
+	if math.IsNaN(tu.ColdOnK) || math.IsInf(tu.ColdOnK, 0) || !(tu.ColdOnK > 0) {
+		add(fmt.Errorf("engine: ColdOnK %v must be finite and above 0", tu.ColdOnK))
+	}
+	if math.IsNaN(tu.ColdMarginK) || math.IsInf(tu.ColdMarginK, 0) || tu.ColdMarginK < 0 {
+		add(fmt.Errorf("engine: ColdMarginK %v must be finite and at or above 0", tu.ColdMarginK))
+	}
+	if tu.ColdAmbientTau <= 0 {
+		add(fmt.Errorf("engine: ColdAmbientTau %v must be above 0", tu.ColdAmbientTau))
+	}
+	if tu.RecentDraws < 1 {
+		add(fmt.Errorf("engine: RecentDraws %d must be at least 1", tu.RecentDraws))
+	}
+	return errors.Join(errs...)
 }
 
 // deviceID is a device id: its key in devices_<site>, and a segment of
@@ -79,9 +139,6 @@ func (c Config) Validate() error {
 		}
 	}
 	add(c.Meter.Validate())
-	if c.TankFaultAfter <= 0 || c.TankRestoreAfter <= 0 {
-		add(fmt.Errorf("engine: tank fault after %v and restore after %v must both be above 0", c.TankFaultAfter, c.TankRestoreAfter))
-	}
 	add(c.Vessel.Validate())
 	add(c.Estimate.Validate())
 	if len(c.Tanks) == 0 {
@@ -156,24 +213,6 @@ func (c Config) Validate() error {
 	}
 	if math.IsNaN(c.LowHotWaterMarginL) || math.IsInf(c.LowHotWaterMarginL, 0) || c.LowHotWaterMarginL < 0 {
 		add(fmt.Errorf("engine: LowHotWaterMarginL %v must be finite and at or above 0", c.LowHotWaterMarginL))
-	}
-	if c.BoilerHeartbeat <= 0 {
-		add(fmt.Errorf("engine: BoilerHeartbeat %v must be above 0", c.BoilerHeartbeat))
-	}
-	if math.IsNaN(c.BoilerMissedHeartbeats) || math.IsInf(c.BoilerMissedHeartbeats, 0) || !(c.BoilerMissedHeartbeats > 1) {
-		add(fmt.Errorf("engine: BoilerMissedHeartbeats %v must be finite and above 1", c.BoilerMissedHeartbeats))
-	}
-	if math.IsNaN(c.ColdOnK) || math.IsInf(c.ColdOnK, 0) || !(c.ColdOnK > 0) {
-		add(fmt.Errorf("engine: ColdOnK %v must be finite and above 0", c.ColdOnK))
-	}
-	if math.IsNaN(c.ColdMarginK) || math.IsInf(c.ColdMarginK, 0) || c.ColdMarginK < 0 {
-		add(fmt.Errorf("engine: ColdMarginK %v must be finite and at or above 0", c.ColdMarginK))
-	}
-	if c.ColdAmbientTau <= 0 {
-		add(fmt.Errorf("engine: ColdAmbientTau %v must be above 0", c.ColdAmbientTau))
-	}
-	if c.RecentDraws < 1 {
-		add(fmt.Errorf("engine: RecentDraws %d must be at least 1", c.RecentDraws))
 	}
 	return errors.Join(errs...)
 }

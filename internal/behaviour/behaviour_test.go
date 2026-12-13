@@ -1,10 +1,8 @@
 package behaviour
 
 import (
-	"bytes"
 	"os"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -43,18 +41,10 @@ func planConfig() engine.Config {
 		Tanks:    []tank.Config{{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16}, {DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17}},
 		Thermal: thermal.Config{
 			Tanks: []thermal.TankConfig{{DeviceID: left, PriorUAWPerK: 4}, {DeviceID: right, PriorUAWPerK: 4}}},
-		Draw:                   draw.Config{Tanks: []string{left, right}, ColdC: 10, OutletSplit: []float64{0.11, 0.89}},
-		OutletSplit:            []float64{0.11, 0.89},
-		LowHotWaterL:           30,
-		LowHotWaterMarginL:     10,
-		BoilerHeartbeat:        15 * time.Minute,
-		BoilerMissedHeartbeats: 2.5,
-		RecentDraws:            50,
-		TankFaultAfter:         5 * time.Minute,
-		TankRestoreAfter:       2 * time.Minute,
-		ColdOnK:                3,
-		ColdMarginK:            2,
-		ColdAmbientTau:         12 * time.Hour,
+		Draw:               draw.Config{Tanks: []string{left, right}, ColdC: 10, OutletSplit: []float64{0.11, 0.89}},
+		OutletSplit:        []float64{0.11, 0.89},
+		LowHotWaterL:       30,
+		LowHotWaterMarginL: 10,
 	}
 }
 
@@ -90,16 +80,15 @@ func TestConfigIsStrict(t *testing.T) {
 		from, to string // replace from with to in the example
 		want     string
 	}{
-		{"unknown key", `"recent_draws": 50,`, `"recent_draws": 50, "colour": "blue",`, "colour"},
+		{"unknown key", `"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l": 10, "colour": "blue",`, "colour"},
 		{"unknown nested key", `"z0_mm": 150`, `"z0_mm": 150, "wall_mm": 3`, "wall_mm"},
 		{"unknown probe key", `{"position": "top", "role": "outlet", "height_mm": 1215}`,
 			`{"position": "top", "role": "outlet", "height_mm": 1215, "rom": "x"}`, "rom"},
-		{"duplicate key", `"recent_draws": 50,`, `"recent_draws": 50, "recent_draws": 40,`, "duplicate"},
-		{"duplicate key ignoring case", `"recent_draws": 50,`, `"recent_draws": 50, "Recent_Draws": 40,`, "duplicate"},
-		{"missing key", `"recent_draws": 50,`, ``, "recent_draws"},
+		{"duplicate key", `"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l": 10, "low_hot_water_margin_l": 40,`, "duplicate"},
+		{"duplicate key ignoring case", `"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l": 10, "Low_Hot_Water_Margin_L": 40,`, "duplicate"},
+		{"missing key", `"cold_c": 10,`, ``, "cold_c"},
 		{"missing nested key", `"bath_min_litres": 20,`, ``, "bath_min_litres"},
 		{"missing probe key", `{"position": "top", "role": "outlet", "height_mm": 1215}`, `{"position": "top", "role": "outlet"}`, "height_mm"},
-		{"integer with a fraction", `"recent_draws": 50,`, `"recent_draws": 50.5,`, "recent_draws"},
 		{"duration as a number", `"shower_min_duration": "180s",`, `"shower_min_duration": 180,`, "shower_min_duration"},
 		{"bad duration", `"shower_min_duration": "180s",`, `"shower_min_duration": "three minutes",`, "shower_min_duration"},
 		{"null", `"low_hot_water_l": 30,`, `"low_hot_water_l": null,`, "low_hot_water_l"},
@@ -108,9 +97,6 @@ func TestConfigIsStrict(t *testing.T) {
 		{"no tanks", ex[strings.Index(ex, `"tanks": [`):strings.Index(ex, `"meter": {`)], `"tanks": [], `, "no tanks"},
 		{"trailing data", "}\n", "} {}\n", "after"},
 		{"missing margin", `"low_hot_water_margin_l": 10,`, ``, "low_hot_water_margin_l"},
-		{"missing heartbeat", `"boiler_heartbeat": "15m",`, ``, "boiler_heartbeat"},
-		{"heartbeat as a number", `"boiler_heartbeat": "15m",`, `"boiler_heartbeat": 900,`, "boiler_heartbeat"},
-		{"missing missed heartbeats", `"boiler_missed_heartbeats": 2.5,`, ``, "boiler_missed_heartbeats"},
 		{"missing outlet split", `"outlet_split": 0.89,`, ``, "outlet_split"},
 		{"split not summing to 1", `"outlet_split": 0.89,`, `"outlet_split": 0.8,`, "OutletSplit"},
 		{"no middle probe", `{"position": "middle", "role": "bulk", "height_mm": 825},`, ``, "cold-layer check"},
@@ -133,60 +119,5 @@ func TestConfigIsStrict(t *testing.T) {
 				t.Fatalf("got %v, want an error mentioning %q", err, tc.want)
 			}
 		})
-	}
-}
-
-// The tank fault delays (sweeney/washhouse#17) reach the engine, and must
-// be above 0.
-func TestTankFaultDelays(t *testing.T) {
-	b, err := os.ReadFile("../../testdata/behaviour.example.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, ec, err := Load(bytes.NewReader(b))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ec.TankFaultAfter != 5*time.Minute || ec.TankRestoreAfter != 2*time.Minute {
-		t.Errorf("fault after %v, restore after %v; want the example's 5m and 2m", ec.TankFaultAfter, ec.TankRestoreAfter)
-	}
-	for _, bad := range []string{`"tank_fault_after": "0s"`, `"tank_restore_after": "-1s"`} {
-		key, _, _ := strings.Cut(bad, ":")
-		doc := regexp.MustCompile(key+`: "[^"]*"`).ReplaceAllString(string(b), bad)
-		if _, _, err := Load(strings.NewReader(doc)); err == nil {
-			t.Errorf("%s was accepted", bad)
-		}
-	}
-}
-
-// cold's thresholds and the room's smoothing (sweeney/washhouse#25) reach
-// the engine; cold_on_k must be above 0, cold_margin_k at or above 0,
-// cold_ambient_tau above 0.
-func TestColdKeys(t *testing.T) {
-	b, err := os.ReadFile("../../testdata/behaviour.example.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, ec, err := Load(bytes.NewReader(b))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ec.ColdOnK != 3 || ec.ColdMarginK != 2 || ec.ColdAmbientTau != 12*time.Hour {
-		t.Errorf("cold on %v, margin %v, tau %v; want the example's 3, 2 and 12h", ec.ColdOnK, ec.ColdMarginK, ec.ColdAmbientTau)
-	}
-	for bad, ok := range map[string]bool{
-		`"cold_on_k": 0`: false, `"cold_on_k": -1`: false, `"cold_on_k": 0.5`: true,
-		`"cold_margin_k": -0.1`: false, `"cold_margin_k": 0`: true,
-		`"cold_ambient_tau": "0s"`: false, `"cold_ambient_tau": "-1h"`: false, `"cold_ambient_tau": 12`: false,
-		`"cold_ambient_tau": "1h"`: true,
-	} {
-		key, _, _ := strings.Cut(bad, ":")
-		doc := regexp.MustCompile(key+`: ("[^"]*"|[-0-9.]+)`).ReplaceAllString(string(b), bad)
-		if doc == string(b) {
-			t.Fatalf("%s: the edit didn't apply", bad)
-		}
-		if _, _, err := Load(strings.NewReader(doc)); (err == nil) != ok {
-			t.Errorf("%s: accepted %v, want %v (%v)", bad, err == nil, ok, err)
-		}
 	}
 }

@@ -99,6 +99,10 @@ func replace(from, to string) func(string) string {
 	return func(s string) string { return strings.Replace(s, from, to, 1) }
 }
 
+// aChange is an edit that changes the document but nothing the tests
+// watch: a shower's least flow, nudged below anything a fixture draws.
+var aChange = replace(`"shower_min_flow_l_per_min": 3`, `"shower_min_flow_l_per_min": 2.9`)
+
 func newTestService(t *testing.T, base string) (*service, *mqttpubtest.Fake, *clock) {
 	t.Helper()
 	lc := localConfig{MQTT: mqttConfig{BaseTopic: base, TanktempTopic: "water/hot/tanktemp", BoilerTopic: "energy/boiler/sensor"}}
@@ -532,7 +536,7 @@ func TestSweepsAloneAreTanktempHeard(t *testing.T) {
 func TestReloadUnchangedKeepsTheEngine(t *testing.T) {
 	s, _, _ := newTestService(t, "water/hot")
 	eng := s.eng
-	d := exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws":   50,`))
+	d := exampleDoc(t, replace(`"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l":   10,`))
 	changed, err := s.apply(d)
 	if err != nil || changed {
 		t.Fatalf("changed %v, err %v", changed, err)
@@ -623,7 +627,7 @@ func TestReloadRunsOnTheLoop(t *testing.T) {
 	defer cancel()
 	done := make(chan struct{})
 	go func() { defer close(done); s.loop(ctx, nil) }()
-	changed, err := s.reload(ctx, exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`)))
+	changed, err := s.reload(ctx, exampleDoc(t, aChange))
 	if err != nil || !changed {
 		t.Errorf("changed %v, err %v", changed, err)
 	}
@@ -708,7 +712,7 @@ func TestHealthShowsTheFetchAndTheApply(t *testing.T) {
 	s, _, c := newTestService(t, "water/hot")
 	now := time.Now()
 	c.t = now.Add(-time.Hour)
-	if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+	if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
 		t.Fatal(err)
 	}
 	s.mu.Lock()
@@ -748,7 +752,7 @@ func TestReloadReplaysTheLatestInputs(t *testing.T) {
 		s.handle(mqttpub.Received{Topic: l.topic, Payload: l.payload})
 	}
 	before, published := s.eng.State(), len(fake.Snapshot())
-	if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+	if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
 		t.Fatal(err)
 	}
 	after := s.eng.State()
@@ -803,7 +807,7 @@ func TestReloadKeepsWhetherTheSweepIsAfterAnOutage(t *testing.T) {
 	if s.eng.State().SweepPending {
 		t.Fatal("before the reload: pending")
 	}
-	if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+	if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
 		t.Fatal(err)
 	}
 	if s.eng.State().SweepPending {
@@ -824,7 +828,7 @@ func TestReloadKeepsTheSmoothedRoom(t *testing.T) {
 	if !ok {
 		t.Fatal("no room after the fixture")
 	}
-	if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+	if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
 		t.Fatal(err)
 	}
 	if after, ok := s.eng.Room(); !ok || after != before {
@@ -856,7 +860,7 @@ func TestReloadReplaysAFailedSweep(t *testing.T) {
 	if before.StoredKWh != nil {
 		t.Fatalf("the bad sweep left an estimate (%+v)", s.health())
 	}
-	if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+	if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
 		t.Fatal(err)
 	}
 	after := s.eng.State().Tanks[0]
@@ -897,7 +901,7 @@ func TestServiceRecordsForTheAPI(t *testing.T) {
 	}
 
 	// A reload keeps the draws, and the API shows the new behaviour.
-	d := exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))
+	d := exampleDoc(t, aChange)
 	c.t = c.t.Add(time.Minute)
 	if _, err := s.apply(d); err != nil {
 		t.Fatal(err)
@@ -937,15 +941,18 @@ func TestReloadKeepsLowHotWater(t *testing.T) {
 		t.Fatal("usable_l40_low never rose 2 L above its lowest: the fixture doesn't reach the case")
 	}
 	level := fmt.Sprintf(`"low_hot_water_l": %.3f,`, lowest+1)
-	doc := func(recent int) document {
+	doc := func(changed bool) document {
 		return exampleDoc(t, func(x string) string {
 			x = replace(`"low_hot_water_l": 30,`, level)(x)
 			x = replace(`"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l": 1000,`)(x)
-			return replace(`"recent_draws": 50,`, fmt.Sprintf(`"recent_draws": %d,`, recent))(x)
+			if changed {
+				x = aChange(x)
+			}
+			return x
 		})
 	}
 	s, _, c = newTestService(t, "water/hot")
-	if changed, err := s.apply(doc(50)); err != nil || !changed {
+	if changed, err := s.apply(doc(false)); err != nil || !changed {
 		t.Fatalf("the levels: changed %v, err %v", changed, err)
 	}
 	for _, l := range lines[:at+1] {
@@ -955,7 +962,7 @@ func TestReloadKeepsLowHotWater(t *testing.T) {
 	if v := s.eng.State().LowHotWater; v == nil || !*v {
 		t.Fatalf("before the reload: low_hot_water %v, want true held inside the margin", boolText(v))
 	}
-	if changed, err := s.apply(doc(40)); err != nil || !changed {
+	if changed, err := s.apply(doc(true)); err != nil || !changed {
 		t.Fatalf("reload: changed %v, err %v", changed, err)
 	}
 	if v := s.eng.State().LowHotWater; v == nil || !*v {
@@ -1147,7 +1154,7 @@ func TestReloadKeepsTheCreep(t *testing.T) {
 			t.Fatalf("before the reload: %d continuous_flow_started, want 1", n)
 		}
 		n := len(fake.Snapshot())
-		if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+		if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
 			t.Fatal(err)
 		}
 		feedMeter(s, clk, m, t0.Add(33*time.Minute+30*time.Second), t0.Add(57*time.Minute), every(t0.Add(36*time.Minute), 4)...)
@@ -1171,7 +1178,7 @@ func TestReloadKeepsTheCreep(t *testing.T) {
 		feedMeter(s, clk, m, t0, reloadAt.Add(-20*time.Second), litres[:before]...)
 		feedMeter(s, clk, m, reloadAt.Add(-5*time.Second), reloadAt) // nothing more until the reload
 		n := len(fake.Snapshot())
-		if _, err := s.apply(exampleDoc(t, replace(`"recent_draws": 50,`, `"recent_draws": 40,`))); err != nil {
+		if _, err := s.apply(exampleDoc(t, aChange)); err != nil {
 			t.Fatal(err)
 		}
 		feedMeter(s, clk, m, reloadAt.Add(10*time.Second), litres[len(litres)-1].Add(3*time.Minute), litres[before:]...)

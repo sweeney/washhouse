@@ -65,7 +65,7 @@ func sinceOf(s State) string {
 
 // quickRoom is planConfig with the room's smoothing short enough that the
 // smoothed room is the reading, for tests of the thresholds alone.
-func quickRoom() Config {
+func quickRoom() settings {
 	c := planConfig()
 	c.ColdAmbientTau = time.Second
 	return c
@@ -529,26 +529,26 @@ func TestAReloadKeepsTheRoomAndCold(t *testing.T) {
 // The thresholds are required: cold_on_k above 0, cold_margin_k at or
 // above 0, cold_ambient_tau above 0, all finite.
 func TestColdConfigIsValidated(t *testing.T) {
-	for name, edit := range map[string]func(*Config){
-		"on 0":       func(c *Config) { c.ColdOnK = 0 },
-		"on -1":      func(c *Config) { c.ColdOnK = -1 },
-		"on NaN":     func(c *Config) { c.ColdOnK = math.NaN() },
-		"on +Inf":    func(c *Config) { c.ColdOnK = math.Inf(1) },
-		"margin -1":  func(c *Config) { c.ColdMarginK = -1 },
-		"margin NaN": func(c *Config) { c.ColdMarginK = math.NaN() },
-		"margin Inf": func(c *Config) { c.ColdMarginK = math.Inf(1) },
-		"tau 0":      func(c *Config) { c.ColdAmbientTau = 0 },
-		"tau -1s":    func(c *Config) { c.ColdAmbientTau = -time.Second },
+	for name, edit := range map[string]func(*settings){
+		"on 0":       func(c *settings) { c.ColdOnK = 0 },
+		"on -1":      func(c *settings) { c.ColdOnK = -1 },
+		"on NaN":     func(c *settings) { c.ColdOnK = math.NaN() },
+		"on +Inf":    func(c *settings) { c.ColdOnK = math.Inf(1) },
+		"margin -1":  func(c *settings) { c.ColdMarginK = -1 },
+		"margin NaN": func(c *settings) { c.ColdMarginK = math.NaN() },
+		"margin Inf": func(c *settings) { c.ColdMarginK = math.Inf(1) },
+		"tau 0":      func(c *settings) { c.ColdAmbientTau = 0 },
+		"tau -1s":    func(c *settings) { c.ColdAmbientTau = -time.Second },
 	} {
 		c := planConfig()
 		edit(&c)
-		if _, err := New(c); err == nil {
+		if _, err := newWithTuning(c); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	c := planConfig()
 	c.ColdMarginK = 0
-	if _, err := New(c); err != nil {
+	if _, err := newWithTuning(c); err != nil {
 		t.Errorf("margin 0 refused: %v", err)
 	}
 }
