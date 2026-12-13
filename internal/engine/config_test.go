@@ -30,7 +30,7 @@ func TestConfigRefuses(t *testing.T) {
 		{"no tanks", func(c *Config) { c.Tanks = nil }, "no tanks"},
 		{"tank", func(c *Config) { c.Tanks[0].Probes = nil }, "no probes"},
 		{"tank twice", func(c *Config) { c.Tanks[1] = c.Tanks[0] }, "twice"},
-		{"thermal", func(c *Config) { c.Thermal.HeatingOnKW = 0 }, "heating on"},
+		{"thermal", func(c *Config) { c.Thermal.Tanks[0].PriorUAWPerK = 0 }, "prior UA"},
 		{"thermal tanks", func(c *Config) {
 			c.Thermal.Tanks = []thermal.TankConfig{c.Thermal.Tanks[0]}
 		}, "thermal tanks"},

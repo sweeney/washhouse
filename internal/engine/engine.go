@@ -129,7 +129,6 @@ func New(cfg Config) (*Engine, error) {
 		if err != nil {
 			return nil, err
 		}
-		m.SetRamp(cfg.Thermal.UAQuiet)
 		e.tanks[tc.DeviceID] = &tankSlot{model: m}
 		e.order = append(e.order, tc.DeviceID)
 	}
@@ -138,6 +137,9 @@ func New(cfg Config) (*Engine, error) {
 	}
 	if e.thermal, err = thermal.New(cfg.Thermal, est); err != nil {
 		return nil, err
+	}
+	for _, id := range e.order {
+		e.tanks[id].model.SetRamp(e.thermal.UAQuiet())
 	}
 	if e.attr, err = draw.New(cfg.Draw); err != nil {
 		return nil, err
@@ -244,7 +246,7 @@ func errorsOf(st tanktemp.State) map[string]int {
 // only once Thermal.StaleAfter has passed since the engine's first input:
 // at a start it is only not heard from yet.
 func (e *Engine) blindNow(slot *tankSlot) (since time.Time, reason FaultReason, blind bool) {
-	stale := e.cfg.Thermal.StaleAfter
+	stale := e.thermal.StaleAfter()
 	switch {
 	case e.estimated(slot):
 		return time.Time{}, "", false
@@ -454,7 +456,7 @@ func (e *Engine) drawStarts(d meter.Draw) {
 	if since.IsZero() {
 		since = e.started
 	}
-	rested := d.Start.Sub(since) >= e.cfg.Thermal.UAQuiet
+	rested := d.Start.Sub(since) >= e.thermal.UAQuiet()
 	for id, slot := range e.tanks {
 		slot.model.Flow(true, e.lastDrawEnd)
 		if o := slot.last.Outlet(); rested && slot.ok && o != nil {
@@ -509,7 +511,7 @@ func (e *Engine) learnOutlet(r draw.Result) {
 func (e *Engine) inSweep(at time.Time) {
 	e.sweepAt = at
 	if at.After(e.lastSweep) {
-		e.afterOutage = at.Sub(e.lastSweep) > e.cfg.Thermal.StaleAfter
+		e.afterOutage = at.Sub(e.lastSweep) > e.thermal.StaleAfter()
 		e.lastSweep = at
 	}
 }
@@ -540,7 +542,7 @@ func (e *Engine) TakeSweep(old *Engine) {
 // hold State indefinitely (tanktemp's review of #14). A room reading doesn't
 // end it: it comes often, and waits at most that long.
 func (e *Engine) sweepPending() bool {
-	if e.sweepAt.IsZero() || e.now.Sub(e.sweepAt) > e.cfg.Thermal.StaleAfter {
+	if e.sweepAt.IsZero() || e.now.Sub(e.sweepAt) > e.thermal.StaleAfter() {
 		return false
 	}
 	for _, slot := range e.tanks {
@@ -548,7 +550,7 @@ func (e *Engine) sweepPending() bool {
 			continue // never heard: nothing to wait for
 		}
 		at := slot.last.At
-		if at.Before(e.sweepAt) && (e.afterOutage || e.sweepAt.Sub(at) <= e.cfg.Thermal.StaleAfter) {
+		if at.Before(e.sweepAt) && (e.afterOutage || e.sweepAt.Sub(at) <= e.thermal.StaleAfter()) {
 			return true
 		}
 	}
@@ -885,7 +887,7 @@ func (e *Engine) State() State {
 		}
 	}
 	s.Boiler = Boiler{HW: switchOf(e.hw), CH: switchOf(e.ch)}
-	if e.ambOK && e.now.Sub(e.ambAt) <= e.cfg.Thermal.AmbientStale {
+	if e.ambOK && e.now.Sub(e.ambAt) <= e.thermal.AmbientStale() {
 		c := e.ambC
 		s.AmbientC = &c
 	}
@@ -970,7 +972,7 @@ func (e *Engine) enoughWithout(p *Partial) bool {
 
 // estimated says whether slot's latest sweep was estimated and isn't stale.
 func (e *Engine) estimated(slot *tankSlot) bool {
-	return slot.seen && slot.ok && e.now.Sub(slot.last.At) <= e.cfg.Thermal.StaleAfter
+	return slot.seen && slot.ok && e.now.Sub(slot.last.At) <= e.thermal.StaleAfter()
 }
 
 // judgeLow updates low_hot_water's held value from the system's

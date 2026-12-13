@@ -795,7 +795,7 @@ func TestFixtureRetainedStateFacts(t *testing.T) {
 // cools; the sweep's raw readings stay as they are.
 func TestFixtureOutletOffsetIsLearned(t *testing.T) {
 	cfg := planConfig()
-	quiet := cfg.Thermal.UAQuiet
+	quiet := newEngine(t, cfg).thermal.UAQuiet()
 	learned := 0
 	for _, name := range allFixtures {
 		r := replayOne(t, name)

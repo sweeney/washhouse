@@ -85,7 +85,7 @@ func TestSystemStateStartsUnknown(t *testing.T) {
 		!ev[0].System.Since.Equal(ev[0].At) || s.System != SystemCooling || s.SystemSince == nil || !s.SystemSince.Equal(ev[0].At) {
 		t.Fatalf("first judgement: events %+v, state %s since %s; want one unknown→cooling, since its time", ev, s.System, sinceOf(s))
 	}
-	if ev[0].At.Before(t0.Add(planConfig().Thermal.PowerMinSpan)) {
+	if ev[0].At.Before(t0.Add(5 * time.Minute)) { // thermal's PowerMinSpan
 		t.Errorf("judged at %v, before the tanks' power could be", ev[0].At)
 	}
 }
@@ -564,7 +564,7 @@ func TestASilentTankMakesTheSystemUnknown(t *testing.T) {
 		t.Fatalf("both sweeping: %s", s)
 	}
 	t1 := t0.Add(6*time.Minute + 30*time.Second)
-	for at := t1; at.Before(t1.Add(c.Thermal.StaleAfter + time.Minute)); at = at.Add(30 * time.Second) {
+	for at := t1; at.Before(t1.Add(e.thermal.StaleAfter() + time.Minute)); at = at.Add(30 * time.Second) {
 		e.TankState(uniform(right, at, 50))
 	}
 	if s := e.State(); s.System != SystemUnknown || s.Tanks[0].StoredKWh != nil {

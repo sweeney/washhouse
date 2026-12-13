@@ -258,7 +258,7 @@ func TestKnownZeroAndStale(t *testing.T) {
 		t.Errorf("totals %v, low %v: want a known 0, and low", fm(s.UsableL40Low, "%v"), s.LowHotWater)
 	}
 	// The left tank goes on reporting; the right falls silent.
-	stale := planConfig().Thermal.StaleAfter
+	stale := e.thermal.StaleAfter()
 	for at := t0.Add(30 * time.Second); !at.After(t0.Add(stale + time.Minute)); at = at.Add(30 * time.Second) {
 		if _, err := e.TankState(uniform(left, at, 60)); err != nil {
 			t.Fatal(err)
@@ -435,11 +435,11 @@ func TestLowHotWaterUnknownHolds(t *testing.T) {
 	if got := boolStr(e.State().LowHotWater); got != "on" {
 		t.Fatalf("low %s, want on", got)
 	}
-	e.Tick(t0.Add(cfg.Thermal.StaleAfter + time.Second))
+	e.Tick(t0.Add(e.thermal.StaleAfter() + time.Second))
 	if s := e.State(); s.LowHotWater != nil || s.UsableL40Low != nil {
 		t.Fatalf("stale: low %s usable %s, want unknown", boolStr(s.LowHotWater), fm(s.UsableL40Low, "%.1f"))
 	}
-	lowFeed(t, e, t0.Add(cfg.Thermal.StaleAfter+time.Minute), rightMid)
+	lowFeed(t, e, t0.Add(e.thermal.StaleAfter()+time.Minute), rightMid)
 	if got := boolStr(e.State().LowHotWater); got != "on" {
 		t.Errorf("known again inside the margin: low %s, want the held on", got)
 	}
@@ -464,11 +464,11 @@ func TestAmbientAndStatus(t *testing.T) {
 		t.Errorf("after the last will: %+v, want offline with no version or time", s.Tanktemp)
 	}
 	// The room reading is unknown once older than AmbientStale.
-	e.Tick(t0.Add(planConfig().Thermal.AmbientStale))
+	e.Tick(t0.Add(e.thermal.AmbientStale()))
 	if s := e.State(); s.AmbientC == nil {
 		t.Error("ambient unknown at exactly AmbientStale")
 	}
-	e.Tick(t0.Add(planConfig().Thermal.AmbientStale + time.Second))
+	e.Tick(t0.Add(e.thermal.AmbientStale() + time.Second))
 	if s := e.State(); s.AmbientC != nil {
 		t.Errorf("ambient %v after AmbientStale, want nil", *s.AmbientC)
 	}
@@ -715,7 +715,7 @@ func TestDrawEndReachesTheTanksOnSweeps(t *testing.T) {
 			if s.ActiveDraw == nil || s.Tanks[0].State != "drawing" || s.Tanks[1].State != "drawing" {
 				t.Errorf("+%v during the draw: active %v, tanks %s %s", at.Sub(t0), s.ActiveDraw, s.Tanks[0].State, s.Tanks[1].State)
 			}
-		case at.After(last.Add(e.meter.DrawEnd() + c.Thermal.DrawSettle)):
+		case at.After(last.Add(e.meter.DrawEnd() + time.Minute)): // and thermal's DrawSettle, a minute
 			if s.ActiveDraw != nil || s.Tanks[0].State == "drawing" || s.Tanks[1].State == "drawing" {
 				t.Errorf("+%v after the draw: active %v, tanks %s %s", at.Sub(t0), s.ActiveDraw, s.Tanks[0].State, s.Tanks[1].State)
 			}

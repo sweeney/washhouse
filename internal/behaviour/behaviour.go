@@ -51,7 +51,6 @@ type Config struct {
 	Estimate               estimateFile `json:"estimate"`
 	Tanks                  []tankFile   `json:"tanks"`
 	Meter                  meterFile    `json:"meter"`
-	Thermal                thermalFile  `json:"thermal"`
 	Draw                   drawFile     `json:"draw"`
 }
 
@@ -106,7 +105,6 @@ type estimateFile struct {
 type tankFile struct {
 	DeviceID     string  `json:"device_id"`
 	PriorUAWPerK float64 `json:"prior_ua_w_per_k"`
-	PriorHours   float64 `json:"prior_hours"`
 	// PriorOutletUnderread: how low the outlet probe reads at rest, as a
 	// fraction of the water's height above the cold feed, until one is
 	// learned (package tank).
@@ -128,26 +126,6 @@ type meterFile struct {
 	ShowerMinLitres      float64  `json:"shower_min_litres"`
 	ShowerMinDuration    duration `json:"shower_min_duration"`
 	ShowerMinFlowLPerMin float64  `json:"shower_min_flow_l_per_min"`
-}
-
-type thermalFile struct {
-	PowerWindow     duration `json:"power_window"`
-	PowerMinSpan    duration `json:"power_min_span"`
-	PowerMinSamples int      `json:"power_min_samples"`
-	PowerExclude    []string `json:"power_exclude"`
-	MinProbes       int      `json:"min_probes"`
-	StaleAfter      duration `json:"stale_after"`
-	HeatingOnKW     float64  `json:"heating_on_kw"`
-	HeatingOffKW    float64  `json:"heating_off_kw"`
-	// HeatingOnAfterDrawKW: package thermal.
-	HeatingOnAfterDrawKW float64  `json:"heating_on_after_draw_kw"`
-	DrawSettle           duration `json:"draw_settle"`
-	PowerSettle          duration `json:"power_settle"`
-	SourceHold           duration `json:"source_hold"`
-	UATau                duration `json:"ua_tau"`
-	UAQuiet              duration `json:"ua_quiet"`
-	UAMinDeltaK          float64  `json:"ua_min_delta_k"`
-	AmbientStale         duration `json:"ambient_stale"`
 }
 
 type drawFile struct {
@@ -358,23 +336,6 @@ func (fc Config) Engine() (engine.Config, error) {
 		Vessel: vessel.Params{CapacityL: fc.Vessel.CapacityL, InnerDiameterMM: fc.Vessel.InnerDiameterMM,
 			DomeDepthMM: fc.Vessel.DomeDepthMM, Z0MM: fc.Vessel.Z0MM},
 		Estimate: estimate.Config{ColdC: fc.ColdC, DrawFromMM: fc.Estimate.DrawFromMM, DrawToMM: fc.Estimate.DrawToMM},
-		Thermal: thermal.Config{
-			PowerWindow:          time.Duration(fc.Thermal.PowerWindow),
-			PowerMinSpan:         time.Duration(fc.Thermal.PowerMinSpan),
-			PowerMinSamples:      fc.Thermal.PowerMinSamples,
-			MinProbes:            fc.Thermal.MinProbes,
-			StaleAfter:           time.Duration(fc.Thermal.StaleAfter),
-			HeatingOnKW:          fc.Thermal.HeatingOnKW,
-			HeatingOffKW:         fc.Thermal.HeatingOffKW,
-			HeatingOnAfterDrawKW: fc.Thermal.HeatingOnAfterDrawKW,
-			DrawSettle:           time.Duration(fc.Thermal.DrawSettle),
-			PowerSettle:          time.Duration(fc.Thermal.PowerSettle),
-			SourceHold:           time.Duration(fc.Thermal.SourceHold),
-			UATau:                time.Duration(fc.Thermal.UATau),
-			UAQuiet:              time.Duration(fc.Thermal.UAQuiet),
-			UAMinDeltaK:          fc.Thermal.UAMinDeltaK,
-			AmbientStale:         time.Duration(fc.Thermal.AmbientStale),
-		},
 		Draw: draw.Config{
 			ColdC:             fc.ColdC,
 			KWhPerLitreK:      estimate.KWhPerLitreK,
@@ -399,16 +360,13 @@ func (fc Config) Engine() (engine.Config, error) {
 	for _, g := range fc.Draw.Gaps {
 		c.Draw.Gaps = append(c.Draw.Gaps, draw.Gap{Low: g.Low, High: g.High})
 	}
-	for _, r := range fc.Thermal.PowerExclude {
-		c.Thermal.PowerExclude = append(c.Thermal.PowerExclude, profile.Role(r))
-	}
 	for _, t := range fc.Tanks {
 		tc := tank.Config{DeviceID: t.DeviceID, PriorOutletUnderread: t.PriorOutletUnderread}
 		for _, p := range t.Probes {
 			tc.Probes = append(tc.Probes, tank.ProbeConfig{Position: p.Position, Role: profile.Role(p.Role), HeightMM: p.HeightMM})
 		}
 		c.Tanks = append(c.Tanks, tc)
-		c.Thermal.Tanks = append(c.Thermal.Tanks, thermal.TankConfig{DeviceID: t.DeviceID, PriorUAWPerK: t.PriorUAWPerK, PriorHours: t.PriorHours})
+		c.Thermal.Tanks = append(c.Thermal.Tanks, thermal.TankConfig{DeviceID: t.DeviceID, PriorUAWPerK: t.PriorUAWPerK})
 		c.Draw.Tanks = append(c.Draw.Tanks, t.DeviceID)
 		c.OutletSplit = append(c.OutletSplit, t.OutletSplit)
 		c.Draw.OutletSplit = append(c.Draw.OutletSplit, t.OutletSplit)

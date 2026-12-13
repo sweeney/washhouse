@@ -15,7 +15,7 @@ import (
 func rested(t *testing.T, e *Engine, litres float64) meter.Draw {
 	t.Helper()
 	lowFeed(t, e, t0, rightLow)
-	start := t0.Add(e.cfg.Thermal.UAQuiet)
+	start := t0.Add(e.thermal.UAQuiet())
 	d := meter.Draw{ID: "d1", Start: start, End: start.Add(time.Minute), Litres: litres}
 	if litres >= 2 {
 		x := 6.0
@@ -41,7 +41,7 @@ func topAfter(t *testing.T, e *Engine, d meter.Draw) (lt, rt float64) {
 	for _, slot := range e.tanks {
 		slot.model.Flow(false, d.End)
 	}
-	lowFeed(t, e, d.End.Add(e.cfg.Thermal.UAQuiet+time.Minute), rightLow)
+	lowFeed(t, e, d.End.Add(e.thermal.UAQuiet()+time.Minute), rightLow)
 	return e.tanks[left].last.Estimate.TopC, e.tanks[right].last.Estimate.TopC
 }
 
@@ -131,8 +131,8 @@ func TestRestCountsFromTheLastDrawAfterAReload(t *testing.T) {
 	old.lastDrawEnd = t0.Add(time.Minute)
 	e := newEngine(t, planConfig())
 	e.TakeOutlet(old)
-	lowFeed(t, e, t0.Add(old.cfg.Thermal.UAQuiet), rightLow) // the new engine starts now
-	start := t0.Add(time.Minute + e.cfg.Thermal.UAQuiet + time.Second)
+	lowFeed(t, e, t0.Add(old.thermal.UAQuiet()), rightLow) // the new engine starts now
+	start := t0.Add(time.Minute + e.thermal.UAQuiet() + time.Second)
 	d := meter.Draw{ID: "d1", Start: start, End: start.Add(time.Minute), Litres: 6}
 	e.drawStarts(d)
 	if e.outletRest[d.ID] == nil {

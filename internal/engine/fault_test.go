@@ -602,7 +602,7 @@ func TestAnOldRoomReadingDoesNotStartTheClock(t *testing.T) {
 		t.Errorf("right not yet heard, a moment after the start: fault %+v, want none", f)
 	}
 	if a := e.State().AmbientC; a == nil || *a != 21 {
-		t.Errorf("the room reading, 30 min old: %v, want 21 (ambient_stale is 40 min)", fm(a, "%v"))
+		t.Errorf("the room reading, 30 min old: %v, want 21 (AmbientStale is 60 min)", fm(a, "%v"))
 	}
 }
 
@@ -618,12 +618,12 @@ func TestAnOldRoomReadingDoesNotMakeARest(t *testing.T) {
 	if !e.started.Equal(t0) {
 		t.Fatalf("started %v, want tanktemp's first sweep %v", e.started, t0)
 	}
-	d := meter.Draw{ID: "d-1", Start: t0.Add(cfg.Thermal.UAQuiet - time.Minute)}
+	d := meter.Draw{ID: "d-1", Start: t0.Add(e.thermal.UAQuiet() - time.Minute)}
 	e.drawStarts(d)
 	if r := e.outletRest[d.ID]; len(r) != 0 {
-		t.Errorf("a draw %v after the start counted as rested: %v", cfg.Thermal.UAQuiet-time.Minute, r)
+		t.Errorf("a draw %v after the start counted as rested: %v", e.thermal.UAQuiet()-time.Minute, r)
 	}
-	d = meter.Draw{ID: "d-2", Start: t0.Add(cfg.Thermal.UAQuiet)}
+	d = meter.Draw{ID: "d-2", Start: t0.Add(e.thermal.UAQuiet())}
 	e.drawStarts(d)
 	if r := e.outletRest[d.ID]; len(r) != 2 {
 		t.Errorf("a draw UAQuiet after the start: rest %v, want both tanks'", r)

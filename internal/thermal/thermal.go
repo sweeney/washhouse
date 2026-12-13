@@ -111,114 +111,179 @@ import (
 type TankConfig struct {
 	DeviceID     string
 	PriorUAWPerK float64 // the loss fit's starting value, W/K
-	PriorHours   float64 // how many hours of evidence the prior is worth
 }
 
-// Config holds every threshold and time constant. It has no defaults: the
-// values come from washhouse's config, and Validate refuses a zero.
+// Config is the house's: its cylinders and where each one's loss fit
+// starts.
 type Config struct {
+	Tanks []TankConfig
+}
+
+// tuning is how heating, drawing and the loss fit are judged. Its fields
+// keep the names they had as config.
+type tuning struct {
 	// PowerWindow: power is the least-squares slope over this much of the
-	// latest sweeps (10 min). PowerMinSpan and PowerMinSamples: with fewer
-	// samples, or spanning less, the power is unknown (5 min, 3).
+	// latest sweeps. PowerMinSpan and PowerMinSamples: with fewer samples,
+	// or spanning less, the power is unknown. Sweeps come every 10–30 s
+	// with probes quantised to 1/16 °C (about 0.015 kWh per probe step), so
+	// a 10-minute slope is steady to about ±0.2 kW at rest, while a reheat
+	// shows within minutes.
 	PowerWindow     time.Duration
 	PowerMinSpan    time.Duration
 	PowerMinSamples int
 	// PowerExclude: probe roles left out of the energy that power and the
-	// loss fit use (inlet and outlet). Empty: the sweep's own estimate.
+	// loss fit use. The inlet probe sits on the cold inlet and the outlet
+	// probe on the hot outlet; both answer to flow, sub-litre draws
+	// included, rather than to heat in the water. With them in, a spell of
+	// small draws the meter can't count shows as 1.5–2 kW "gains"; without
+	// them it shows none, and real reheats are unchanged.
 	PowerExclude []profile.Role
-	// MinProbes: fewer usable probes (after PowerExclude) is unknown (2).
+	// MinProbes: fewer usable probes (after PowerExclude) is unknown: a
+	// profile needs two.
 	MinProbes int
-	// StaleAfter: no sweep for longer than this is unknown (2 min).
+	// StaleAfter: no sweep for longer than this is unknown: four missed
+	// 30 s sweeps.
 	StaleAfter time.Duration
 	// HeatingOnKW and HeatingOffKW: heating starts at a power of at least
-	// on, and ends below off (0.5, 0.3 kW).
+	// on, and ends below off. At rest the bulk power stays within about
+	// ±0.25 kW, and the weakest real reheat (one tank's share with HW and
+	// CH both on) passes 0.5 kW; the gap is hysteresis.
 	HeatingOnKW  float64
 	HeatingOffKW float64
 	// HeatingOnAfterDrawKW: inside PowerSettle, while the power is still
 	// unknown, a tank not yet heating is judged heating if HW is on now
-	// and its energy, from the sweeps after
-	// DrawSettle, rises at least this fast over PowerMinSpan. A draw's
-	// settling looked like up to 0.72 kW with no heat going in (CH on in
-	// ch-only-no-heat); reheats show 2–9 kW. 1.5 kW calls a reheat about 6
-	// min after a draw rather than 17 (the owner, 24 Nov 2026). Cooling
-	// still waits for the whole window. At least HeatingOnKW.
+	// and its energy, from the sweeps after DrawSettle, rises at least this
+	// fast over PowerMinSpan. A draw's settling looked like up to 0.72 kW
+	// with no heat going in; reheats show 2–9 kW. 1.5 kW calls a reheat
+	// about 6 min after a draw rather than 17. Cooling still waits for the
+	// whole window. At least HeatingOnKW.
 	HeatingOnAfterDrawKW float64
 	// DrawSettle: a tank is drawing for this long after a metered draw
-	// ends (60 s).
+	// ends. The inlet probe sees a draw 1–43 s after its litres.
 	DrawSettle time.Duration
 	// PowerSettle: after a metered draw ends, the bulk probes keep falling
 	// for a while. No more cold water arrives once the flow stops; what
 	// they see is the inlet plume settling, and their own lag. That is not
 	// heat lost, so power is unknown, and heating isn't judged, until the
-	// power window starts this long after the draw's end (12 min, an
-	// empirical figure); at least DrawSettle. Once a sweep is past it, the
-	// samples from inside it are dropped, so power returns after about
-	// PowerSettle + PowerMinSpan.
+	// power window starts this long after the draw's end (after a 50 L
+	// shower the bulk energy kept falling for 10–12 min with no flow); at
+	// least DrawSettle. Once a sweep is past it, the samples from inside it
+	// are dropped, so power returns after about PowerSettle + PowerMinSpan.
 	PowerSettle time.Duration
 	// SourceHold: with both channels off, heating is still the source of
-	// the channel that switched off up to this long ago (30 min).
+	// the channel that switched off up to this long ago. Heat keeps
+	// reaching the probes after the programmer switches off (a tank has
+	// gained for about 17 min after CH_OFF).
 	SourceHold time.Duration
-	// UATau: the loss fit's forgetting time constant (24 h).
+	// UATau: the loss fit's forgetting time constant. Evidence from a
+	// night is about 7 hours; a day without evidence decays it by e, so the
+	// next night carries about 3/4 of the fit, and the fit re-converges
+	// within a night or two.
 	UATau time.Duration
 	// UAQuiet: the loss fit takes evidence only after the tank has been
-	// cooling this long (60 min); at least PowerWindow.
+	// cooling this long, an hour after the last draw or reheat, while its
+	// heat spreads; at least PowerWindow.
 	UAQuiet time.Duration
-	// UAMinDeltaK: no evidence from a tank less than this above the room
-	// (5 K).
+	// UAMinDeltaK: no evidence from a tank less than this above the room:
+	// below it, the room sensor's 1 °C steps are 20 %.
 	UAMinDeltaK float64
-	// AmbientStale: a room reading older than this is no use (40 min).
+	// AmbientStale: a room reading older than this is no use. statehouse
+	// republishes the reading, dated by the sensor's last report, and the
+	// sensor reports at least hourly.
 	AmbientStale time.Duration
-	Tanks        []TankConfig
+	// PriorHours: how many hours of evidence each tank's starting loss is
+	// worth: one, so a single night outweighs it.
+	PriorHours float64
 }
 
-// Validate reports the problems with c, or nil.
-func (c Config) Validate() error {
+var defaultTuning = tuning{
+	PowerWindow:          10 * time.Minute,
+	PowerMinSpan:         5 * time.Minute,
+	PowerMinSamples:      3,
+	PowerExclude:         []profile.Role{profile.RoleInlet, profile.RoleOutlet},
+	MinProbes:            2,
+	StaleAfter:           2 * time.Minute,
+	HeatingOnKW:          0.5,
+	HeatingOffKW:         0.3,
+	HeatingOnAfterDrawKW: 1.5,
+	DrawSettle:           60 * time.Second,
+	PowerSettle:          12 * time.Minute,
+	SourceHold:           30 * time.Minute,
+	UATau:                24 * time.Hour,
+	UAQuiet:              60 * time.Minute,
+	UAMinDeltaK:          5,
+	AmbientStale:         60 * time.Minute,
+	PriorHours:           1,
+}
+
+// validate reports the problems with tu, or nil. TestDefaultTuning holds
+// defaultTuning to it; tests that vary the tuning go through it too.
+func (tu tuning) validate() error {
 	var errs []error
 	for _, d := range []struct {
 		name string
 		v    time.Duration
 	}{
-		{"power window", c.PowerWindow}, {"power min span", c.PowerMinSpan},
-		{"stale after", c.StaleAfter}, {"draw settle", c.DrawSettle}, {"power settle", c.PowerSettle},
-		{"source hold", c.SourceHold}, {"UA tau", c.UATau}, {"UA quiet", c.UAQuiet},
-		{"ambient stale", c.AmbientStale},
+		{"power window", tu.PowerWindow}, {"power min span", tu.PowerMinSpan},
+		{"stale after", tu.StaleAfter}, {"draw settle", tu.DrawSettle}, {"power settle", tu.PowerSettle},
+		{"source hold", tu.SourceHold}, {"UA tau", tu.UATau}, {"UA quiet", tu.UAQuiet},
+		{"ambient stale", tu.AmbientStale},
 	} {
 		if d.v <= 0 {
 			errs = append(errs, fmt.Errorf("thermal: %s must be above 0, got %v", d.name, d.v))
 		}
 	}
-	if c.PowerSettle < c.DrawSettle {
-		errs = append(errs, fmt.Errorf("thermal: power settle %v must be at least the draw settle %v", c.PowerSettle, c.DrawSettle))
+	if tu.PowerSettle < tu.DrawSettle {
+		errs = append(errs, fmt.Errorf("thermal: power settle %v must be at least the draw settle %v", tu.PowerSettle, tu.DrawSettle))
 	}
-	if c.PowerMinSpan > c.PowerWindow {
-		errs = append(errs, fmt.Errorf("thermal: power min span %v must be within the power window %v", c.PowerMinSpan, c.PowerWindow))
+	if tu.PowerMinSpan > tu.PowerWindow {
+		errs = append(errs, fmt.Errorf("thermal: power min span %v must be within the power window %v", tu.PowerMinSpan, tu.PowerWindow))
 	}
-	if c.UAQuiet < c.PowerWindow {
-		errs = append(errs, fmt.Errorf("thermal: UA quiet %v must be at least the power window %v, so a UA sample's window is all quiet", c.UAQuiet, c.PowerWindow))
+	if tu.UAQuiet < tu.PowerWindow {
+		errs = append(errs, fmt.Errorf("thermal: UA quiet %v must be at least the power window %v, so a UA sample's window is all quiet", tu.UAQuiet, tu.PowerWindow))
 	}
-	if c.PowerMinSamples < 3 {
-		errs = append(errs, fmt.Errorf("thermal: power min samples must be at least 3, got %d", c.PowerMinSamples))
+	if tu.PowerMinSamples < 3 {
+		errs = append(errs, fmt.Errorf("thermal: power min samples must be at least 3, got %d", tu.PowerMinSamples))
 	}
-	if c.MinProbes < 2 {
-		errs = append(errs, fmt.Errorf("thermal: min probes must be at least 2 (a profile needs two), got %d", c.MinProbes))
+	if tu.MinProbes < 2 {
+		errs = append(errs, fmt.Errorf("thermal: min probes must be at least 2 (a profile needs two), got %d", tu.MinProbes))
 	}
-	for _, r := range c.PowerExclude {
+	for _, r := range tu.PowerExclude {
 		if !r.Valid() {
 			errs = append(errs, fmt.Errorf("thermal: power exclude has unknown role %q", r))
 		}
 	}
-	if !finite(c.HeatingOnKW) || c.HeatingOnKW <= 0 {
-		errs = append(errs, fmt.Errorf("thermal: heating on must be finite and above 0 kW, got %v", c.HeatingOnKW))
+	if !finite(tu.HeatingOnKW) || tu.HeatingOnKW <= 0 {
+		errs = append(errs, fmt.Errorf("thermal: heating on must be finite and above 0 kW, got %v", tu.HeatingOnKW))
 	}
-	if !finite(c.HeatingOnAfterDrawKW) || c.HeatingOnAfterDrawKW < c.HeatingOnKW {
-		errs = append(errs, fmt.Errorf("thermal: heating on after a draw must be finite and at least heating on (%v kW), got %v", c.HeatingOnKW, c.HeatingOnAfterDrawKW))
+	if !finite(tu.HeatingOnAfterDrawKW) || tu.HeatingOnAfterDrawKW < tu.HeatingOnKW {
+		errs = append(errs, fmt.Errorf("thermal: heating on after a draw must be finite and at least heating on (%v kW), got %v", tu.HeatingOnKW, tu.HeatingOnAfterDrawKW))
 	}
-	if !finite(c.HeatingOffKW) || c.HeatingOffKW > c.HeatingOnKW {
-		errs = append(errs, fmt.Errorf("thermal: heating off must be finite and at most heating on (%v kW), got %v", c.HeatingOnKW, c.HeatingOffKW))
+	if !finite(tu.HeatingOffKW) || tu.HeatingOffKW > tu.HeatingOnKW {
+		errs = append(errs, fmt.Errorf("thermal: heating off must be finite and at most heating on (%v kW), got %v", tu.HeatingOnKW, tu.HeatingOffKW))
 	}
-	if !finite(c.UAMinDeltaK) || c.UAMinDeltaK <= 0 {
-		errs = append(errs, fmt.Errorf("thermal: UA min delta must be finite and above 0 K, got %v", c.UAMinDeltaK))
+	if !finite(tu.UAMinDeltaK) || tu.UAMinDeltaK <= 0 {
+		errs = append(errs, fmt.Errorf("thermal: UA min delta must be finite and above 0 K, got %v", tu.UAMinDeltaK))
 	}
+	if !finite(tu.PriorHours) || tu.PriorHours <= 0 {
+		errs = append(errs, fmt.Errorf("thermal: prior hours must be finite and above 0, got %v", tu.PriorHours))
+	}
+	return errors.Join(errs...)
+}
+
+// settings is what a Tracker runs with: the house's config and the
+// tuning.
+type settings struct {
+	Config
+	tuning
+}
+
+// Validate reports the problems with both, or nil.
+func (s settings) Validate() error { return errors.Join(s.Config.Validate(), s.validate()) }
+
+// Validate reports the problems with c, or nil.
+func (c Config) Validate() error {
+	var errs []error
 	if len(c.Tanks) == 0 {
 		errs = append(errs, errors.New("thermal: no tanks configured"))
 	}
@@ -233,9 +298,6 @@ func (c Config) Validate() error {
 		seen[tc.DeviceID] = true
 		if !finite(tc.PriorUAWPerK) || tc.PriorUAWPerK <= 0 {
 			errs = append(errs, fmt.Errorf("thermal: tank %q prior UA must be finite and above 0 W/K, got %v", tc.DeviceID, tc.PriorUAWPerK))
-		}
-		if !finite(tc.PriorHours) || tc.PriorHours <= 0 {
-			errs = append(errs, fmt.Errorf("thermal: tank %q prior hours must be finite and above 0, got %v", tc.DeviceID, tc.PriorHours))
 		}
 	}
 	return errors.Join(errs...)
@@ -314,7 +376,7 @@ type Status struct {
 // Tracker follows every configured tank. It is not safe for concurrent
 // use: one goroutine feeds it.
 type Tracker struct {
-	cfg   Config
+	cfg   settings
 	est   *estimate.Estimator
 	tanks map[string]*tankTrack
 	order []string
@@ -407,7 +469,20 @@ type tankTrack struct {
 // New validates cfg and returns a tracker. est is the estimator for the
 // energy power is computed from; it may be nil only when PowerExclude is
 // empty (power is then the sweep's own estimate).
-func New(cfg Config, est *estimate.Estimator) (*Tracker, error) {
+// StaleAfter is how long without a sweep before a tank is unknown.
+func (t *Tracker) StaleAfter() time.Duration { return t.cfg.StaleAfter }
+
+// UAQuiet is how long a tank cools before the loss fit takes evidence.
+func (t *Tracker) UAQuiet() time.Duration { return t.cfg.UAQuiet }
+
+// AmbientStale is the age past which a room reading is no use.
+func (t *Tracker) AmbientStale() time.Duration { return t.cfg.AmbientStale }
+
+func New(c Config, est *estimate.Estimator) (*Tracker, error) {
+	return newWithTuning(settings{c, defaultTuning}, est)
+}
+
+func newWithTuning(cfg settings, est *estimate.Estimator) (*Tracker, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -417,7 +492,7 @@ func New(cfg Config, est *estimate.Estimator) (*Tracker, error) {
 	t := &Tracker{cfg: cfg, est: est, tanks: map[string]*tankTrack{}}
 	for _, tc := range cfg.Tanks {
 		t.tanks[tc.DeviceID] = &tankTrack{cfg: tc, state: StateUnknown,
-			uaSum: tc.PriorUAWPerK * tc.PriorHours, wSum: tc.PriorHours, priorW: tc.PriorHours}
+			uaSum: tc.PriorUAWPerK * cfg.PriorHours, wSum: cfg.PriorHours, priorW: cfg.PriorHours}
 		t.order = append(t.order, tc.DeviceID)
 	}
 	return t, nil

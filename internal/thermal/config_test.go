@@ -8,39 +8,46 @@ import (
 	"github.com/sweeney/washhouse/internal/profile"
 )
 
+// The tuning in code is valid: every rule TestConfigValidate checks.
+func TestDefaultTuning(t *testing.T) {
+	if err := defaultTuning.validate(); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestConfigValidate(t *testing.T) {
 	if err := planConfig().Validate(); err != nil {
 		t.Fatalf("plan config: %v", err)
 	}
-	bad := map[string]func(*Config){
-		"PowerWindow zero":          func(c *Config) { c.PowerWindow = 0 },
-		"PowerMinSpan zero":         func(c *Config) { c.PowerMinSpan = 0 },
-		"PowerMinSpan over window":  func(c *Config) { c.PowerMinSpan = c.PowerWindow + time.Second },
-		"PowerMinSamples 2":         func(c *Config) { c.PowerMinSamples = 2 },
-		"PowerExclude unknown role": func(c *Config) { c.PowerExclude = []profile.Role{"pipe"} },
-		"MinProbes 1":               func(c *Config) { c.MinProbes = 1 },
-		"StaleAfter zero":           func(c *Config) { c.StaleAfter = 0 },
-		"HeatingOnKW zero":          func(c *Config) { c.HeatingOnKW = 0 },
-		"HeatingOnKW NaN":           func(c *Config) { c.HeatingOnKW = math.NaN() },
-		"HeatingOnKW Inf":           func(c *Config) { c.HeatingOnKW = math.Inf(1) },
-		"HeatingOffKW above on":     func(c *Config) { c.HeatingOffKW = c.HeatingOnKW + 0.1 },
-		"HeatingOffKW NaN":          func(c *Config) { c.HeatingOffKW = math.NaN() },
-		"HeatingOffKW -Inf":         func(c *Config) { c.HeatingOffKW = math.Inf(-1) },
-		"DrawSettle zero":           func(c *Config) { c.DrawSettle = 0 },
-		"SourceHold zero":           func(c *Config) { c.SourceHold = 0 },
-		"UATau zero":                func(c *Config) { c.UATau = 0 },
-		"UAQuiet zero":              func(c *Config) { c.UAQuiet = 0 },
-		"UAQuiet under window":      func(c *Config) { c.UAQuiet = c.PowerWindow - time.Second },
-		"UAMinDeltaK zero":          func(c *Config) { c.UAMinDeltaK = 0 },
-		"UAMinDeltaK NaN":           func(c *Config) { c.UAMinDeltaK = math.NaN() },
-		"AmbientStale zero":         func(c *Config) { c.AmbientStale = 0 },
-		"no tanks":                  func(c *Config) { c.Tanks = nil },
-		"tank id empty":             func(c *Config) { c.Tanks[0].DeviceID = "" },
-		"tank twice":                func(c *Config) { c.Tanks[1].DeviceID = c.Tanks[0].DeviceID },
-		"prior UA zero":             func(c *Config) { c.Tanks[0].PriorUAWPerK = 0 },
-		"prior UA NaN":              func(c *Config) { c.Tanks[0].PriorUAWPerK = math.NaN() },
-		"prior hours zero":          func(c *Config) { c.Tanks[1].PriorHours = 0 },
-		"prior hours Inf":           func(c *Config) { c.Tanks[1].PriorHours = math.Inf(1) },
+	bad := map[string]func(*settings){
+		"PowerWindow zero":          func(c *settings) { c.PowerWindow = 0 },
+		"PowerMinSpan zero":         func(c *settings) { c.PowerMinSpan = 0 },
+		"PowerMinSpan over window":  func(c *settings) { c.PowerMinSpan = c.PowerWindow + time.Second },
+		"PowerMinSamples 2":         func(c *settings) { c.PowerMinSamples = 2 },
+		"PowerExclude unknown role": func(c *settings) { c.PowerExclude = []profile.Role{"pipe"} },
+		"MinProbes 1":               func(c *settings) { c.MinProbes = 1 },
+		"StaleAfter zero":           func(c *settings) { c.StaleAfter = 0 },
+		"HeatingOnKW zero":          func(c *settings) { c.HeatingOnKW = 0 },
+		"HeatingOnKW NaN":           func(c *settings) { c.HeatingOnKW = math.NaN() },
+		"HeatingOnKW Inf":           func(c *settings) { c.HeatingOnKW = math.Inf(1) },
+		"HeatingOffKW above on":     func(c *settings) { c.HeatingOffKW = c.HeatingOnKW + 0.1 },
+		"HeatingOffKW NaN":          func(c *settings) { c.HeatingOffKW = math.NaN() },
+		"HeatingOffKW -Inf":         func(c *settings) { c.HeatingOffKW = math.Inf(-1) },
+		"DrawSettle zero":           func(c *settings) { c.DrawSettle = 0 },
+		"SourceHold zero":           func(c *settings) { c.SourceHold = 0 },
+		"UATau zero":                func(c *settings) { c.UATau = 0 },
+		"UAQuiet zero":              func(c *settings) { c.UAQuiet = 0 },
+		"UAQuiet under window":      func(c *settings) { c.UAQuiet = c.PowerWindow - time.Second },
+		"UAMinDeltaK zero":          func(c *settings) { c.UAMinDeltaK = 0 },
+		"UAMinDeltaK NaN":           func(c *settings) { c.UAMinDeltaK = math.NaN() },
+		"AmbientStale zero":         func(c *settings) { c.AmbientStale = 0 },
+		"no tanks":                  func(c *settings) { c.Tanks = nil },
+		"tank id empty":             func(c *settings) { c.Tanks[0].DeviceID = "" },
+		"tank twice":                func(c *settings) { c.Tanks[1].DeviceID = c.Tanks[0].DeviceID },
+		"prior UA zero":             func(c *settings) { c.Tanks[0].PriorUAWPerK = 0 },
+		"prior UA NaN":              func(c *settings) { c.Tanks[0].PriorUAWPerK = math.NaN() },
+		"prior hours zero":          func(c *settings) { c.PriorHours = 0 },
+		"prior hours Inf":           func(c *settings) { c.PriorHours = math.Inf(1) },
 	}
 	for name, mut := range bad {
 		c := planConfig()
@@ -48,7 +55,7 @@ func TestConfigValidate(t *testing.T) {
 		if err := c.Validate(); err == nil {
 			t.Errorf("%s: valid", name)
 		}
-		if _, err := New(c, testEstimator(t)); err == nil {
+		if _, err := newWithTuning(c, testEstimator(t)); err == nil {
 			t.Errorf("%s: New accepted it", name)
 		}
 	}
@@ -58,11 +65,11 @@ func TestConfigValidate(t *testing.T) {
 	c := planConfig()
 	c.HeatingOffKW = c.HeatingOnKW
 	c.PowerExclude = nil
-	if _, err := New(c, nil); err != nil {
+	if _, err := newWithTuning(c, nil); err != nil {
 		t.Errorf("off = on, no exclusions, no estimator: %v", err)
 	}
 	c = planConfig()
-	if _, err := New(c, nil); err == nil {
+	if _, err := newWithTuning(c, nil); err == nil {
 		t.Error("exclusions without an estimator: accepted")
 	}
 }

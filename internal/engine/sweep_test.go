@@ -54,12 +54,12 @@ func TestSweepPendingSkipsATankThatWentSilent(t *testing.T) {
 	m := &meterSim{since: t0.Add(-time.Hour)}
 	lowFeed(t, e, t0, rightLow)
 	// The left tank sweeps every 30 s; the right sends nothing more.
-	for at := t0.Add(30 * time.Second); !at.After(t0.Add(e.cfg.Thermal.StaleAfter + time.Minute)); at = at.Add(30 * time.Second) {
+	for at := t0.Add(30 * time.Second); !at.After(t0.Add(e.thermal.StaleAfter() + time.Minute)); at = at.Add(30 * time.Second) {
 		e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen))
 		if _, err := e.TankState(sweep(left, at, f(15), f(20), f(45), f(50), f(55))); err != nil {
 			t.Fatal(err)
 		}
-		stale := at.Sub(t0) > e.cfg.Thermal.StaleAfter
+		stale := at.Sub(t0) > e.thermal.StaleAfter()
 		if got := e.State().SweepPending; got == stale {
 			t.Errorf("sweep at +%v, the right tank stale %v: pending %v", at.Sub(t0), stale, got)
 		}
@@ -116,7 +116,7 @@ func TestSweepPendingAfterAnOutageIsBounded(t *testing.T) {
 	e = newEngine(t, planConfig())
 	lowFeed(t, e, t0, rightLow)
 	e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen))
-	e.Tick(at.Add(e.cfg.Thermal.StaleAfter + time.Second))
+	e.Tick(at.Add(e.thermal.StaleAfter() + time.Second))
 	if e.State().SweepPending {
 		t.Error("the first sweep after the outage still pending past StaleAfter")
 	}
@@ -138,8 +138,8 @@ func TestSweepPendingAcrossTheOutageThreshold(t *testing.T) {
 		{450 * time.Second, true},
 	} {
 		e := newEngine(t, planConfig())
-		if e.cfg.Thermal.StaleAfter != 2*time.Minute {
-			t.Fatalf("StaleAfter %v: the gaps are set against 2 min", e.cfg.Thermal.StaleAfter)
+		if e.thermal.StaleAfter() != 2*time.Minute {
+			t.Fatalf("StaleAfter %v: the gaps are set against 2 min", e.thermal.StaleAfter())
 		}
 		m := &meterSim{since: t0.Add(-time.Hour)}
 		lowFeed(t, e, t0, rightLow)
@@ -176,7 +176,7 @@ func TestAReloadKeepsWhetherTheSweepIsAfterAnOutage(t *testing.T) {
 	m := &meterSim{since: t0.Add(-time.Hour)}
 	lowFeed(t, e, t0, rightLow)
 	var at time.Time
-	for at = t0.Add(30 * time.Second); !at.After(t0.Add(c.Thermal.StaleAfter + 2*time.Minute)); at = at.Add(30 * time.Second) {
+	for at = t0.Add(30 * time.Second); !at.After(t0.Add(e.thermal.StaleAfter() + 2*time.Minute)); at = at.Add(30 * time.Second) {
 		e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen))
 	}
 	if e.State().SweepPending {
@@ -210,7 +210,7 @@ func TestSweepPendingIsBounded(t *testing.T) {
 	e := setup()
 	// The clock moves event time only after a silence; a minute past the
 	// bound is past both.
-	e.Tick(t0.Add(30*time.Second + e.cfg.Thermal.StaleAfter + time.Minute))
+	e.Tick(t0.Add(30*time.Second + e.thermal.StaleAfter() + time.Minute))
 	if e.State().SweepPending {
 		t.Error("still pending after the clock moved on")
 	}
@@ -230,7 +230,7 @@ func TestSweepPendingIsBounded(t *testing.T) {
 	if !e.State().SweepPending {
 		t.Error("a room reading ended the hold")
 	}
-	e.Tick(t0.Add(31*time.Second + e.cfg.Thermal.StaleAfter + time.Minute))
+	e.Tick(t0.Add(31*time.Second + e.thermal.StaleAfter() + time.Minute))
 	if e.State().SweepPending {
 		t.Error("still pending past StaleAfter")
 	}
