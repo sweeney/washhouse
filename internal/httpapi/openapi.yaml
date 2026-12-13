@@ -273,7 +273,8 @@ components:
         low_hot_water:
           type: [boolean, "null"]
           description: >-
-            Below low_hot_water_l, with hysteresis. With a cylinder blind,
+            Below the behaviour document's low_hot_water_litres, with
+            hysteresis. With a cylinder blind,
             false when partial's usable_l40_low alone clears the level and
             margin, else null; never true from a partial.
         partial:

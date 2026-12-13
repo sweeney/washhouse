@@ -62,8 +62,8 @@ func TestExampleConfigIsThePlans(t *testing.T) {
 	if want := planConfig(); !reflect.DeepEqual(got, want) {
 		t.Errorf("example config\n got %+v\nwant %+v", got, want)
 	}
-	if fc.AmbientTopic != "house/state/devices/climate_groundfloor_boiler-room" {
-		t.Errorf("ambient topic %q", fc.AmbientTopic)
+	if fc.RoomTemperatureTopic != "house/state/devices/climate_groundfloor_boiler-room" {
+		t.Errorf("room temperature topic %q", fc.RoomTemperatureTopic)
 	}
 }
 
@@ -74,27 +74,28 @@ func TestConfigIsStrict(t *testing.T) {
 		from, to string // replace from with to in the example
 		want     string
 	}{
-		{"unknown key", `"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l": 10, "colour": "blue",`, "colour"},
-		{"unknown nested key", `"z0_mm": 150`, `"z0_mm": 150, "wall_mm": 3`, "wall_mm"},
+		{"unknown key", `"cold_feed_c": 10,`, `"cold_feed_c": 10, "colour": "blue",`, "colour"},
+		{"unknown nested key", `"water_bottom_height_mm": 150,`, `"water_bottom_height_mm": 150, "wall_mm": 3,`, "wall_mm"},
 		{"unknown probe key", `{"position": "top", "role": "outlet", "height_mm": 1215}`,
 			`{"position": "top", "role": "outlet", "height_mm": 1215, "rom": "x"}`, "rom"},
-		{"duplicate key", `"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l": 10, "low_hot_water_margin_l": 40,`, "duplicate"},
-		{"duplicate key ignoring case", `"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l": 10, "Low_Hot_Water_Margin_L": 40,`, "duplicate"},
-		{"missing key", `"cold_c": 10,`, ``, "cold_c"},
+		{"duplicate key", `"cold_feed_c": 10,`, `"cold_feed_c": 10, "cold_feed_c": 12,`, "duplicate"},
+		{"duplicate key ignoring case", `"cold_feed_c": 10,`, `"cold_feed_c": 10, "Cold_Feed_C": 12,`, "duplicate"},
+		{"missing key", `"cold_feed_c": 10,`, ``, "cold_feed_c"},
 		{"missing nested key", `"bath_min_litres": 20,`, ``, "bath_min_litres"},
 		{"missing probe key", `{"position": "top", "role": "outlet", "height_mm": 1215}`, `{"position": "top", "role": "outlet"}`, "height_mm"},
 		{"duration as a number", `"shower_min_duration": "180s",`, `"shower_min_duration": 180,`, "shower_min_duration"},
 		{"bad duration", `"shower_min_duration": "180s",`, `"shower_min_duration": "three minutes",`, "shower_min_duration"},
-		{"null", `"low_hot_water_l": 30,`, `"low_hot_water_l": null,`, "low_hot_water_l"},
+		{"null", `"low_hot_water_litres": 30,`, `"low_hot_water_litres": null,`, "low_hot_water_litres"},
 		{"unknown role", `"role": "return"`, `"role": "flow"`, "flow"},
-		{"invalid value", `"draw_to_mm": 1412`, `"draw_to_mm": 100`, "drawable band"},
-		{"no tanks", ex[strings.Index(ex, `"tanks": [`):strings.Index(ex, `"meter": {`)], `"tanks": [], `, "no tanks"},
+		{"invalid value", `"hot_outlet_height_mm": 1412`, `"hot_outlet_height_mm": 100`, "drawable band"},
+		{"no tanks", ex[strings.Index(ex, `"tanks": [`):strings.LastIndex(ex, "\n}")], `"tanks": []`, "no tanks"},
 		{"trailing data", "}\n", "} {}\n", "after"},
-		{"missing margin", `"low_hot_water_margin_l": 10,`, ``, "low_hot_water_margin_l"},
-		{"missing outlet split", `"outlet_split": 0.89,`, ``, "outlet_split"},
-		{"split not summing to 1", `"outlet_split": 0.89,`, `"outlet_split": 0.8,`, "OutletSplit"},
+		{"missing margin", `"low_hot_water_clear_margin_litres": 10,`, ``, "low_hot_water_clear_margin_litres"},
+		{"missing draw share", `"nominal_draw_share": 0.89,`, ``, "nominal_draw_share"},
+		{"shares not summing to 1", `"nominal_draw_share": 0.89,`, `"nominal_draw_share": 0.8,`, "sums to"},
 		{"no middle probe", `{"position": "middle", "role": "bulk", "height_mm": 825},`, ``, "cold-layer check"},
 		{"a key now in code", `"bath_min_litres": 20,`, `"bath_min_litres": 20, "draw_end": "60s",`, "draw_end"},
+		{"an old name", `"cold_feed_c": 10,`, `"cold_c": 10,`, "cold_c"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if !strings.Contains(ex, tc.from) {

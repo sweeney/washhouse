@@ -94,7 +94,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	for _, path := range fs.Args() {
-		msgs, err := replay.ReadFile(path, replay.Options{Ambient: fc.AmbientTopic})
+		msgs, err := replay.ReadFile(path, replay.Options{Ambient: fc.RoomTemperatureTopic})
 		if err != nil {
 			fmt.Fprintf(stderr, "washreplay: %v\n", err)
 			return 1

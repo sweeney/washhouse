@@ -536,7 +536,7 @@ func TestSweepsAloneAreTanktempHeard(t *testing.T) {
 func TestReloadUnchangedKeepsTheEngine(t *testing.T) {
 	s, _, _ := newTestService(t, "water/hot")
 	eng := s.eng
-	d := exampleDoc(t, replace(`"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l":   10,`))
+	d := exampleDoc(t, replace(`"low_hot_water_clear_margin_litres": 10,`, `"low_hot_water_clear_margin_litres":   10,`))
 	changed, err := s.apply(d)
 	if err != nil || changed {
 		t.Fatalf("changed %v, err %v", changed, err)
@@ -585,7 +585,7 @@ func bytesEqual(a, b []byte) bool { return string(a) == string(b) }
 func TestReloadRefusesAnAmbientChange(t *testing.T) {
 	s, _, _ := newTestService(t, "water/hot")
 	eng, raw := s.eng, s.raw
-	d := exampleDoc(t, replace(`"ambient_topic": "house/state/devices/climate_groundfloor_boiler-room"`, `"ambient_topic": "house/state/devices/elsewhere"`))
+	d := exampleDoc(t, replace(`"room_temperature_topic": "house/state/devices/climate_groundfloor_boiler-room"`, `"room_temperature_topic": "house/state/devices/elsewhere"`))
 	changed, err := s.apply(d)
 	if err == nil || !strings.Contains(err.Error(), "restart") || changed {
 		t.Fatalf("changed %v, err %v", changed, err)
@@ -906,14 +906,14 @@ func TestServiceRecordsForTheAPI(t *testing.T) {
 }
 
 // A reload carries low_hot_water's held value (sweeney/washhouse#29): set
-// below low_hot_water_l, it holds until usable_l40_low clears the margin,
+// below low_hot_water_litres, it holds until usable_l40_low clears the margin,
 // so a reload inside the margin keeps true, never a false all-clear that
 // alerts again at the next dip. Here the margin is wide, so once set it
-// holds; the reload comes where the level is back above low_hot_water_l.
+// holds; the reload comes where the level is back above low_hot_water_litres.
 func TestReloadKeepsLowHotWater(t *testing.T) {
 	lines := readLines(t, showerFixture)
 	// A first pass finds the levels: the reload goes where usable_l40_low
-	// has risen 2 L above its lowest so far, and low_hot_water_l 1 L above
+	// has risen 2 L above its lowest so far, and low_hot_water_litres 1 L above
 	// that lowest, so it was below it and isn't now.
 	s, _, c := newTestService(t, "water/hot")
 	lowest, at := math.Inf(1), -1
@@ -933,11 +933,11 @@ func TestReloadKeepsLowHotWater(t *testing.T) {
 	if at < 0 {
 		t.Fatal("usable_l40_low never rose 2 L above its lowest: the fixture doesn't reach the case")
 	}
-	level := fmt.Sprintf(`"low_hot_water_l": %.3f,`, lowest+1)
+	level := fmt.Sprintf(`"low_hot_water_litres": %.3f,`, lowest+1)
 	doc := func(changed bool) document {
 		return exampleDoc(t, func(x string) string {
-			x = replace(`"low_hot_water_l": 30,`, level)(x)
-			x = replace(`"low_hot_water_margin_l": 10,`, `"low_hot_water_margin_l": 1000,`)(x)
+			x = replace(`"low_hot_water_litres": 30,`, level)(x)
+			x = replace(`"low_hot_water_clear_margin_litres": 10,`, `"low_hot_water_clear_margin_litres": 1000,`)(x)
 			if changed {
 				x = aChange(x)
 			}
@@ -972,14 +972,14 @@ func boolText(b *bool) string {
 
 // Changed low_hot_water levels apply at the reload itself: the replay
 // judges against them, whatever was held (greenhouse's review of #30).
-// Raising low_hot_water_l above the level sets it; shrinking the margin
+// Raising low_hot_water_litres above the level sets it; shrinking the margin
 // below the level clears a held true. The next publish carries it.
 func TestReloadAppliesNewLowHotWaterLevels(t *testing.T) {
 	lines := readLines(t, showerFixture)
 	levels := func(level, margin float64) func(string) string {
 		return func(x string) string {
-			x = replace(`"low_hot_water_l": 30,`, fmt.Sprintf(`"low_hot_water_l": %.3f,`, level))(x)
-			return replace(`"low_hot_water_margin_l": 10,`, fmt.Sprintf(`"low_hot_water_margin_l": %.3f,`, margin))(x)
+			x = replace(`"low_hot_water_litres": 30,`, fmt.Sprintf(`"low_hot_water_litres": %.3f,`, level))(x)
+			return replace(`"low_hot_water_clear_margin_litres": 10,`, fmt.Sprintf(`"low_hot_water_clear_margin_litres": %.3f,`, margin))(x)
 		}
 	}
 	for _, c := range []struct {

@@ -93,7 +93,7 @@ func TestFetchReadsTheNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.ec.Tanks) != 2 || d.bc.AmbientTopic == "" || len(d.raw) == 0 {
+	if len(d.ec.Tanks) != 2 || d.bc.RoomTemperatureTopic == "" || len(d.raw) == 0 {
 		t.Errorf("document %+v", d.bc)
 	}
 	if strings.ContainsAny(string(d.raw), "\n ") {

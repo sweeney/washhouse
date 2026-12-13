@@ -112,7 +112,7 @@ sudo systemctl reload washhouse   # the unit's reload is SIGHUP
 ```
 
 On SIGHUP, washhouse fetches the namespace again. A fetch that fails, or a
-document it refuses (invalid, or a new `ambient_topic`, which needs a
+document it refuses (invalid, or a new `room_temperature_topic`, which needs a
 restart because the subscriptions are made at start), leaves it running
 the last good one, and
 `/healthz` is degraded until a good one lands (it shows each namespace's

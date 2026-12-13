@@ -50,7 +50,7 @@ func replayInto(t *testing.T, path string, rec *Recorder, each func(*Snapshot)) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	msgs, err := replay.ReadFile(path, replay.Options{Ambient: bc.AmbientTopic})
+	msgs, err := replay.ReadFile(path, replay.Options{Ambient: bc.RoomTemperatureTopic})
 	if err != nil {
 		t.Fatal(err)
 	}

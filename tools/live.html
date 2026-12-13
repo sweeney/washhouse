@@ -19,8 +19,8 @@
   Open it with ./tools/live.sh, which reads deploy/config.local.yaml.
   Parameters (in the URL hash): ws=ws://host:9001  base=water/hot
   tt=water/hot/tanktemp  low=30  margin=10  demo=1
-  low and margin are the namespace's low_hot_water_l and
-  low_hot_water_margin_l, which aren't on the wire: they only draw the
+  low and margin are the namespace's low_hot_water_litres and
+  low_hot_water_clear_margin_litres, which aren't on the wire: they only draw the
   threshold; washhouse's own low_hot_water is what the page reports.
 -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Public+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -490,8 +490,8 @@ function renderHero() {
   }
   if (m.active_draw) f.push(`<span class="chip warn">drawing ${num(m.active_draw.litres, 0)} L</span>`);
   if (m.meter && m.meter.continuous_flow) f.push(`<span class="chip warn">creep ${num(m.meter.continuous_flow.litres, 0)} L</span>`);
-  f.push(LOW == null ? `<span class="chip" title="low_hot_water_l and its margin are in washhouse's namespace, not on the wire">threshold not given: live.sh --low N --margin N</span>`
-    : `<span class="chip" title="the namespace's low_hot_water_l and low_hot_water_margin_l, given to the page">threshold ${LOW} L, margin ${MARGIN ?? 0} L</span>`);
+  f.push(LOW == null ? `<span class="chip" title="low_hot_water_litres and its margin are in washhouse's namespace, not on the wire">threshold not given: live.sh --low N --margin N</span>`
+    : `<span class="chip" title="the namespace's low_hot_water_litres and low_hot_water_clear_margin_litres, given to the page">threshold ${LOW} L, margin ${MARGIN ?? 0} L</span>`);
   $("facts").innerHTML = f.join("");
   drawGauge();
 }

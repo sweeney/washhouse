@@ -122,7 +122,7 @@ func writeNTankConfig(t *testing.T, dir string, ids []string) string {
 			tc[key] = v
 		}
 		tc["device_id"] = id
-		tc["outlet_split"] = split[k]
+		tc["nominal_draw_share"] = split[k]
 		tanks = append(tanks, tc)
 	}
 	doc["tanks"] = tanks

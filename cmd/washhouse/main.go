@@ -80,7 +80,7 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		if err == nil {
 			var d document
 			if d, err = parseDocument(b); err == nil {
-				fmt.Fprintf(stdout, "%s: ok: %s, room %s\n", *checkBehaviour, describe(d), d.bc.AmbientTopic)
+				fmt.Fprintf(stdout, "%s: ok: %s, room %s\n", *checkBehaviour, describe(d), d.bc.RoomTemperatureTopic)
 				return 0
 			}
 		}

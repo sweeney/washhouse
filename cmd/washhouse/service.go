@@ -145,7 +145,7 @@ func newService(lc localConfig, d document, out mqttpub.Publisher, wall func() t
 		logger = log.New(log.Writer(), "", 0)
 	}
 	s := &service{
-		src: lc.sources(d.bc.AmbientTopic), out: out, wall: wall, log: logger, base: lc.MQTT.BaseTopic,
+		src: lc.sources(d.bc.RoomTemperatureTopic), out: out, wall: wall, log: logger, base: lc.MQTT.BaseTopic,
 		in: make(chan mqttpub.Received, queueLen), ticks: make(chan chan struct{}), reloads: make(chan reloadReq),
 		latest: map[string]admitted{},
 	}
@@ -216,9 +216,9 @@ func (s *service) apply(d document) (bool, error) {
 	if bytes.Equal(d.raw, s.raw) {
 		return false, nil
 	}
-	if d.bc.AmbientTopic != s.src.Ambient {
-		return false, fmt.Errorf("ambient_topic is %q, was %q: the subscriptions are made at start, so restart washhouse to apply it",
-			d.bc.AmbientTopic, s.src.Ambient)
+	if d.bc.RoomTemperatureTopic != s.src.Ambient {
+		return false, fmt.Errorf("room_temperature_topic is %q, was %q: the subscriptions are made at start, so restart washhouse to apply it",
+			d.bc.RoomTemperatureTopic, s.src.Ambient)
 	}
 	r, err := s.build(d)
 	if err != nil {

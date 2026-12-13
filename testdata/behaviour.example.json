@@ -1,24 +1,30 @@
 {
-  "ambient_topic": "house/state/devices/climate_groundfloor_boiler-room",
-  "low_hot_water_l": 30,
-  "low_hot_water_margin_l": 10,
-  "cold_c": 10,
-  "vessel": {
-    "capacity_l": 200,
+  "room_temperature_topic": "house/state/devices/climate_groundfloor_boiler-room",
+  "meter_device_id": "hot_water_meter",
+  "cold_feed_c": 10,
+  "low_hot_water_litres": 30,
+  "low_hot_water_clear_margin_litres": 10,
+  "cylinder": {
+    "capacity_litres": 200,
     "inner_diameter_mm": 460,
     "dome_depth_mm": 60,
-    "z0_mm": 150
+    "water_bottom_height_mm": 150,
+    "cold_inlet_height_mm": 281,
+    "hot_outlet_height_mm": 1412
   },
-  "estimate": {
-    "draw_from_mm": 281,
-    "draw_to_mm": 1412
+  "draw_kinds": {
+    "bath_min_flow_l_per_min": 10,
+    "bath_min_litres": 20,
+    "shower_min_litres": 20,
+    "shower_min_duration": "180s",
+    "shower_min_flow_l_per_min": 3
   },
   "tanks": [
     {
       "device_id": "hot_water_cylinder_left",
-      "prior_outlet_underread": 0.16,
-      "prior_ua_w_per_k": 4,
-      "outlet_split": 0.11,
+      "starting_heat_loss_w_per_k": 4,
+      "starting_outlet_underread": 0.16,
+      "nominal_draw_share": 0.11,
       "probes": [
         {"position": "bottom", "role": "inlet", "height_mm": 265},
         {"position": "lower", "role": "bulk", "height_mm": 400},
@@ -29,9 +35,9 @@
     },
     {
       "device_id": "hot_water_cylinder_right",
-      "prior_outlet_underread": 0.17,
-      "prior_ua_w_per_k": 4,
-      "outlet_split": 0.89,
+      "starting_heat_loss_w_per_k": 4,
+      "starting_outlet_underread": 0.17,
+      "nominal_draw_share": 0.89,
       "probes": [
         {"position": "bottom", "role": "inlet", "height_mm": 265},
         {"position": "lower", "role": "bulk", "height_mm": 400},
@@ -40,13 +46,5 @@
         {"position": "top", "role": "outlet", "height_mm": 1215}
       ]
     }
-  ],
-  "meter": {
-    "device_id": "hot_water_meter",
-    "bath_flow_l_per_min": 10,
-    "bath_min_litres": 20,
-    "shower_min_litres": 20,
-    "shower_min_duration": "180s",
-    "shower_min_flow_l_per_min": 3
-  }
+  ]
 }
