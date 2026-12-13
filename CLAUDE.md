@@ -1,7 +1,8 @@
 # washhouse: notes for Claude
 
-Read `PLAN.md` (decisions and phases) and `docs/HOT-WATER-SYSTEM.md` (the
-cylinders) before changing behaviour. tanktemp's `docs/WIRE.md` and
+Read `docs/HOW-IT-WORKS.md` (the service), `docs/DECISIONS.md` (why),
+`PLAN.md` (what's next) and `docs/HOT-WATER-SYSTEM.md` (the cylinders)
+before changing behaviour. tanktemp's `docs/WIRE.md` and
 `docs/METER.md` are normative for what washhouse reads.
 
 ## Rules

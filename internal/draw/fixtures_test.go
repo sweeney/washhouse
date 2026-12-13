@@ -19,11 +19,11 @@ import (
 
 // The recorded fixtures (testdata/fixtures, real data shifted to a fake
 // epoch) replayed through tank, meter and the Attributor, as the engine
-// will: PLAN.md's phase-2 assertions for attribution.
+// will: the assertions for attribution.
 
 const fixtureDir = "../../testdata/fixtures"
 
-// planMeterConfig is internal/meter's planConfig: PLAN.md's thresholds.
+// planMeterConfig is internal/meter's planConfig.
 func planMeterConfig() meter.Config {
 	return meter.Config{
 		DeviceID:             "hot_water_meter",

@@ -35,9 +35,9 @@ func newSystemJudge(onK, marginK float64) systemJudge {
 // when the warmest tank's mean is near the room, with hysteresis. cold
 // is judged only while every tank is cooling and settled, since a tank's
 // mean dips while cold water comes in and recovers after; it is held
-// otherwise, so a draw neither sets nor
-// clears it. A change to drawing is dated at the draw's start, as its
-// draw_started is, but never before the last change; any other at now.
+// otherwise, so a draw neither sets nor clears it. A change to drawing is
+// dated at the draw's start, as its draw_started is, but never before the
+// last change; any other at now.
 func (j *systemJudge) judge(now time.Time, in systemInputs) (SystemChange, bool) {
 	if in.heating {
 		j.cold = false

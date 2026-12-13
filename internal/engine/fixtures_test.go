@@ -21,7 +21,7 @@ import (
 	"github.com/sweeney/washhouse/internal/thermal"
 )
 
-// PLAN.md's phase-2 assertions, over the recorded fixtures
+// The engine's assertions, over the recorded fixtures
 // (testdata/fixtures, README.md there), replayed through the engine as the
 // service will feed it.
 

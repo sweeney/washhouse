@@ -15,7 +15,7 @@ Contract checks (tanktemp docs/WIRE.md ## Meter):
   - sweeps at least every ~30 s (gaps > 45 s listed)
 Interpretation (washhouse's, provisional):
   - draws: a draw ends when a minute passes with no litre, so litres less
-    than 60 s apart are one draw (PLAN.md lessons §2), with volume and flow
+    than 60 s apart are one draw (docs/DECISIONS.md), with volume and flow
   - duty: closed ms / interval ms per litre, the early-flow constant (plan §6.2)
   - suspect re-closes: a litre whose reed was open < 300 ms first (chatter)
 

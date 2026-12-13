@@ -12,7 +12,7 @@ import (
 	"github.com/sweeney/common/wire/tanktemp"
 )
 
-// planConfig is PLAN.md's thresholds.
+// planConfig is the meter's thresholds as first planned.
 func planConfig() Config {
 	return Config{
 		DeviceID:             "hot_water_meter",

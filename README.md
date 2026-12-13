@@ -7,21 +7,24 @@ person (or statehouse) cares about: how much hot water is left, whether each
 tank is heating or cooling, and every draw, with its litres, flow, kind and
 which tank supplied it.
 
-**Status: building (phase 5, the service).** The design is in [`PLAN.md`](PLAN.md). What is known
-about the cylinders, with a confidence label on every point, is in
+**Status: running.** How it works is
+[`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md), why it works that way is
+[`docs/DECISIONS.md`](docs/DECISIONS.md), and what is still to do is
+[`PLAN.md`](PLAN.md). What is known about the cylinders, with a confidence label on every point, is in
 [`docs/HOT-WATER-SYSTEM.md`](docs/HOT-WATER-SYSTEM.md).
 [`docs/washhouse-explainer.html`](docs/washhouse-explainer.html) is an
 interactive explainer that simulates a day through the planned engine. The
 service (`cmd/washhouse`) subscribes to its inputs, publishes WIRE.md's
 messages, serves its API and `/healthz`, reads its behaviour from the
-config service, and writes its history to Influx; deploying it is next.
+config service, and writes its history to Influx.
 
 ## What's here
 
 | Path | What it is |
 |---|---|
-| `PLAN.md` | Decisions, architecture, phases, verification. |
-| `docs/SIMPLIFICATION-PLAN.md` | Code simplification and improvement: the plan to shrink the config and make the code easier to read and maintain. Not started. |
+| `docs/HOW-IT-WORKS.md` | The service as it is: inputs, the pipeline and its rules, outputs, a glossary. |
+| `docs/DECISIONS.md` | Why: each decision, the measurements behind it, and who asked. |
+| `PLAN.md` | What is still to do: the next deploy, open follow-ups, statehouse's side. |
 | `docs/WIRE.md` | **Normative:** the MQTT contract washhouse publishes (state, tanks, events, status). v1, frozen. |
 | `docs/HOT-WATER-SYSTEM.md` | The cylinders, probes, plumbing and dynamics: what was measured, said, inferred or guessed. |
 | `docs/washhouse-explainer.html` | Open in a browser. A simulated day (fictional times) through the planned engine. |

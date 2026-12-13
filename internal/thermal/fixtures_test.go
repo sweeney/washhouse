@@ -302,8 +302,8 @@ func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 	// it too, so under 8.
 	//
 	// With the loop running, the right tank's hourly loss/ΔT against the
-	// boiler-room sensor is 33–39 W/K, not the 15–19 W/K in PLAN.md: the
-	// loss fits 18 W/K × (T − 14 °C), the slope PLAN's but the reference
+	// boiler-room sensor is 33–39 W/K, not the 15–19 W/K measured against the
+	// hall: the loss fits 18 W/K × (T − 14 °C), that slope but the reference
 	// some 10 °C below the room (28 → 23 °C overnight). The loop sheds its
 	// heat into the house's pipework, not the boiler room, and the tank is
 	// lukewarm (bulk mean 41 → 31 °C), so ΔT to the room is small. Heat loss as
@@ -317,7 +317,7 @@ func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 		t.Errorf("night-loop-stopped: left %.2f W/K, want 3–6", l1.WPerK)
 	}
 	if r2ua.WPerK < 20 || r2ua.WPerK > 40 {
-		t.Errorf("quiet-night: right %.2f W/K, want 20–40 (risen past PLAN.md's 15–19; see above)", r2ua.WPerK)
+		t.Errorf("quiet-night: right %.2f W/K, want 20–40 (above the hall's 15–19; see above)", r2ua.WPerK)
 	}
 	if l2.WPerK < 3 || l2.WPerK > 6 {
 		t.Errorf("quiet-night: left %.2f W/K, want 3–6", l2.WPerK)

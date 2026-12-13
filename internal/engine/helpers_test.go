@@ -40,8 +40,8 @@ const (
 //     the only unmasked multi-litre draws with a clean before sweep.
 //   - LowHotWaterL 60: this package's choice, from the explainer's
 //     simulation (docs/washhouse-explainer.html, low_hot_water under 60 L
-//     of usable_l40_low). PLAN.md gives no number; provisional, for the
-//     owner. LowHotWaterMarginL 10: this package's choice, about one
+//     of usable_l40_low); provisional, for the owner.
+//     LowHotWaterMarginL 10: this package's choice, about one
 //     sweep-to-sweep wobble of a tank in a draw's first minutes, several
 //     times over.
 //   - BoilerHeartbeat 15 min: boiler-sensor's heartbeat_ms (900000) in

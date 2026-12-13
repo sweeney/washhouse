@@ -3,7 +3,7 @@ package washhouse_test
 // The core packages hold washhouse's logic and must be testable with every
 // outside system faked: no filesystem, no network, no broker. This test turns
 // that into a build failure. Add each core package to `core` as it is created
-// (PLAN.md: cylinder, profile, estimate, thermal, meter, draw, engine).
+// (cylinder, profile, estimate, thermal, meter, draw, engine, ...).
 //
 // Two checks, as in tanktemp:
 //   - direct imports: the core must not reach the outside world itself.
