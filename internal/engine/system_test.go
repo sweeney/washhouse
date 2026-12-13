@@ -440,7 +440,7 @@ func TestHeatingClearsCold(t *testing.T) {
 
 // A draw doesn't clear cold, nor does a continuous flow, which is never
 // drawing.
-func TestDrawsAndCreepLeaveCold(t *testing.T) {
+func TestDrawsAndDripLeaveCold(t *testing.T) {
 	c := quickRoom()
 	e := newEngine(t, c)
 	e.BoilerSystem(hb(t0, boiler.Off, boiler.Off))
@@ -456,7 +456,7 @@ func TestDrawsAndCreepLeaveCold(t *testing.T) {
 	if s := e.State().System; s != SystemCold {
 		t.Fatalf("before the litres: %s, want cold", s)
 	}
-	// Creep: lone litres, the reed closed 15 s, every 5 min. The first
+	// Drip: lone litres, the reed closed 15 s, every 5 min. The first
 	// four are one-litre draws; the fifth starts a continuous flow.
 	at = at.Add(10 * time.Minute)
 	var ev []Event

@@ -347,7 +347,7 @@ func TestFixtureRightShare(t *testing.T) {
 			}
 		}
 	}
-	// One: the 50 L shower. creep-evening's 12 L draw was the second until
+	// One: the 50 L shower. drip-evening's 12 L draw was the second until
 	// #22 made the litre 6.8 min after it a draw, which interrupts its
 	// balance; no other unmasked draw of 10 L or more is in the fixtures.
 	if n < 1 {
@@ -439,12 +439,12 @@ func TestFixtureHeatBalance(t *testing.T) {
 	}
 }
 
-// creep-evening's lone long-closed litres (the reed closed 23, 11 and 2.6
-// min) were taken for creep until sweeney/washhouse#22. They are irregular,
+// drip-evening's lone long-closed litres (the reed closed 23, 11 and 2.6
+// min) were taken for drip until sweeney/washhouse#22. They are irregular,
 // 35 and 15.5 min apart, then a lone litre closed only 2.6 s: small draws,
 // with the pointer resting on the magnet. Each is a one-litre draw, and
 // there is no continuous flow.
-func TestFixtureCreep(t *testing.T) {
+func TestFixtureDrip(t *testing.T) {
 	r := replayOne(t, "creep-evening")
 	if n := len(ofType(r.events, EventContinuousFlowStarted)); n != 0 {
 		t.Errorf("%d continuous flows, want none", n)
@@ -810,7 +810,7 @@ func TestFixtureOutletOffsetIsLearned(t *testing.T) {
 				prev = r.ended[di-1].EndedAt
 			}
 			// A one-litre draw has no flow, and barely warms the outlet: it
-			// teaches nothing (creep-evening's single litres would give 0.06 °C).
+			// teaches nothing (drip-evening's single litres would give 0.06 °C).
 			if b == nil || b.MaskedByReheat || d.FlowLPerMin == nil || d.StartedAt.Sub(prev) < quiet {
 				continue
 			}

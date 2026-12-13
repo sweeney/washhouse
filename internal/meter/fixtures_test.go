@@ -14,8 +14,8 @@ import (
 // of the same files in draws.json (regenerate with tools/fixture_draws.py).
 //
 // They are meant to agree on every draw of two litres or more. A one-litre
-// audit "draw" is either a one-litre draw here or a creep litre: the audit has
-// no creep rule. The audit can also count a litre from the retained message at
+// audit "draw" is either a one-litre draw here or a drip litre: the audit has
+// no drip rule. The audit can also count a litre from the retained message at
 // the start of a recording, which the consumer takes as its baseline.
 
 const fixtureDir = "../../testdata/fixtures"
@@ -48,7 +48,7 @@ func loadAuditFixtures(t *testing.T) map[string]auditFixture {
 
 type replayed struct {
 	draws []Draw
-	creep int // creep litres (litres in no draw)
+	drip  int // drip litres (litres in no draw)
 	flows int // continuous_flow_started events
 }
 
@@ -72,7 +72,7 @@ func replayFixture(t *testing.T, name string) replayed {
 			total += e.Litre.Pulses
 		}
 	}
-	r.creep = total - inDraw
+	r.drip = total - inDraw
 	return r
 }
 
@@ -110,11 +110,11 @@ func TestFixturesMatchTheAudit(t *testing.T) {
 			if i != len(multi) {
 				t.Errorf("%d extra multi-litre draws", len(multi)-i)
 			}
-			// Every audit one-litre draw is a one-litre draw or a creep litre
+			// Every audit one-litre draw is a one-litre draw or a drip litre
 			// here, give or take the audit's baseline litre.
 			single := len(got.draws) - len(multi)
-			if d := ones - (single + got.creep); d < 0 || d > 1 {
-				t.Errorf("audit one-litre draws %d, here %d one-litre draws + %d creep litres", ones, single, got.creep)
+			if d := ones - (single + got.drip); d < 0 || d > 1 {
+				t.Errorf("audit one-litre draws %d, here %d one-litre draws + %d drip litres", ones, single, got.drip)
 			}
 		})
 	}
@@ -145,14 +145,14 @@ func TestFixtureFacts(t *testing.T) {
 	}
 	t.Run("creep-evening", func(t *testing.T) {
 		// Its lone long-closed litres are irregular (35, 15.5 min apart,
-		// then a short-closed one): small draws, not creep (#22).
-		if r := replayFixture(t, "creep-evening"); r.flows != 0 || r.creep != 0 {
-			t.Errorf("continuous flows %d, creep litres %d: want none", r.flows, r.creep)
+		// then a short-closed one): small draws, not drip (#22).
+		if r := replayFixture(t, "creep-evening"); r.flows != 0 || r.drip != 0 {
+			t.Errorf("continuous flows %d, drip litres %d: want none", r.flows, r.drip)
 		}
 	})
 	t.Run("quiet-night", func(t *testing.T) {
-		if r := replayFixture(t, "quiet-night"); len(r.draws) != 0 || r.creep != 0 {
-			t.Errorf("draws %d, creep litres %d: want none", len(r.draws), r.creep)
+		if r := replayFixture(t, "quiet-night"); len(r.draws) != 0 || r.drip != 0 {
+			t.Errorf("draws %d, drip litres %d: want none", len(r.draws), r.drip)
 		}
 	})
 	t.Run("taps-small", func(t *testing.T) {

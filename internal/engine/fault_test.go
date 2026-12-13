@@ -510,7 +510,7 @@ func TestFixtureRightBusLost(t *testing.T) {
 	t.Logf("%d blind states, %d with a partial; its usable_l40_low %.1f–%.1f L", blindStates, partials, minLow, maxLow)
 	// 7: the left tank's range, which clears the level throughout.
 	// 314.2 L in tanktemp's table, from main before #22: a one-litre draw
-	// in the spell (a litre once taken for creep) now resets the left
+	// in the spell (a litre once taken for drip) now resets the left
 	// tank's outlet correction, which ramps back over ua_quiet, so its
 	// highest figure is 305.2.
 	if partials < 5000 || math.Abs(minLow-189.4) > 0.5 || math.Abs(maxLow-305.2) > 0.5 ||

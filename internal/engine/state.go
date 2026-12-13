@@ -157,7 +157,7 @@ type MeterState struct {
 	CountingSince *time.Time // the current run
 	// Litres is metered since the engine started, over every run.
 	Litres *float64
-	// ContinuousFlow is the running creep, or nil when there is none.
+	// ContinuousFlow is the running drip, or nil when there is none.
 	ContinuousFlow *Flow
 }
 
@@ -168,9 +168,9 @@ type TanktempStatus struct {
 	Version *string // nil before a status, and for the last will
 }
 
-// Flow is a continuous flow (creep): lone litres, never a draw.
+// Flow is a continuous flow (drip): lone litres, never a draw.
 type Flow struct {
-	Since       time.Time // the first creep litre's closing
+	Since       time.Time // the first drip litre's closing
 	Last        time.Time // the latest
 	Litres      float64
 	FlowLPerMin float64

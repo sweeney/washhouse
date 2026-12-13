@@ -304,7 +304,7 @@ func TestFixtureShareDistribution(t *testing.T) {
 			}
 		}
 	}
-	// One: the 50 L shower. creep-evening's 12 L draw was the second until
+	// One: the 50 L shower. drip-evening's 12 L draw was the second until
 	// #22 made the litre 6.8 min after it a draw, which interrupts its
 	// balance; no other unmasked draw of 10 L or more is in the fixtures.
 	if banded < 1 {

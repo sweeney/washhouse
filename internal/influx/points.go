@@ -14,7 +14,7 @@
 //     metered fields and draw_balanced, minutes later, the cross-check, into
 //     the same row (same series, same time, kind a field for that reason).
 //   - hot_water_draw_tank {device_id}: each tank's part of a draw.
-//   - hot_water_continuous_flow: a row per run of creep, at its since.
+//   - hot_water_continuous_flow: a row per run of drip, at its since.
 //
 // An unknown value (null) is left out. A boolean is written as 0 or 1, so
 // a mean over a window is the fraction of it (greenhouse's review); field

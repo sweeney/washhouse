@@ -1,6 +1,6 @@
 // Package meter is washhouse's consumer of tanktemp's water meter
 // (`water/hot/tanktemp/meter`, WIRE.md ## Meter): it turns meter messages
-// into metered litres, draws, creep and meter health.
+// into metered litres, draws, drip and meter health.
 //
 // It is pure: no I/O, no goroutines, no wall clock. Time is event time,
 // taken only from the messages (and from Tick, which the caller drives).
@@ -40,17 +40,17 @@
 //     else tap. A steady flow with litres under DrawEnd apart is a draw
 //     however slow (1.2 L/min is one), so the shower's minimum flow is what
 //     keeps a dribbling tap from reading as a long shower.
-//   - creep (sweeney/washhouse#22): a litre that would start a draw, but
-//     whose reed stayed closed CreepClosed or longer, and that no litre
+//   - drip (sweeney/washhouse#22): a litre that would start a draw, but
+//     whose reed stayed closed DripClosed or longer, and that no litre
 //     follows within DrawEnd, is a candidate: a one-litre draw, unless it
 //     continues a continuous flow or completes a regular run of
-//     CreepMinLitres candidates, which starts one. A long closure alone is
+//     DripMinLitres candidates, which starts one. A long closure alone is
 //     the pointer resting on the magnet after a small draw: tanktemp's
 //     eight-day replay found 36 such litres, none overnight, all real
 //     one-litre draws. (The DrawEnd clause is a judgement from live data:
 //     a slow-opening tap held the first litre of a 5 L draw closed for
 //     13.7 s, and the next litre came 23 s after it.) A continuous flow ends
-//     CreepWindow after its last creep litre. The candidates before the
+//     DripWindow after its last drip litre. The candidates before the
 //     one that completed the run were already given as one-litre draws:
 //     a draw is never taken back.
 //
@@ -95,23 +95,23 @@ type tuning struct {
 	// than this after the last joins the draw. A minute bridges a tap
 	// turned off and on again.
 	drawEnd time.Duration
-	// creepClosed: a litre whose reed stayed closed this long or longer,
+	// dripClosed: a litre whose reed stayed closed this long or longer,
 	// while no draw is running, and that no litre follows within drawEnd,
 	// is a drip candidate. On its own it is a one-litre draw: a long
 	// closure is usually the pointer resting on the magnet after a small
 	// draw, not slow flow.
-	creepClosed time.Duration
-	// creepMinLitres and creepSpread: that many candidates in a row, each
+	dripClosed time.Duration
+	// dripMinLitres and creepSpread: that many candidates in a row, each
 	// within creepWindow of the last, whose gaps are all within creepSpread
 	// (a fraction) of the gaps' median, are a steady flow: the last of them
 	// starts a continuous flow. People's small draws aren't that regular;
-	// a dripping tap is. creepMinLitres at least 2, creepSpread in (0, 1].
-	creepMinLitres int
-	creepSpread    float64
-	// creepWindow: a candidate more than this after the last breaks the
+	// a dripping tap is. dripMinLitres at least 2, creepSpread in (0, 1].
+	dripMinLitres int
+	dripSpread    float64
+	// dripWindow: a candidate more than this after the last breaks the
 	// run; a continuous flow takes the candidates that come within this of
 	// its last litre, and ends this long after it.
-	creepWindow time.Duration
+	dripWindow time.Duration
 	// staleAfter: the meter is stale once its last message is older than
 	// this: three of tanktemp's 30 s sweeps.
 	staleAfter time.Duration
@@ -127,21 +127,21 @@ type tuning struct {
 func Tuning() map[string]any {
 	tu := defaultTuning
 	return map[string]any{
-		"draw_end_s": tu.drawEnd.Seconds(), "creep_closed_s": tu.creepClosed.Seconds(),
-		"creep_min_litres": tu.creepMinLitres, "creep_spread": tu.creepSpread,
-		"creep_window_s": tu.creepWindow.Seconds(), "stale_after_s": tu.staleAfter.Seconds(),
+		"draw_end_s": tu.drawEnd.Seconds(), "creep_closed_s": tu.dripClosed.Seconds(),
+		"creep_min_litres": tu.dripMinLitres, "creep_spread": tu.dripSpread,
+		"creep_window_s": tu.dripWindow.Seconds(), "stale_after_s": tu.staleAfter.Seconds(),
 		"update_every_s": tu.updateEvery.Seconds(),
 	}
 }
 
 var defaultTuning = tuning{
-	drawEnd:        60 * time.Second,
-	creepClosed:    10 * time.Second,
-	creepMinLitres: 5,
-	creepSpread:    0.3,
-	creepWindow:    45 * time.Minute,
-	staleAfter:     90 * time.Second,
-	updateEvery:    60 * time.Second,
+	drawEnd:       60 * time.Second,
+	dripClosed:    10 * time.Second,
+	dripMinLitres: 5,
+	dripSpread:    0.3,
+	dripWindow:    45 * time.Minute,
+	staleAfter:    90 * time.Second,
+	updateEvery:   60 * time.Second,
 }
 
 // Ref names one meter message: the de-duplication key.
@@ -205,8 +205,8 @@ type Litre struct {
 	// ClosedMS is how long the reed stayed closed in this litre, if known
 	// when it was classified.
 	ClosedMS *int64
-	Creep    bool
-	DrawID   string // "" for a creep litre
+	Drip     bool
+	DrawID   string // "" for a drip litre
 	Ref      Ref    // the message that revealed it
 }
 
@@ -223,13 +223,13 @@ type Draw struct {
 	Ended       bool
 }
 
-// ContinuousFlow is a run of creep litres.
+// ContinuousFlow is a run of drip litres.
 type ContinuousFlow struct {
-	Since       time.Time // the first creep litre's closing
-	Last        time.Time // the latest creep litre's closing
+	Since       time.Time // the first drip litre's closing
+	Last        time.Time // the latest drip litre's closing
 	Pulses      int
 	Litres      float64
-	FlowLPerMin float64 // from the median interval between creep litres
+	FlowLPerMin float64 // from the median interval between drip litres
 	Ended       bool
 }
 
