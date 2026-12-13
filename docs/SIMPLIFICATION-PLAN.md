@@ -1,4 +1,4 @@
-# washhouse: simplification plan
+# washhouse: code simplification and improvement
 
 Written 13 Dec 2026 for the agent that will implement it. It was agreed
 with the owner in a review session; the decisions are in

@@ -21,7 +21,7 @@ config service, and writes its history to Influx; deploying it is next.
 | Path | What it is |
 |---|---|
 | `PLAN.md` | Decisions, architecture, phases, verification. |
-| `docs/SIMPLIFICATION-PLAN.md` | The plan to shrink the config and make the code easier to read and maintain. Not started. |
+| `docs/SIMPLIFICATION-PLAN.md` | Code simplification and improvement: the plan to shrink the config and make the code easier to read and maintain. Not started. |
 | `docs/WIRE.md` | **Normative:** the MQTT contract washhouse publishes (state, tanks, events, status). v1, frozen. |
 | `docs/HOT-WATER-SYSTEM.md` | The cylinders, probes, plumbing and dynamics: what was measured, said, inferred or guessed. |
 | `docs/washhouse-explainer.html` | Open in a browser. A simulated day (fictional times) through the planned engine. |
