@@ -43,8 +43,8 @@ make check     # vet, gofmt, staticcheck, go test -race, and the tools tests
 make build     # bin/washhouse, stamped with the commit
 ```
 
-Replay a recording (gzipped or plain) through the engine; the config holds
-every threshold and the cylinders' geometry:
+Replay a recording (gzipped or plain) through the engine, with a behaviour
+document (below):
 
 ```
 go run ./cmd/washreplay -config testdata/behaviour.example.json \
@@ -79,6 +79,26 @@ go run ./cmd/washhouse -config my-config.yaml -check-config
 go run ./cmd/washhouse -config my-config.yaml
 curl -s localhost:8095/healthz
 ```
+
+### The behaviour document
+
+It holds the facts about the house and the owner's choices, nothing
+else; how washhouse judges them (settling times, staleness, the drip
+rules, the heat-loss fit, the cold threshold) is fixed in each package's
+code, and `GET /api/v1/model` shows every value. It is decoded strictly:
+every key is required, an unknown or repeated key is refused, and a
+duration is a string such as `"180s"`. The shape is
+`testdata/behaviour.example.json`.
+
+| Key | What |
+|---|---|
+| `room_temperature_topic` | The boiler-room sensor's topic: statehouse's device topic, which is retained and dated by the sensor's last report. The cylinders' heat loss is learnt against it; `""` means no sensor. A change needs a restart. |
+| `meter_device_id` | The hot-water meter's `device_id`, as tanktemp reports it; any other meter is refused. |
+| `cold_feed_c` | The mains water's temperature. Stored heat and usable water are counted above it. |
+| `low_hot_water_litres`, `low_hot_water_clear_margin_litres` | `low_hot_water` sets when `usable_l40_low` falls below the first, and clears above the first plus the margin. |
+| `cylinder` | One cylinder's shape (the house's are the same model): `capacity_litres` (rated, full), `inner_diameter_mm`, `dome_depth_mm` (each dished end; a whole number of mm), and heights above the floor it stands on: `water_bottom_height_mm` (the inside of the bottom dome), `cold_inlet_height_mm` and `hot_outlet_height_mm` (the drawable band, inlet below outlet). |
+| `draw_kinds` | What makes a draw a bath (`bath_min_flow_l_per_min` median flow and `bath_min_litres`) or a shower (`shower_min_litres`, `shower_min_duration`, `shower_min_flow_l_per_min`); anything else is a tap. |
+| `tanks[]` | The cylinders, in the order every report lists them. Each: `device_id` (tanktemp's; `[a-z0-9_-]+`, unique, a segment of its topic), `starting_heat_loss_w_per_k` (until the fit learns it), `starting_outlet_underread` (how low the outlet probe reads at rest, as a fraction towards the cold feed, until learnt; in [0, 1)), `nominal_draw_share` (each litre's usual share from this cylinder, used only when a reheat hides the measured split; the tanks' sum to 1), and `probes[]`: `position` (tanktemp's name; unique), `role` (`inlet`, `outlet`, `return` or `bulk`) and `height_mm`. Every tank needs a `lower` and a `middle` probe, which the cold-layer check reads, and every position tanktemp reports, or its sweeps are refused. |
 
 ## API
 
