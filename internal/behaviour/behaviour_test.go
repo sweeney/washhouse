@@ -96,6 +96,12 @@ func TestConfigIsStrict(t *testing.T) {
 		{"no middle probe", `{"position": "middle", "role": "bulk", "height_mm": 825},`, ``, "cold-layer check"},
 		{"a key now in code", `"bath_min_litres": 20,`, `"bath_min_litres": 20, "draw_end": "60s",`, "draw_end"},
 		{"an old name", `"cold_feed_c": 10,`, `"cold_c": 10,`, "cold_c"},
+		// The rules across keys (docs/SIMPLIFICATION-PLAN.md, phase 2):
+		{"device id not a topic segment", `"device_id": "hot_water_cylinder_left"`, `"device_id": "Left/Top"`, "[a-z0-9_-]+"},
+		{"device id twice", `"device_id": "hot_water_cylinder_right"`, `"device_id": "hot_water_cylinder_left"`, "configured twice"},
+		{"probe position twice", `{"position": "upper", "role": "return", "height_mm": 945}`,
+			`{"position": "middle", "role": "return", "height_mm": 945}`, `position "middle" configured twice`},
+		{"inlet above the outlet", `"cold_inlet_height_mm": 281`, `"cold_inlet_height_mm": 1500`, "drawable band"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if !strings.Contains(ex, tc.from) {
