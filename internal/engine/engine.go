@@ -65,14 +65,7 @@ type Engine struct {
 	lastDrawEnd time.Time
 	outletRest  map[string]map[string]float64
 
-	// sweepAt is the time of the tanktemp sweep the latest input was part
-	// of (its meter reading or a tank's state); zero if it was no sweep's.
-	sweepAt time.Time
-	// lastSweep is the latest sweep's time, never cleared; afterOutage says the latest sweep came more than
-	// Thermal.StaleAfter after the one before it (or is the first), so
-	// every tank is expected in it.
-	lastSweep   time.Time
-	afterOutage bool
+	sweep sweepGroup
 }
 
 // tankSlot is one cylinder's model and its latest sweep.
@@ -132,6 +125,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 	for _, id := range e.order {
 		e.tanks[id].model.SetRamp(e.thermal.UAQuiet())
 	}
+	e.sweep = newSweepGroup(e.thermal.StaleAfter())
 	if e.attr, err = draw.New(cfg.drawConfig()); err != nil {
 		return nil, err
 	}
@@ -185,7 +179,7 @@ func (e *Engine) TankState(st tanktemp.State) ([]Event, error) {
 	sw, err := slot.model.Sweep(st)
 	slot.seen = true
 	slot.errs = errorsOf(st)
-	e.inSweep(st.Timestamp) // a refused state still counts for its sweep
+	e.sweep.in(st.Timestamp) // a refused state still counts for its sweep
 	if err != nil {
 		slot.ok = false
 		slot.last = tank.Sweep{DeviceID: st.DeviceID, At: st.Timestamp, ClockSynced: st.ClockSynced,
@@ -327,9 +321,9 @@ func (e *Engine) Meter(m tanktemp.Meter) []Event {
 			e.meterAt = m.Timestamp // an unsynced time can't be trusted
 			e.see(m.Timestamp)
 		}
-		e.sweepAt = time.Time{}
+		e.sweep.end()
 		if m.Trigger == tanktemp.TriggerSweep && m.ClockSynced {
-			e.inSweep(m.Timestamp)
+			e.sweep.in(m.Timestamp)
 		}
 	}
 	out := e.meterEvents(nil, ev)
@@ -466,44 +460,16 @@ func (e *Engine) learnOutlet(r draw.Result) {
 	}
 }
 
-// inSweep notes that the latest input is part of tanktemp's sweep at at.
-// The first input of each sweep says whether it comes after an outage:
-// more than Thermal.StaleAfter after the sweep before it. The first sweep
-// of all counts as one, as its gap from the zero time is the longest
-// Duration; it changes nothing, since no tank has been heard from yet.
-func (e *Engine) inSweep(at time.Time) {
-	e.sweepAt = at
-	if at.After(e.lastSweep) {
-		e.afterOutage = at.Sub(e.lastSweep) > e.thermal.StaleAfter()
-		e.lastSweep = at
-	}
-}
-
-// sweepPending says whether the sweep the latest input was part of is
-// still arriving: a tank that isn't stale hasn't swept at its time yet.
-// After an outage every tank heard from is waited for, stale or not: they
-// come back together, in this sweep (sweeney/washhouse#34). Otherwise a
-// stale tank isn't, so one that has gone silent can't hold every sweep.
-// The hold lasts at most Thermal.StaleAfter past the sweep's time (event
-// time moves on with later inputs and the clock's ticks), and tanktemp's
-// status or the programmer end it at once (sweepAt cleared), so a sweep
-// that never completes (one cancelled at shutdown, a lost message) can't
-// hold State indefinitely (tanktemp's review of #14). A room reading doesn't
-// end it: it comes often, and waits at most that long.
+// sweepPending says whether State should wait for the rest of the sweep
+// the latest input was part of (sweepGroup.pending).
 func (e *Engine) sweepPending() bool {
-	if e.sweepAt.IsZero() || e.now.Sub(e.sweepAt) > e.thermal.StaleAfter() {
-		return false
-	}
+	var heard []time.Time
 	for _, slot := range e.tanks {
-		if !slot.seen {
-			continue // never heard: nothing to wait for
-		}
-		at := slot.last.At
-		if at.Before(e.sweepAt) && (e.afterOutage || e.sweepAt.Sub(at) <= e.thermal.StaleAfter()) {
-			return true
+		if slot.seen { // never heard: nothing to wait for
+			heard = append(heard, slot.last.At)
 		}
 	}
-	return false
+	return e.sweep.pending(e.now, heard)
 }
 
 func endedOf(d meter.Draw) DrawEnded {
@@ -535,7 +501,7 @@ func balancedOf(a draw.Attribution) DrawBalanced {
 // system's (sweeney/washhouse#33; tanktemp's review of #36). The last
 // will moves no time.
 func (e *Engine) Status(s tanktemp.Status) []Event {
-	e.sweepAt = time.Time{} // no sweep's: it ends any hold
+	e.sweep.end() // no sweep's: it ends any hold
 	on := s.Online
 	st := TanktempStatus{Online: &on}
 	if s.Timestamp != nil {
@@ -552,7 +518,7 @@ func (e *Engine) Status(s tanktemp.Status) []Event {
 // BoilerEvent takes a programmer switch event. It applies unless it is
 // older than the last programmer input applied.
 func (e *Engine) BoilerEvent(b boiler.Event) []Event {
-	e.sweepAt = time.Time{}
+	e.sweep.end()
 	return e.done(e.programmer(b.Timestamp, b.HW, b.CH))
 }
 
@@ -565,7 +531,7 @@ func (e *Engine) BoilerEvent(b boiler.Event) []Event {
 // heartbeat changes nothing. Anything else (RECONNECTED, STARTUP, a
 // heartbeat before the GPIO baseline) changes nothing.
 func (e *Engine) BoilerSystem(s boiler.System) []Event {
-	e.sweepAt = time.Time{}
+	e.sweep.end()
 	switch {
 	case s.ReadyHeartbeat():
 		if s.HeartbeatMS != nil && *s.HeartbeatMS > 0 {

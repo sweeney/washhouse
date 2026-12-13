@@ -145,8 +145,8 @@ func TestSweepPendingAcrossTheOutageThreshold(t *testing.T) {
 		lowFeed(t, e, t0, rightLow)
 		at := t0.Add(c.gap)
 		e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen))
-		if e.afterOutage != c.outage {
-			t.Errorf("a %v gap: after an outage %v, want %v", c.gap, e.afterOutage, c.outage)
+		if e.sweep.afterOutage != c.outage {
+			t.Errorf("a %v gap: after an outage %v, want %v", c.gap, e.sweep.afterOutage, c.outage)
 		}
 		if _, err := e.TankState(sweep(left, at, f(15), f(20), f(45), f(50), f(55))); err != nil {
 			t.Fatal(err)
