@@ -17,8 +17,7 @@
     "capacity_l": 200,
     "inner_diameter_mm": 460,
     "dome_depth_mm": 60,
-    "z0_mm": 150,
-    "slice_mm": 1
+    "z0_mm": 150
   },
   "estimate": {
     "min_c": 40,

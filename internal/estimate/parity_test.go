@@ -110,11 +110,13 @@ func parityVessel(t *testing.T, p parity) *vessel.Vessel {
 		InnerDiameterMM: p.Params.InnerDiameterMM,
 		DomeDepthMM:     p.Params.DomeDepthMM,
 		Z0MM:            p.Params.Z0MM,
-		SliceMM:         p.Params.SliceMM,
 	}
 	v, err := vessel.New(vp)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if v.SliceMM() != p.Params.SliceMM {
+		t.Fatalf("the vessel's slices are %v mm, avail.py's %v", v.SliceMM(), p.Params.SliceMM)
 	}
 	return v
 }

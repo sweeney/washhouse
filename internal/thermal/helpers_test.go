@@ -100,7 +100,7 @@ func meterConfig() meter.Config {
 // to the hot outlet.
 func testEstimator(t testing.TB) *estimate.Estimator {
 	t.Helper()
-	v, err := vessel.New(vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150, SliceMM: 1})
+	v, err := vessel.New(vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150})
 	if err != nil {
 		t.Fatal(err)
 	}

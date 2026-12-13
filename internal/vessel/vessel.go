@@ -7,9 +7,9 @@
 // It is a port of the vessel model in tanktemp's avail.py and keeps that
 // script's arithmetic (midpoint-rule slices, the same order of operations)
 // so the two agree to rounding; internal/estimate's parity test checks it.
-// Every number is a parameter, and none is built in: the cylinder's
-// geometry comes from washhouse's config (most of it guessed, see
-// docs/HOT-WATER-SYSTEM.md §6). Tests take avail.py's values from
+// The cylinder's geometry comes from washhouse's config (most of it
+// guessed, see docs/HOT-WATER-SYSTEM.md §6); how finely it is sliced is
+// this package's tuning. Tests take avail.py's values from
 // internal/estimate/testdata/parity.json.
 package vessel
 
@@ -26,8 +26,18 @@ type Params struct {
 	InnerDiameterMM float64 // inside diameter of the straight wall
 	DomeDepthMM     float64 // depth of each spherical-cap dome (top and bottom)
 	Z0MM            float64 // height of the inside of the bottom dome's apex
-	SliceMM         float64 // thickness of each integration slice
 }
+
+// tuning is how the vessel is modelled, as opposed to what it is.
+type tuning struct {
+	// sliceMM: the thickness of each integration slice. 1 mm is
+	// avail.py's, so the two agree to rounding (internal/estimate's parity
+	// test); finer changes nothing that matters, coarser loses accuracy in
+	// the domes.
+	sliceMM float64
+}
+
+var defaultTuning = tuning{sliceMM: 1}
 
 func finitePositive(name string, x float64) error {
 	if math.IsNaN(x) || math.IsInf(x, 0) || x <= 0 {
@@ -37,12 +47,13 @@ func finitePositive(name string, x float64) error {
 }
 
 // Validate reports the first problem with p, or nil.
-func (p Params) Validate() error {
+func (p Params) Validate() error { return p.validate(defaultTuning) }
+
+func (p Params) validate(tu tuning) error {
 	if err := errors.Join(
 		finitePositive("capacity", p.CapacityL),
 		finitePositive("inner diameter", p.InnerDiameterMM),
 		finitePositive("dome depth", p.DomeDepthMM),
-		finitePositive("slice", p.SliceMM),
 	); err != nil {
 		return err
 	}
@@ -56,10 +67,10 @@ func (p Params) Validate() error {
 	// avail.py integrates each dome over int(depth) whole 1 mm slices; a
 	// depth that isn't a whole number of slices would silently lose the
 	// remainder, so it is refused rather than guessed at.
-	if _, ok := p.domeSlices(); !ok {
-		return fmt.Errorf("vessel: dome depth %v mm must be a whole number of %v mm slices", p.DomeDepthMM, p.SliceMM)
+	if _, ok := p.domeSlices(tu.sliceMM); !ok {
+		return fmt.Errorf("vessel: dome depth %v mm must be a whole number of %v mm slices", p.DomeDepthMM, tu.sliceMM)
 	}
-	if g := p.geometry(); g.straightMM <= 0 {
+	if g := p.geometry(tu.sliceMM); g.straightMM <= 0 {
 		return fmt.Errorf("vessel: capacity %v L is no more than the two domes hold (%v L)", p.CapacityL, 2*g.domeL)
 	}
 	return nil
@@ -84,10 +95,11 @@ type Summary struct {
 
 // Vessel is a validated, sliced vessel. It is immutable.
 type Vessel struct {
-	p      Params
-	g      geometry
-	slices []Slice
-	totalL float64
+	p       Params
+	sliceMM float64
+	g       geometry
+	slices  []Slice
+	totalL  float64
 }
 
 type geometry struct {
@@ -98,8 +110,8 @@ type geometry struct {
 // is a whole number: up to floating-point error (42 / 0.7 is
 // 60.00000000000001, 66 / 1.1 is 59.99999999999999), so it rounds rather
 // than truncating, which would drop the dome's widest slice.
-func (p Params) domeSlices() (int, bool) {
-	q := p.DomeDepthMM / p.SliceMM
+func (p Params) domeSlices(sliceMM float64) (int, bool) {
+	q := p.DomeDepthMM / sliceMM
 	n := math.Round(q)
 	return int(n), math.Abs(q-n) <= 1e-9*math.Max(1, n)
 }
@@ -111,14 +123,14 @@ func capArea(rSph, y float64) float64 {
 	return math.Pi * (float64(2*rSph*y) - float64(y*y))
 }
 
-func (p Params) geometry() geometry {
+func (p Params) geometry(sliceMM float64) geometry {
 	var g geometry
 	g.a = p.InnerDiameterMM / 2
 	g.rSph = (g.a*g.a + p.DomeDepthMM*p.DomeDepthMM) / (2 * p.DomeDepthMM)
-	n, _ := p.domeSlices()
+	n, _ := p.domeSlices(sliceMM)
 	for i := range n {
-		y := (float64(i) + 0.5) * p.SliceMM
-		g.domeL += float64(capArea(g.rSph, y) * p.SliceMM)
+		y := (float64(i) + 0.5) * sliceMM
+		g.domeL += float64(capArea(g.rSph, y) * sliceMM)
 	}
 	g.domeL /= 1e6
 	g.cylAreaMM2 = math.Pi * g.a * g.a
@@ -144,19 +156,22 @@ func (v *Vessel) area(z float64) float64 {
 }
 
 // New validates p and slices the vessel. Slices run from the slice holding
-// Z0MM to the slice holding the top of the water, each SliceMM thick, with
-// the area taken at the slice's centre (as avail.py does at 1 mm).
-func New(p Params) (*Vessel, error) {
-	if err := p.Validate(); err != nil {
+// Z0MM to the slice holding the top of the water, each tuning.sliceMM
+// thick, with the area taken at the slice's centre (as avail.py does).
+func New(p Params) (*Vessel, error) { return newVessel(p, defaultTuning) }
+
+func newVessel(p Params, tu tuning) (*Vessel, error) {
+	if err := p.validate(tu); err != nil {
 		return nil, err
 	}
-	v := &Vessel{p: p, g: p.geometry()}
-	lo := int(math.Floor(p.Z0MM / p.SliceMM))
-	hi := int(math.Floor(v.g.zTop / p.SliceMM))
+	sl := tu.sliceMM
+	v := &Vessel{p: p, sliceMM: sl, g: p.geometry(sl)}
+	lo := int(math.Floor(p.Z0MM / sl))
+	hi := int(math.Floor(v.g.zTop / sl))
 	v.slices = make([]Slice, 0, hi-lo+1)
 	for i := lo; i <= hi; i++ {
-		z := (float64(i) + 0.5) * p.SliceMM
-		s := Slice{HeightMM: z, Litres: v.area(z) * p.SliceMM / 1e6}
+		z := (float64(i) + 0.5) * sl
+		s := Slice{HeightMM: z, Litres: v.area(z) * sl / 1e6}
 		v.slices = append(v.slices, s)
 		v.totalL += s.Litres
 	}
@@ -165,6 +180,9 @@ func New(p Params) (*Vessel, error) {
 
 // Params returns the parameters the vessel was built from.
 func (v *Vessel) Params() Params { return v.p }
+
+// SliceMM is the thickness of the vessel's slices.
+func (v *Vessel) SliceMM() float64 { return v.sliceMM }
 
 // Summary returns the vessel model's headline figures.
 func (v *Vessel) Summary() Summary {

@@ -97,7 +97,6 @@ type vesselFile struct {
 	InnerDiameterMM float64 `json:"inner_diameter_mm"`
 	DomeDepthMM     float64 `json:"dome_depth_mm"`
 	Z0MM            float64 `json:"z0_mm"`
-	SliceMM         float64 `json:"slice_mm"`
 }
 
 type estimateFile struct {
@@ -376,7 +375,7 @@ func (fc Config) Engine() (engine.Config, error) {
 			UpdateEvery:          time.Duration(fc.Meter.UpdateEvery),
 		},
 		Vessel: vessel.Params{CapacityL: fc.Vessel.CapacityL, InnerDiameterMM: fc.Vessel.InnerDiameterMM,
-			DomeDepthMM: fc.Vessel.DomeDepthMM, Z0MM: fc.Vessel.Z0MM, SliceMM: fc.Vessel.SliceMM},
+			DomeDepthMM: fc.Vessel.DomeDepthMM, Z0MM: fc.Vessel.Z0MM},
 		Estimate: estimate.Config{ColdC: fc.ColdC, MinC: fc.Estimate.MinC, MixC: fc.Estimate.MixC,
 			KWhPerLitreK: fc.KWhPerLitreK, LowFactor: fc.Estimate.LowFactor,
 			DrawFromMM: fc.Estimate.DrawFromMM, DrawToMM: fc.Estimate.DrawToMM},

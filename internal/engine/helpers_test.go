@@ -78,7 +78,7 @@ func planConfig() Config {
 			StaleAfter:           90 * time.Second,
 			UpdateEvery:          60 * time.Second,
 		},
-		Vessel: vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150, SliceMM: 1},
+		Vessel: vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
 		Estimate: estimate.Config{ColdC: 10, MinC: 40, MixC: 40, KWhPerLitreK: 4.186 / 3600,
 			LowFactor: 0.85, DrawFromMM: 281, DrawToMM: 1412},
 		Tanks: []tank.Config{

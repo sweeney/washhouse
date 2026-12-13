@@ -39,7 +39,7 @@ func planConfig() engine.Config {
 		Meter: meter.Config{DeviceID: "hot_water_meter", DrawEnd: 60 * time.Second, BathFlowLPerMin: 10, BathMinLitres: 20,
 			ShowerMinLitres: 20, ShowerMinDuration: 180 * time.Second, ShowerMinFlowLPerMin: 3, CreepClosed: 10 * time.Second, CreepMinLitres: 5, CreepSpread: 0.3,
 			CreepWindow: 2700 * time.Second, StaleAfter: 90 * time.Second, UpdateEvery: 60 * time.Second},
-		Vessel: vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150, SliceMM: 1},
+		Vessel: vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
 		Estimate: estimate.Config{ColdC: 10, MinC: 40, MixC: 40, KWhPerLitreK: 4.186 / 3600, LowFactor: 0.85,
 			DrawFromMM: 281, DrawToMM: 1412},
 		Tanks: []tank.Config{{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16}, {DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17}},
@@ -98,7 +98,7 @@ func TestConfigIsStrict(t *testing.T) {
 		want     string
 	}{
 		{"unknown key", `"recent_draws": 50,`, `"recent_draws": 50, "colour": "blue",`, "colour"},
-		{"unknown nested key", `"slice_mm": 1`, `"slice_mm": 1, "wall_mm": 3`, "wall_mm"},
+		{"unknown nested key", `"z0_mm": 150`, `"z0_mm": 150, "wall_mm": 3`, "wall_mm"},
 		{"unknown probe key", `{"position": "top", "role": "outlet", "height_mm": 1215}`,
 			`{"position": "top", "role": "outlet", "height_mm": 1215, "rom": "x"}`, "rom"},
 		{"duplicate key", `"recent_draws": 50,`, `"recent_draws": 50, "recent_draws": 40,`, "duplicate"},
