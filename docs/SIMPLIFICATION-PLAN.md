@@ -2,8 +2,7 @@
 
 Written 13 Dec 2026 for the agent that will implement it. It was agreed
 with the owner in a review session; the decisions are in
-[Decisions](#decisions-made-by-the-owner), and what is still open is in
-[Open questions](#open-questions-for-the-owner). Read `CLAUDE.md` first: its
+[Decisions](#decisions-made-by-the-owner). Read `CLAUDE.md` first: its
 rules still apply, except the one this plan changes (phase 1).
 
 Nothing in this plan has been implemented. The only commit from the review
@@ -113,7 +112,7 @@ tune, each with a comment saying what it is and why it has that value.
 | `tanks[].probes[].role` | unchanged | |
 | `tanks[].probes[].height_mm` | unchanged | |
 
-The owner has not yet confirmed these names (open question 4). The tanks
+The owner has confirmed these names. The tanks
 stay a list of any length, each with its own values: the right tank's
 loss prior is 4 only because its valve is closed.
 
@@ -298,8 +297,8 @@ retained device message. The owner wants the fixtures on statehouse's.
   its assertions (litres, kinds, shares) are rewritten against
   `tools/meter_audit.py` on the new recording, as the originals were.
   `testdata/fixtures/README.md` and `draws.json` change with it.
-- `right-bus-lost` and `ch-only-right-reheat` have no room readings. See
-  open question 1.
+- `right-bus-lost` and `ch-only-right-reheat` have no room readings.
+  Leave them as they are (owner's decision).
 - Then delete the zigbee form from `ingest.decodeAmbient` and from
   `ingest.eventTime`'s comment, with the tests that cover it (red first:
   a test that a `{"temperature": …}` payload is no reading).
@@ -358,15 +357,13 @@ N-tank tests pass.
   keys that remain.
 - Remove the `CLAUDE.md` line about the config rollout order if phase 2
   makes it moot, and keep the scripts rule.
-- Get the owner's answer on the key names (open question 4) before
-  phase 2.
 
 ### Phase 2: shrink the config
 
 Changes `/api/v1/model` and wording in `docs/WIRE.md`: goes for review.
 
 There is one deploy at the end, so there is no two-build migration: the
-new build accepts only the slim document (open question 2).
+new build accepts only the slim document (owner's decision).
 
 1. **Introduce the tuning values, one package at a time**, in this order:
    vessel, estimate, tank, meter, thermal, draw, engine, service. For
@@ -561,7 +558,10 @@ statehouse and tanktemp should know the date: consumers see a restart.
 | The config rule | Facts about the house and preferences in config; tuning in code |
 | Per-tank values | Stay per tank and in config. N tanks named in config |
 | Cold feed temperature, low-water margin, bath and shower thresholds | Stay in config |
-| Key names | The implementer proposes (table above); owner to confirm |
+| Key names | As in the table above; confirmed |
+| Fixtures with no room readings | Leave as they are |
+| Migration | One build that accepts only the slim document; rollback is restore the namespace, then `--rollback` |
+| Other readers of the `washhouse` namespace | None, so keys can be renamed freely |
 | Right tank's loss prior | 4 goes into the example; regenerate the goldens |
 | The tests' own config copies | Leave until phase 2 |
 | Room reading in fixtures | Re-cut from the original recordings with statehouse's message, or make new recordings |
@@ -577,26 +577,12 @@ statehouse and tanktemp should know the date: consumers see a restart.
 | Deploys | Late, by the local agent |
 | Commit dates | "Now" was given for the plan commit. Ask again for the implementation's commits, as `CLAUDE.md` requires |
 
-## Open questions for the owner
+## For the implementer to check
 
-Asked in the review session and not yet answered. Each has a default the
-plan assumes.
-
-1. **Fixtures with no room readings** (`right-bus-lost`,
-   `ch-only-right-reheat`): leave as they are? *Assumed: yes, unless the
-   original recordings hold statehouse's message for those spans.*
-2. **One build that accepts only the slim document**, with rollback as
-   "restore the namespace, then `--rollback`"? *Assumed: yes, since
-   nothing deploys until the end.*
-3. **Does anything besides washhouse read the `washhouse` namespace?**
-   Renaming keys would break it. *Assumed: no. `tools/live.sh` takes the
-   level and margin as flags and does not read the namespace.*
-4. **The key names**, especially `nominal_draw_share`,
-   `starting_heat_loss_w_per_k` and `starting_outlet_underread`.
-   *Assumed: as in the table.*
-5. **Do the 21–22 Nov `full-*.log` recordings hold statehouse's room
-   message?** The implementer can check this locally; it decides between
-   re-cutting and recording afresh.
+**Do the 21–22 Nov `full-*.log` recordings hold statehouse's room message
+(`house/state/devices/climate_groundfloor_boiler-room`) for the fixtures'
+spans?** The owner does not know. Check locally before phase 0a: if they
+do, re-cut; if not, record afresh. Tell the owner which it was.
 
 ## Risks
 
