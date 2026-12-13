@@ -42,15 +42,7 @@ type Engine struct {
 	held []meter.Draw // ended by the meter, draw_ended not yet given
 	low  *bool        // low_hot_water's held value; nil before it was judged
 
-	ambOK bool
-	ambAt time.Time
-	ambC  float64
-
-	// The room cold is judged against: the readings smoothed in event
-	// time (smoothRoom), held across gaps; roomOK once one is read.
-	roomOK bool
-	roomAt time.Time
-	roomC  float64
+	room room
 	// The system state (judgeSystem): its verdict, when it last changed
 	// (zero before the first change), and cold's held judgement.
 	sys      SystemState
@@ -121,7 +113,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 		return nil, err
 	}
 	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, sys: SystemUnknown,
-		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats)}
+		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats), room: newRoom(cfg.ColdAmbientTau)}
 	for _, tc := range cfg.Tanks {
 		m, err := tank.New(tc.Config, est)
 		if err != nil {
@@ -621,42 +613,17 @@ func (e *Engine) boilerSilence(out []Event) []Event {
 // (started): statehouse's retained reading is dated by the sensor's last
 // report (tanktemp's review of #21).
 func (e *Engine) Ambient(at time.Time, tempC float64) []Event {
-	if e.ambOK && at.Before(e.ambAt) {
+	if !e.room.take(at, tempC) {
 		return e.done(nil)
 	}
 	e.advance(at)
-	e.ambOK, e.ambAt, e.ambC = true, at, tempC
 	e.thermal.Ambient(at, tempC)
-	e.smoothRoom(at, tempC)
 	return e.done(nil)
-}
-
-// smoothRoom takes a room reading into the smoothed room: the first seeds
-// it; each later one moves it 1 − exp(−Δt/τ) of the way, Δt the time since
-// the previous reading, capped at τ so a reading after a long gap doesn't
-// replace it (tanktemp's review of #25). Weighted by time, not by
-// reading: the sensor reports on change, so readings bunch when the room
-// moves (statehouse's review of #25).
-func (e *Engine) smoothRoom(at time.Time, tempC float64) {
-	if math.IsNaN(tempC) || math.IsInf(tempC, 0) {
-		return
-	}
-	if !e.roomOK {
-		e.roomOK, e.roomAt, e.roomC = true, at, tempC
-		return
-	}
-	tau := e.cfg.ColdAmbientTau
-	dt := min(at.Sub(e.roomAt), tau)
-	if dt <= 0 {
-		return
-	}
-	e.roomC += (1 - math.Exp(-dt.Seconds()/tau.Seconds())) * (tempC - e.roomC)
-	e.roomAt = at
 }
 
 // Room is the smoothed room cold is judged against, ok false before the
 // first reading since the engine started.
-func (e *Engine) Room() (float64, bool) { return e.roomC, e.roomOK }
+func (e *Engine) Room() (float64, bool) { return e.room.smoothed() }
 
 // judgeSystem judges the system state at event time and appends its
 // change. drawing is the meter's: while State has an active draw. The
@@ -780,8 +747,7 @@ func (e *Engine) State() State {
 		}
 	}
 	s.Boiler = Boiler{HW: switchOf(e.prog.hw), CH: switchOf(e.prog.ch)}
-	if e.ambOK && e.now.Sub(e.ambAt) <= e.thermal.AmbientStale() {
-		c := e.ambC
+	if c, ok := e.room.latest(e.now, e.thermal.AmbientStale()); ok {
 		s.AmbientC = &c
 	}
 	s.ActiveDraw = e.activeDraw()
