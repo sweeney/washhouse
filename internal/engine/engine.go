@@ -43,11 +43,7 @@ type Engine struct {
 	low  lowLatch
 
 	room room
-	// The system state (judgeSystem): its verdict, when it last changed
-	// (zero before the first change), and cold's held judgement.
-	sys      SystemState
-	sysSince time.Time
-	cold     bool
+	sys  systemJudge
 
 	meterSeen     bool
 	meterAt       time.Time
@@ -100,7 +96,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, sys: SystemUnknown,
+	e := &Engine{cfg: cfg, tanks: map[string]*tankSlot{}, est: est, sys: newSystemJudge(cfg.ColdOnK, cfg.ColdMarginK),
 		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats), room: newRoom(cfg.ColdAmbientTau),
 		recent: newRecentDraws(cfg.RecentDraws), low: newLowLatch(cfg.LowHotWaterL, cfg.LowHotWaterMarginL)}
 	for _, tc := range cfg.Tanks {
@@ -546,21 +542,14 @@ func (e *Engine) Ambient(at time.Time, tempC float64) []Event {
 // first reading since the engine started.
 func (e *Engine) Room() (float64, bool) { return e.room.smoothed() }
 
-// judgeSystem judges the system state at event time and appends its
-// change. drawing is the meter's: while State has an active draw. The
-// rest come from each tank's held judgement (thermal.Status.Judgement),
-// which a draw and its settle don't hide, so the minute after draw_ended
-// isn't unknown; a tank not estimated now counts as unknown whatever its
-// judgement. heating: any tank's (and it clears cold). cooling: every
-// tank's, and cold when every tank's mean is near the smoothed room, with
-// hysteresis. cold is judged only while every tank is cooling and settled
-// (its power known: no draw running or settling in its window), since a
-// tank's mean dips while cold water comes in and recovers after
-// (statehouse's review of #25); it is held otherwise, so a draw neither
-// sets nor clears it.
+// judgeSystem judges the system state at event time (systemJudge) and
+// appends its change. drawing is the meter's: while State has an active
+// draw. The rest come from each tank's held judgement
+// (thermal.Status.Judgement), which a draw and its settle don't hide, so
+// the minute after draw_ended isn't unknown; a tank not estimated now
+// counts as unknown whatever its judgement.
 func (e *Engine) judgeSystem(out []Event) []Event {
-	heating, cooling, settled := false, true, true
-	warmest := math.Inf(-1) // read only when every tank is cooling, so known
+	in := systemInputs{cooling: true, settled: true, warmest: math.Inf(-1)}
 	for _, id := range e.order {
 		slot := e.tanks[id]
 		j := thermal.StateUnknown
@@ -568,47 +557,20 @@ func (e *Engine) judgeSystem(out []Event) []Event {
 		if ok && e.estimated(slot) {
 			j = st.Judgement
 		}
-		heating = heating || j == thermal.StateHeating
-		cooling = cooling && j == thermal.StateCooling
-		settled = settled && ok && st.PowerKW != nil
+		in.heating = in.heating || j == thermal.StateHeating
+		in.cooling = in.cooling && j == thermal.StateCooling
+		in.settled = in.settled && ok && st.PowerKW != nil
 		if j != thermal.StateUnknown {
-			warmest = math.Max(warmest, slot.last.Estimate.MeanC)
+			in.warmest = math.Max(in.warmest, slot.last.Estimate.MeanC)
 		}
 	}
-	if heating {
-		e.cold = false
-	} else if room, ok := e.Room(); cooling && settled && ok {
-		d := warmest - room
-		if e.cold {
-			e.cold = !(d > e.cfg.ColdOnK+e.cfg.ColdMarginK)
-		} else {
-			e.cold = d <= e.cfg.ColdOnK
-		}
+	in.room, in.roomOK = e.Room()
+	if d := e.activeDraw(); d != nil {
+		in.drawing, in.drawStart = true, d.StartedAt
 	}
-	_, running := e.meter.Draw()
-	st := SystemUnknown
-	switch {
-	case running || len(e.held) > 0:
-		st = SystemDrawing
-	case heating:
-		st = SystemHeating
-	case cooling && e.cold:
-		st = SystemCold
-	case cooling:
-		st = SystemCooling
+	if c, ok := e.sys.judge(e.now, in); ok {
+		out = append(out, Event{Type: EventSystemStateChanged, At: c.Since, System: &c})
 	}
-	if st == e.sys {
-		return out
-	}
-	at := e.now
-	if st == SystemDrawing {
-		at = e.activeDraw().StartedAt // as its draw_started
-		if at.Before(e.sysSince) {
-			at = e.sysSince // never back
-		}
-	}
-	out = append(out, Event{Type: EventSystemStateChanged, At: at, System: &SystemChange{State: st, Prev: e.sys, Since: at}})
-	e.sys, e.sysSince = st, at
 	return out
 }
 
@@ -669,9 +631,9 @@ func (e *Engine) State() State {
 		s.AmbientC = &c
 	}
 	s.ActiveDraw = e.activeDraw()
-	s.System = e.sys
-	if !e.sysSince.IsZero() {
-		since := e.sysSince
+	s.System = e.sys.state
+	if !e.sys.since.IsZero() {
+		since := e.sys.since
 		s.SystemSince = &since
 	}
 	if e.meterSeen {
