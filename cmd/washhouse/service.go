@@ -84,7 +84,8 @@ type service struct {
 // sweep interval plus a sweep's length, or a current retained sweep is
 // refused; 90 s is three sweeps. After Silence with no dated tanktemp
 // input, the service moves event time on by its own clock: four missed
-// sweeps.
+// sweeps. Both assume tanktemp's 30 s sweep: if its sweep.interval goes
+// above about 60 s, raise Stale and Silence first.
 type tuning struct {
 	Ahead, Stale, Silence time.Duration
 }

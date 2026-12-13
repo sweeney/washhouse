@@ -191,13 +191,13 @@ totals are `null` and `partial` gives what the others hold:
 |---|---|
 | `stored_kwh` | heat stored above the cold-feed temperature, the tanks summed. `null` unless every tank's is known |
 | `usable_l40` | litres of 40 °C water the taps could get now, mixing with cold: the tanks' own `usable_l40` summed. The cylinders feed one outlet in parallel, and the split between them moves with their temperatures (a hot tank supplies the tap while the other is cold), so no fixed split limits it. An upper bound. `null` unless every tank is known |
-| `usable_l40_low` | `usable_l40` × a configured factor (0.85) for mixing in real tanks: the figure to plan on |
+| `usable_l40_low` | `usable_l40` × a factor (0.85) for mixing in real tanks: the figure to plan on |
 | `low_hot_water` | `true` when `usable_l40_low` is below a configured level (`low_hot_water_litres` in the behaviour document), with hysteresis: it clears only above that level plus a configured margin (`low_hot_water_clear_margin_litres`, 10 L), and holds in between. Judged for the system, never one tank. `null` while `usable_l40_low` is unknown, with one exception: with a cylinder blind, it is `false` when the others' `partial.usable_l40_low` alone is above the level plus the margin (the blind one can only add to it), and the held value clears. Otherwise it is `null`, even if it was `true` before the cylinder went blind: it is never `true` from a partial figure. The held value is kept, so when the total is known again it still holds inside the margin |
 | `partial` | while one or more cylinders are blind (each with a `fault` and its own `stored_kwh` `null`) and at least one is known: `missing`, the blind ones' `device_id`s in config order, and `stored_kwh`, `usable_l40` and `usable_l40_low` summed over the others. **Lower bounds**: the house has at least this much, and the blind cylinders an unknown amount more. `null` when every cylinder is known (the totals are then set), when none is, and at a start before every cylinder has been heard from. When it is set, the three totals are `null`. Never mistake it for the total |
 | `state` | what the system as a whole is doing: `drawing`, `heating`, `cold`, `cooling` or `unknown` (System state, below). Always set; `unknown` until first judged |
 | `state_since` | when `state` last changed, in event time (System state); `null` until it first changes after washhouse starts or reloads |
 | `boiler` | the programmer's `hw` and `ch`: `true` on, `false` off, `null` unknown. These are the programmer's switches only, not the stats or valves: `hw: true` means the HW timer is on, not that a tank is heating. Unknown before boiler-sensor's first heartbeat or event (its retained heartbeat gives them at once when washhouse starts), after its SHUTDOWN, and after 2.5 heartbeat intervals with nothing heard |
-| `ambient_c` | the boiler room's temperature, `null` once its last reading is older than a configured limit. Read from statehouse's retained device message for the sensor, dated by statehouse's `last_seen` for the sensor (when statehouse received its last report) (`null` while statehouse calls it stale or offline), so it is there at once after a restart |
+| `ambient_c` | the boiler room's temperature, `null` once its last reading is older than 60 minutes. Read from statehouse's retained device message for the sensor, dated by statehouse's `last_seen` for the sensor (when statehouse received its last report) (`null` while statehouse calls it stale or offline), so it is there at once after a restart |
 | `active_draw` | the running draw, or `null` (Draws, below). It is also the draw the meter has just ended whose `draw_ended` isn't out yet, so `active_draw` goes to `null` in the same publish that follows `draw_ended`, never before. If the next draw starts first (a tap turned on again about a minute after the last litre), `active_draw` goes straight to the next draw, never `null`, and the last one's `draw_ended` comes in the same batch, just after the next one's `draw_started`: key on `draw_id`. Across a washhouse restart, a draw can leave `active_draw` with no `draw_ended` (Delivery). A consumer that starts mid-draw (events aren't retained) recovers it from here, with the same `draw_id` and `started_at` as its `draw_started` |
 | `meter` | the hot-water meter as washhouse last heard it. `counting_since` and `count` are tanktemp's (its current counting run), `null` before the first meter message; `timestamp` is the latest message's whose clock was synced, `null` before one (an unsynced message still counts, but its time can't be trusted). `litres_since_start` is metered since **washhouse** started, across tanktemp's runs, so it resets when washhouse restarts. `continuous_flow` is the running creep (Continuous flow, below), or `null` |
 | `tanktemp` | tanktemp's latest status: its `timestamp`, `online` (`false` after its SHUTDOWN or last will) and `version`. `timestamp` and `version` are `null` before a status, and after the last will (which has neither). `online` is `null` before a status |
@@ -344,9 +344,9 @@ A blind cylinder (Faults, below):
 | `sweep_at` | the tanktemp sweep the estimate comes from, `null` before the first. **Judge the estimate's freshness on this**, not on `timestamp` |
 | `state` | `heating`, `drawing`, `cooling` or `unknown` (below) |
 | `heat_source` | while `heating`: `hw` or `ch`, which programmer channel is on that the gain is put down to. Inferred from the gain observed with the channel on, never assumed from the channel alone (a CH-only call heated the right tank while its coil valve was dead, and heats neither since). `null` when not heating, or when the source can't be told |
-| `stored_kwh`, `mean_c`, `top_c`, `hot_l`, `usable_l40`, `usable_l40_low` | the estimate from the probe profile: heat stored above the cold feed, the mean and top temperature, litres at 40 °C or above, and this tank's usable litres of 40 °C mix (the drawable water runs to the top of the dome: the outlet has an internal pipe up to it). The hot-outlet probe reads low at rest, heat-sunk by its pipe, and true only while water flows, by a fraction of the water's height above the cold feed (about 0.16). The profile carries it that much higher: a configured starting value per tank (`starting_outlet_underread`) until washhouse learns its own, then the median of the last five learned, each from a draw that follows an hour's rest and that the tank gave two litres or more of itself (its reading just before the draw against its peak during it). None while water flows; after a draw it ramps in over the hour as the pipe cools. A reload keeps what was learned; a restart starts from the prior. `null` before a sweep, when its sweep can't be estimated (fewer than two good probes), and once it is older than a configured limit (2 min) |
+| `stored_kwh`, `mean_c`, `top_c`, `hot_l`, `usable_l40`, `usable_l40_low` | the estimate from the probe profile: heat stored above the cold feed, the mean and top temperature, litres at 40 °C or above, and this tank's usable litres of 40 °C mix (the drawable water runs to the top of the dome: the outlet has an internal pipe up to it). The hot-outlet probe reads low at rest, heat-sunk by its pipe, and true only while water flows, by a fraction of the water's height above the cold feed (about 0.16). The profile carries it that much higher: a configured starting value per tank (`starting_outlet_underread`) until washhouse learns its own, then the median of the last five learned, each from a draw that follows an hour's rest and that the tank gave two litres or more of itself (its reading just before the draw against its peak during it). None while water flows; after a draw it ramps in over the hour as the pipe cools. A reload keeps what was learned; a restart starts from the starting value. `null` before a sweep, when its sweep can't be estimated (fewer than two good probes), and once it is older than 2 minutes |
 | `power_kw` | the smoothed rate of change of stored heat: positive heating, negative losing. `null` while unknown: at start until enough sweeps have come, and during a draw until about 17 min after the meter ends it (the inlet plume and the probes settle for 12 min, then the power needs fresh sweeps). The first value after a big draw can still carry some of that settling (−1.33 kW, 18 min after a 50 L shower, on a tank losing about 0.4 kW), so treat a value soon after a draw as indicative; the settle time is provisional |
-| `ua_w_per_k` | the tank's heat loss per kelvin against the boiler room, fitted online over quiet stretches; the configured starting value (`starting_heat_loss_w_per_k`) until the fit has evidence. It is measured against the room, but most of the right tank's loss is its secondary loop shedding heat into the house's pipework, so it reads well above a bare cylinder's |
+| `ua_w_per_k` | the tank's heat loss per kelvin against the boiler room, fitted online over quiet stretches; the configured starting value (`starting_heat_loss_w_per_k`) until the fit has evidence. It is measured against the room, so a tank whose secondary return loop is running reads above a bare cylinder's: the loop sheds heat into the pipework |
 | `probes_ok`, `probes_total` | probes the latest sweep's profile used, of those tanktemp reported. A suspect 85 °C reading is not used unless the config trusts suspects. `null` before a sweep |
 | `fault` | why the cylinder is or was blind (Faults, below): `since`, when it stopped being estimated; `reason`; `errors`, tanktemp's error codes in the latest sweep, counted (`{}` when there are none); and `lost_at`, when it was declared lost (`tank_lost`), `null` until then. Set while the cylinder is blind, and while it is lost but not yet restored (its figures are back then, but `tank_restored` hasn't come), so it clears exactly at `tank_restored`. A blind spell too short to be lost clears at the first good sweep. `null` otherwise. Retained, unlike the events: a consumer that starts mid-fault reads from `lost_at` whether the cylinder was declared lost |
 
@@ -357,7 +357,7 @@ these `reason`s (an open vocabulary):
   `since` is the first such sweep. All five probes going to `bus_low`, then
   `not_present` a few minutes later, is one whole bus failing at once (a
   connection or wiring fault), not five probes.
-- `stale`: no sweep from it for a configured time (2 min). `since` is when
+- `stale`: no sweep from it for 2 minutes. `since` is when
   its last sweep went stale (or when washhouse started, if it never swept).
 - `tanktemp_offline`: as `stale`, while tanktemp's status says it is
   offline (its SHUTDOWN or last will).
@@ -373,8 +373,8 @@ first sends neither (its `fault` clears at the first good sweep, with
 all, until it has been good for the whole of the second, so a flickering
 bus sends one pair, not many.
 
-**States.** `drawing` from a metered draw's first litre until a configured
-time (60 s) after the meter ends it, so about two minutes after the last
+**States.** `drawing` from a metered draw's first litre until 60 s
+after the meter ends it, so about two minutes after the last
 litre: the probes lag the meter. Both tanks are `drawing` during every draw,
 since both feed the merged outlet. A tank's `drawing` can outlast the
 system's `active_draw`, which leaves with `draw_ended`.
@@ -386,7 +386,7 @@ power's settling after it, so after a draw the state goes back to what it
 was with `power_kw` `null` for a while: `cooling` or `heating` with no power
 is normal. One exception: in that while, a tank that starts heating (the
 hot-water timer on, and its stored heat rising fast since the draw:
-1.5 kW, configured) goes to `heating` then, about 6 minutes after the draw, rather
+1.5 kW) goes to `heating` then, about 6 minutes after the draw, rather
 than when the power is known again, about 17. `unknown` before the tank's power is first judged, and while its
 data is stale (then until it is judged again).
 
@@ -452,7 +452,7 @@ field), and its volume is good to about ±1 L (a part-litre at each end).
 | `kind` | **provisional**: `tap`, `shower` or `bath`, from the flow and size so far. A shower starts as a tap. The final kind is in `draw_ended` |
 
 `draw_started` is sent at the first litre. `draw_updated` follows at a
-litre, at most every 60 s (configured), while the draw runs.
+litre, at most every 60 s, while the draw runs.
 
 **`draw_ended`** is sent once the meter has ended the draw (60 s with no
 litre) and each tank's sweep after it is in, about 60–70 s after the last
@@ -538,11 +538,11 @@ settled), or earlier if the next draw starts. It has its `draw_ended`'s
 
 Creep: a steady trickle, such as a tap not fully closed, or water
 circulating through the meter. A lone litre (no other within 60 s) whose
-reed stayed closed 10 s or more (configured) is only a *candidate*. On its
+reed stayed closed 10 s or more is only a *candidate*. On its
 own it is a one-litre draw: a small draw that stops with the meter's pointer
 on its magnet leaves the reed closed until the next water moves it, so a
 long closure says where the pointer stopped, not how fast the water ran
-(sweeney/washhouse#22). A run of 5 candidates (configured), each within
+(sweeney/washhouse#22). A run of 5 candidates, each within
 45 min of the last, whose gaps are all within ±30% of their median, is
 creep: the 5th starts a continuous flow, and later candidates within 45 min
 of its last litre join it. An ordinary draw in between starts the run
@@ -793,7 +793,11 @@ or vanished.
   `tank_restore_after`, `cold_on_k`, `cold_margin_k` and
   `cold_ambient_tau`; and `low_hot_water`'s level and margin are now the
   keys `low_hot_water_litres` and `low_hot_water_clear_margin_litres`.
-  Nothing published changes. `/api/v1/model` shows every value in code.
+  The other values it called configured (the low factor, the room
+  reading's 60-minute limit, the 60 s drawing settle, the 1.5 kW after a
+  draw, draw_updated's 60 s, the drip's 10 s and 5 candidates) are
+  likewise fixed in code. Nothing published changes. `/api/v1/model`
+  shows every value in code.
 - **2026-12-09, v1, a fix (not of shape):** State goes out once per sweep,
   complete, on the first sweep after an outage too, unless an input in it
   makes an event, as on any sweep. That sweep waits for

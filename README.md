@@ -90,6 +90,12 @@ every key is required, an unknown or repeated key is refused, and a
 duration is a string such as `"180s"`. The shape is
 `testdata/behaviour.example.json`.
 
+The service's freshness rules (an input more than 90 s old is refused;
+after 2 min without tanktemp, event time moves by the clock) assume
+tanktemp's 30 s sweep. They are in code now, so if tanktemp's
+`sweep.interval` goes above about 60 s, release washhouse with larger
+ones first.
+
 | Key | What |
 |---|---|
 | `room_temperature_topic` | The boiler-room sensor's topic: statehouse's device topic, which is retained and dated by the sensor's last report. The cylinders' heat loss is learnt against it; `""` means no sensor. A change needs a restart. |
