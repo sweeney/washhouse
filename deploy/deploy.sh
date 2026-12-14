@@ -29,6 +29,11 @@
 # After the switch, washhouse must be active, and its /healthz on the host
 # and at the public URL must show the new commit. Three releases are kept.
 #
+# Exit: 0 done; 1 refused or failed before the switch (what ran still
+# runs); 3 switched, but the release isn't serving on the host (roll
+# back); 4 serving on the host, but not at the public URL (the route,
+# not the build). deploy/cutover.sh reads these.
+#
 # Tests: deploy/deploy_test.sh.
 set -euo pipefail
 
@@ -119,7 +124,7 @@ switch_to() {
             echo "  ✗ $SERVICE isn't serving $commit on the host after ${WAIT}s. Its journal:" >&2
             journal | sed 's/^/    /' >&2
             echo "  The release before is one command away: deploy/deploy.sh --rollback" >&2
-            exit 1
+            exit 3
         }
         sleep 1
     done
@@ -138,7 +143,7 @@ switch_to() {
     done
     echo "  ✗ $PUBLIC_HEALTH doesn't serve $commit (it said: ${body:-nothing})." >&2
     echo "    The host does, so it's the route: DNS, the tunnel or the proxy." >&2
-    exit 1
+    exit 4
 }
 
 confirm() {

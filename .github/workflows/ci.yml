@@ -77,4 +77,5 @@ jobs:
         run: |
           deploy/bootstrap_test.sh
           deploy/deploy_test.sh
+          deploy/cutover_test.sh
           shellcheck -S warning deploy/*.sh

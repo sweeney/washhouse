@@ -199,7 +199,7 @@ expect "refused: no port" '[ $RC -eq 1 ] && [[ "$OUT" == *"can'"'"'t read the po
 # way back.
 fresh
 FAKE_START_FAIL=1 run --yes
-expect "won't start: exit 1" '[ $RC -eq 1 ] && [[ "$OUT" == *"isn'"'"'t serving abc1234 on the host after 45s"* ]]'
+expect "won't start: exit 3 (switched, not serving)" '[ $RC -eq 3 ] && [[ "$OUT" == *"isn'"'"'t serving abc1234 on the host after 45s"* ]]'
 expect "won't start: this boot's journal" '[[ "$OUT" == *"refusing to start"* ]] && [[ "$OUT" != *"old line"* ]] && grep -q "^journalctl -u washhouse --after-cursor s=1" "$FAKE_LOG"'
 expect "won't start: waits out washhouse's boot" '[ "$(grep -c "systemctl is-active" "$FAKE_LOG")" -ge 45 ]'
 expect "won't start: says --rollback" '[[ "$OUT" == *"deploy/deploy.sh --rollback"* ]]'
@@ -213,12 +213,12 @@ fresh
 FAKE_COMMIT=c000001 run --yes
 newkey
 FAKE_COMMIT=c000002 FAKE_RESTART_NOOP=1 run --yes
-expect "old build answers: exit 1" '[ $RC -eq 1 ] && [[ "$OUT" == *"isn'"'"'t serving c000002 on the host"* ]]'
+expect "old build answers: exit 3" '[ $RC -eq 3 ] && [[ "$OUT" == *"isn'"'"'t serving c000002 on the host"* ]]'
 
 # --- The route serves another build.
 fresh
 FAKE_PUBLIC_VERSION=0ld0ld0 run --yes
-expect "stale route: exit 1" '[ $RC -eq 1 ] && [[ "$OUT" == *"doesn'"'"'t serve abc1234 (it said:"* ]] && [[ "$OUT" == *"it'"'"'s the route"* ]]'
+expect "stale route: exit 4 (serving on the host)" '[ $RC -eq 4 ] && [[ "$OUT" == *"doesn'"'"'t serve abc1234 (it said:"* ]] && [[ "$OUT" == *"it'"'"'s the route"* ]]'
 # No public URL: no public check.
 fresh
 sed -i.bak '/public_url/d' "$REPO/deploy/config.local.yaml"

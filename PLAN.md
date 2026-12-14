@@ -33,15 +33,15 @@ by the local agent:
    match the running service's on `water/hot`, apart from the base topic
    and what is tied to start time (the loss fit restarts from its
    starting value).
-3. Check the slim document with the new build:
-   `washhouse -check-behaviour slim.json`.
-4. Save the current namespace document locally.
-5. Write the slim document to the namespace, then deploy at once: the
-   old build refuses the slim document if it restarts in between. Deploy
-   while no draw is running (`active_draw` null on `water/hot/state`),
-   since a restart cuts a draw.
-6. **Rollback** is two steps, in this order: restore the saved namespace
-   document, then `deploy/deploy.sh --rollback`.
+3. `deploy/cutover.sh --check slim.json`: the build at HEAD checks the
+   slim document, and it shows what it would do.
+4. `deploy/cutover.sh slim.json` does the rest in order: saves the live
+   document, waits until no draw runs (a restart cuts one), writes the
+   slim document, reads it back, and deploys at once (the old build
+   refuses the slim document if it restarts in between). A failed deploy
+   is undone by what `deploy.sh`'s exit says (README, Deploy).
+5. **Rollback** later: `deploy/cutover.sh --rollback` restores the saved
+   document, then runs `deploy/deploy.sh --rollback`, in that order.
 
 Tell statehouse and tanktemp the date: consumers see a restart.
 
