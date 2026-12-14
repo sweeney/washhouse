@@ -92,15 +92,15 @@ func TestConfigIsStrict(t *testing.T) {
 		{"trailing data", "}\n", "} {}\n", "after"},
 		{"missing margin", `"low_hot_water_clear_margin_litres": 10,`, ``, "low_hot_water_clear_margin_litres"},
 		{"missing draw share", `"nominal_draw_share": 0.89,`, ``, "nominal_draw_share"},
-		{"shares not summing to 1", `"nominal_draw_share": 0.89,`, `"nominal_draw_share": 0.8,`, "sums to"},
+		{"shares not summing to 1", `"nominal_draw_share": 0.89,`, `"nominal_draw_share": 0.8,`, "tanks[].nominal_draw_share: the tanks' shares sum to"},
 		{"no middle probe", `{"position": "middle", "role": "bulk", "height_mm": 825},`, ``, "cold-layer check"},
 		{"a key now in code", `"bath_min_litres": 20,`, `"bath_min_litres": 20, "draw_end": "60s",`, "draw_end"},
 		{"an old name", `"cold_feed_c": 10,`, `"cold_c": 10,`, "cold_c"},
 		// The rules across keys:
 		{"device id not a topic segment", `"device_id": "hot_water_cylinder_left"`, `"device_id": "Left/Top"`, "[a-z0-9_-]+"},
-		{"device id twice", `"device_id": "hot_water_cylinder_right"`, `"device_id": "hot_water_cylinder_left"`, "configured twice"},
+		{"device id twice", `"device_id": "hot_water_cylinder_right"`, `"device_id": "hot_water_cylinder_left"`, "tanks[1].device_id: \"hot_water_cylinder_left\" is another tank's"},
 		{"probe position twice", `{"position": "upper", "role": "return", "height_mm": 945}`,
-			`{"position": "middle", "role": "return", "height_mm": 945}`, `position "middle" configured twice`},
+			`{"position": "middle", "role": "return", "height_mm": 945}`, `tanks[1].probes[3].position: "middle" is another probe's`},
 		{"inlet above the outlet", `"cold_inlet_height_mm": 281`, `"cold_inlet_height_mm": 1500`, "drawable band"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

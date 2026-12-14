@@ -159,6 +159,9 @@ func Load(r io.Reader) (Config, engine.Config, error) {
 	if err != nil {
 		return Config{}, engine.Config{}, fmt.Errorf("config: %w", err)
 	}
+	if err := fc.check(); err != nil {
+		return Config{}, engine.Config{}, fmt.Errorf("config: %w", err)
+	}
 	ec, err := fc.Engine()
 	if err != nil {
 		return Config{}, engine.Config{}, fmt.Errorf("config: %w", err)
