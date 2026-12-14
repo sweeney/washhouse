@@ -34,7 +34,7 @@
 //     litre less than DrawEnd after the previous one joins it: one rule, as
 //     tools/meter_audit.py has it. Flow is from the median
 //     interval between litres, as meter_audit.py computes it. Kind: bath at
-//     BathFlowLPerMin and BathMinLitres or more, else shower at
+//     BathMinFlowLPerMin and BathMinLitres or more, else shower at
 //     ShowerMinFlowLPerMin, ShowerMinLitres and ShowerMinDuration or more,
 //     else tap. A steady flow with litres under DrawEnd apart is a draw
 //     however slow (1.2 L/min is one), so the shower's minimum flow is what
@@ -68,12 +68,12 @@ type Config struct {
 	// keyed on counting_since alone, so a message from any other device_id
 	// is refused (Health.OtherDevices), never merged into this one's counts.
 	DeviceID string
-	// BathFlowLPerMin and BathMinLitres: a draw at this median flow or
+	// BathMinFlowLPerMin and BathMinLitres: a draw at this median flow or
 	// more, and of at least these litres, is a bath (10 L/min, 20 L; real
 	// baths here are 72–87 L). The litres keep a short full-flow hot tap (a
 	// few litres at 10 L/min or more) a tap.
-	BathFlowLPerMin float64
-	BathMinLitres   float64
+	BathMinFlowLPerMin float64
+	BathMinLitres      float64
 	// ShowerMinLitres, ShowerMinDuration and ShowerMinFlowLPerMin: a draw
 	// that isn't a bath, with at least these litres, this duration and this
 	// median flow, is a shower (20 L, 180 s, 3 L/min). Real showers here run

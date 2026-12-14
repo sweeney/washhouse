@@ -316,24 +316,24 @@ func (fc Config) Engine() (engine.Config, error) {
 	c := engine.Config{
 		Meter: meter.Config{
 			DeviceID:             fc.MeterDeviceID,
-			BathFlowLPerMin:      k.BathMinFlowLPerMin,
+			BathMinFlowLPerMin:   k.BathMinFlowLPerMin,
 			BathMinLitres:        k.BathMinLitres,
 			ShowerMinLitres:      k.ShowerMinLitres,
 			ShowerMinDuration:    time.Duration(k.ShowerMinDuration),
 			ShowerMinFlowLPerMin: k.ShowerMinFlowLPerMin,
 		},
 		Cylinder: cylinder.Params{CapacityL: cy.CapacityLitres, InnerDiameterMM: cy.InnerDiameterMM,
-			DomeDepthMM: cy.DomeDepthMM, Z0MM: cy.WaterBottomHeightMM},
-		Estimate:           estimate.Config{ColdC: fc.ColdFeedC, DrawFromMM: cy.ColdInletHeightMM, DrawToMM: cy.HotOutletHeightMM},
-		LowHotWaterL:       fc.LowHotWaterLitres,
-		LowHotWaterMarginL: fc.LowHotWaterClearMarginLitres,
+			DomeDepthMM: cy.DomeDepthMM, WaterBottomHeightMM: cy.WaterBottomHeightMM},
+		Estimate:                     estimate.Config{ColdFeedC: fc.ColdFeedC, DrawFromMM: cy.ColdInletHeightMM, DrawToMM: cy.HotOutletHeightMM},
+		LowHotWaterLitres:            fc.LowHotWaterLitres,
+		LowHotWaterClearMarginLitres: fc.LowHotWaterClearMarginLitres,
 	}
 	for _, t := range fc.Tanks {
-		tc := tank.Config{DeviceID: t.DeviceID, PriorOutletUnderread: t.StartingOutletUnderread}
+		tc := tank.Config{DeviceID: t.DeviceID, StartingOutletUnderread: t.StartingOutletUnderread}
 		for _, p := range t.Probes {
 			tc.Probes = append(tc.Probes, tank.ProbeConfig{Position: p.Position, Role: profile.Role(p.Role), HeightMM: p.HeightMM})
 		}
-		c.Tanks = append(c.Tanks, engine.TankConfig{Config: tc, StartingHeatLossWPerK: t.StartingHeatLossWPerK, OutletSplit: t.NominalDrawShare})
+		c.Tanks = append(c.Tanks, engine.TankConfig{Config: tc, StartingHeatLossWPerK: t.StartingHeatLossWPerK, NominalDrawShare: t.NominalDrawShare})
 	}
 	return c, c.Validate()
 }

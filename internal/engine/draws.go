@@ -75,7 +75,7 @@ func (e *Engine) drawStarts(d meter.Draw) {
 // learnOutlet teaches each tank what a balanced draw says of its outlet
 // under-read (outletLearner.learn).
 func (e *Engine) learnOutlet(r draw.Result) {
-	for id, k := range e.outlet.learn(r, e.est.ColdC()) {
+	for id, k := range e.outlet.learn(r, e.est.ColdFeedC()) {
 		if slot := e.tanks[id]; slot != nil {
 			slot.model.LearnOutletUnderread(k)
 		}

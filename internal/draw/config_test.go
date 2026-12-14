@@ -13,9 +13,9 @@ import (
 func testConfig() settings {
 	return settings{
 		Config: Config{
-			Tanks:       []string{"hot_water_cylinder_left", "hot_water_cylinder_right"},
-			ColdC:       10,
-			OutletSplit: []float64{0.11, 0.89},
+			Tanks:             []string{"hot_water_cylinder_left", "hot_water_cylinder_right"},
+			ColdFeedC:         10,
+			NominalDrawShares: []float64{0.11, 0.89},
 		},
 		tuning: tuning{
 			ShareSweepDelay:   60 * time.Second,
@@ -40,7 +40,7 @@ func TestDefaultTuning(t *testing.T) {
 	if !reflect.DeepEqual(defaultTuning, testConfig().tuning) {
 		t.Errorf("default %+v, the tests' %+v", defaultTuning, testConfig().tuning)
 	}
-	if err := (Config{Tanks: []string{"a"}, ColdC: 10, OutletSplit: []float64{1}}).Validate(); err != nil {
+	if err := (Config{Tanks: []string{"a"}, ColdFeedC: 10, NominalDrawShares: []float64{1}}).Validate(); err != nil {
 		t.Error(err)
 	}
 	if g := Gaps(); !reflect.DeepEqual(g, defaultTuning.Gaps) || &g[0] == &defaultTuning.Gaps[0] {
@@ -56,12 +56,12 @@ func TestConfigRefuses(t *testing.T) {
 	}{
 		{"no tanks", func(c *settings) { c.Tanks = nil }, "Tanks"},
 		{"empty tank", func(c *settings) { c.Tanks = []string{"a", ""} }, "Tanks"},
-		{"no outlet split", func(c *settings) { c.OutletSplit = nil }, "OutletSplit"},
-		{"split per tank", func(c *settings) { c.OutletSplit = []float64{1} }, "OutletSplit"},
-		{"split sums to 1", func(c *settings) { c.OutletSplit = []float64{0.2, 0.7} }, "OutletSplit"},
-		{"split in [0, 1]", func(c *settings) { c.OutletSplit = []float64{-0.5, 1.5} }, "OutletSplit"},
+		{"no outlet split", func(c *settings) { c.NominalDrawShares = nil }, "NominalDrawShares"},
+		{"split per tank", func(c *settings) { c.NominalDrawShares = []float64{1} }, "NominalDrawShares"},
+		{"split sums to 1", func(c *settings) { c.NominalDrawShares = []float64{0.2, 0.7} }, "NominalDrawShares"},
+		{"split in [0, 1]", func(c *settings) { c.NominalDrawShares = []float64{-0.5, 1.5} }, "NominalDrawShares"},
 		{"duplicate tank", func(c *settings) { c.Tanks = []string{"a", "a"} }, "twice"},
-		{"cold NaN", func(c *settings) { c.ColdC = math.NaN() }, "ColdC"},
+		{"cold NaN", func(c *settings) { c.ColdFeedC = math.NaN() }, "ColdFeedC"},
 		{"share sweep delay zero", func(c *settings) { c.ShareSweepDelay = 0 }, "ShareSweepDelay"},
 		{"balance before share", func(c *settings) { c.BalanceSweepDelay = 30 * time.Second }, "BalanceSweepDelay"},
 		{"sweep gap zero", func(c *settings) { c.MaxSweepGap = 0 }, "MaxSweepGap"},

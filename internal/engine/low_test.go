@@ -50,8 +50,8 @@ func TestLowLatch(t *testing.T) {
 }
 
 // low_hot_water sets when the system's usable_l40_low falls below
-// LowHotWaterL (not at it), and clears only when it rises above
-// LowHotWaterL + LowHotWaterMarginL (not at it), holding its value in
+// LowHotWaterLitres (not at it), and clears only when it rises above
+// LowHotWaterLitres + LowHotWaterClearMarginLitres (not at it), holding its value in
 // between.
 func TestLowHotWaterHysteresis(t *testing.T) {
 	uLow, uMid, uHigh := systemUsable(t, rightLow), systemUsable(t, rightMid), systemUsable(t, rightHigh)
@@ -62,7 +62,7 @@ func TestLowHotWaterHysteresis(t *testing.T) {
 	const eps = 1e-6
 	run := func(l, margin float64, rights ...[5]float64) []string {
 		cfg := planConfig()
-		cfg.LowHotWaterL, cfg.LowHotWaterMarginL = l, margin
+		cfg.LowHotWaterLitres, cfg.LowHotWaterClearMarginLitres = l, margin
 		e := newEngine(t, cfg)
 		var out []string
 		for i, r := range rights {
@@ -99,7 +99,7 @@ func TestLowHotWaterHysteresis(t *testing.T) {
 func TestLowHotWaterUnknownHolds(t *testing.T) {
 	uLow, uMid := systemUsable(t, rightLow), systemUsable(t, rightMid)
 	cfg := planConfig()
-	cfg.LowHotWaterL, cfg.LowHotWaterMarginL = uLow+1e-6, uMid-uLow+1
+	cfg.LowHotWaterLitres, cfg.LowHotWaterClearMarginLitres = uLow+1e-6, uMid-uLow+1
 	e := newEngine(t, cfg)
 	lowFeed(t, e, t0, rightLow)
 	if got := boolStr(e.State().LowHotWater); got != "on" {

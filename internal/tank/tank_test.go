@@ -21,11 +21,11 @@ func s(x string) *string   { return &x }
 // testEstimator is avail.py's STI 210 vessel with the whole vessel drawable.
 func testEstimator(t *testing.T) *estimate.Estimator {
 	t.Helper()
-	v, err := cylinder.New(cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150})
+	v, err := cylinder.New(cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, WaterBottomHeightMM: 150})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := estimate.New(v, estimate.Config{ColdC: 10, DrawFromMM: 0, DrawToMM: 2000})
+	e, err := estimate.New(v, estimate.Config{ColdFeedC: 10, DrawFromMM: 0, DrawToMM: 2000})
 	if err != nil {
 		t.Fatal(err)
 	}

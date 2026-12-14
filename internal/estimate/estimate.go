@@ -14,7 +14,7 @@
 // water. avail.py counted the whole cylinder; its parity test sets the band
 // to it.
 //
-// ColdC, the cold feed, is configured. Mains water cools through winter;
+// ColdFeedC, the cold feed, is configured. Mains water cools through winter;
 // the inlet probe's minimum during a long metered draw measures it.
 //
 // kWh here comes from the strat profile over the cylinder's slices
@@ -39,7 +39,7 @@ const KWhPerLitreK = 4.186 / 3600
 // Config is the house's: the cold feed and the drawable band. Temperatures
 // are in °C.
 type Config struct {
-	ColdC      float64 // mains (cold inlet) temperature; energy is counted above it
+	ColdFeedC  float64 // mains (cold inlet) temperature; energy is counted above it
 	DrawFromMM float64 // drawable water starts here (the cold inlet)
 	DrawToMM   float64 // and ends here (the hot outlet, unless it has a dip pipe)
 }
@@ -76,7 +76,7 @@ func (c Config) validate(tu tuning) error {
 		name string
 		v    float64
 	}{
-		{"cold", c.ColdC}, {"draw from", c.DrawFromMM}, {"draw to", c.DrawToMM},
+		{"cold", c.ColdFeedC}, {"draw from", c.DrawFromMM}, {"draw to", c.DrawToMM},
 	} {
 		if math.IsNaN(f.v) || math.IsInf(f.v, 0) {
 			errs = append(errs, fmt.Errorf("estimate: %s must be finite, got %v", f.name, f.v))
@@ -85,8 +85,8 @@ func (c Config) validate(tu tuning) error {
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
-	if !(tu.mixC > c.ColdC) {
-		errs = append(errs, fmt.Errorf("estimate: cold %v °C must be below the mixed temperature, %v °C", c.ColdC, tu.mixC))
+	if !(tu.mixC > c.ColdFeedC) {
+		errs = append(errs, fmt.Errorf("estimate: cold %v °C must be below the mixed temperature, %v °C", c.ColdFeedC, tu.mixC))
 	}
 	if c.DrawFromMM < 0 || !(c.DrawToMM > c.DrawFromMM) {
 		errs = append(errs, fmt.Errorf("estimate: drawable band %v–%v mm must start at or above 0 and end above its start", c.DrawFromMM, c.DrawToMM))
@@ -96,9 +96,9 @@ func (c Config) validate(tu tuning) error {
 
 // Tank is the estimate for one tank.
 type Tank struct {
-	KWh          float64 // energy stored above ColdC (negative if the water is colder)
+	KWh          float64 // energy stored above ColdFeedC (negative if the water is colder)
 	HotL         float64 // litres at or above MinC
-	UsableL40    float64 // litres of MixC water the drawable HotL make with ColdC water (plug flow)
+	UsableL40    float64 // litres of MixC water the drawable HotL make with ColdFeedC water (plug flow)
 	UsableL40Low float64 // UsableL40 × LowFactor
 	MeanC        float64 // volume-weighted mean temperature (over the nominal capacity)
 	TopC         float64 // the profile at the top of the water
@@ -124,8 +124,8 @@ func newEstimator(v *cylinder.Shape, c Config, tu tuning) (*Estimator, error) {
 	return &Estimator{v: v, c: c, tu: tu}, nil
 }
 
-// ColdC is the cold-feed temperature the estimator counts heat above.
-func (e *Estimator) ColdC() float64 { return e.c.ColdC }
+// ColdFeedC is the cold-feed temperature the estimator counts heat above.
+func (e *Estimator) ColdFeedC() float64 { return e.c.ColdFeedC }
 
 // Assess integrates the profile over the cylinder's slices.
 //
@@ -138,11 +138,11 @@ func (e *Estimator) Assess(p *profile.Profile) Tank {
 	e.v.Each(func(s cylinder.Slice) {
 		t := p.At(s.HeightMM)
 		meanNum += float64(t * s.Litres)
-		kwh += float64(float64(s.Litres*(t-c.ColdC)) * KWhPerLitreK)
+		kwh += float64(float64(s.Litres*(t-c.ColdFeedC)) * KWhPerLitreK)
 		if t >= tu.minC {
 			hotL += s.Litres
 			if c.DrawFromMM <= s.HeightMM && s.HeightMM < c.DrawToMM {
-				mix += float64(s.Litres*(t-c.ColdC)) / (tu.mixC - c.ColdC)
+				mix += float64(s.Litres*(t-c.ColdFeedC)) / (tu.mixC - c.ColdFeedC)
 			}
 		}
 	})

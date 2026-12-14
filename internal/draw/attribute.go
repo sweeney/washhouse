@@ -104,7 +104,7 @@ type Attribution struct {
 	Draw  meter.Draw
 	Tanks []TankAttribution // in Config.Tanks order
 	// OutletC is the outlet peaks weighted by the measured shares, or by
-	// Config.OutletSplit when the shares are withheld: the system's
+	// Config.NominalDrawShares when the shares are withheld: the system's
 	// delivered temperature.
 	OutletC *float64
 	// InletDropC is the largest inlet drop of any tank.
@@ -235,7 +235,7 @@ func Attribute(cfg settings, d meter.Draw, w Window) Attribution {
 		litres := make([]float64, len(a.Tanks))
 		sum := 0.0
 		for k, ta := range a.Tanks {
-			per := estimate.KWhPerLitreK * (*ta.PeakUsedC - cfg.ColdC)
+			per := estimate.KWhPerLitreK * (*ta.PeakUsedC - cfg.ColdFeedC)
 			if per > 0 && *ta.LostKWh > 0 {
 				litres[k] = *ta.LostKWh / per
 			}
@@ -291,7 +291,7 @@ func Attribute(cfg settings, d meter.Draw, w Window) Attribution {
 	withheld := a.MaskedByReheat || reasons[ReasonHWUnknown]
 	switch {
 	case withheld && !missing:
-		a.OutletC = ptr(mixC(cfg.OutletSplit, a.Tanks))
+		a.OutletC = ptr(mixC(cfg.NominalDrawShares, a.Tanks))
 	case shares != nil:
 		for k := range a.Tanks {
 			a.Tanks[k].Share = ptr(shares[k])
@@ -305,8 +305,8 @@ func Attribute(cfg settings, d meter.Draw, w Window) Attribution {
 		a.EnergyKWh = ptr(total)
 		if total <= 0 {
 			a.HeatBalanceL = ptr(0)
-		} else if a.OutletC != nil && *a.OutletC > cfg.ColdC {
-			a.HeatBalanceL = ptr(max(0, total/(estimate.KWhPerLitreK*(*a.OutletC-cfg.ColdC))))
+		} else if a.OutletC != nil && *a.OutletC > cfg.ColdFeedC {
+			a.HeatBalanceL = ptr(max(0, total/(estimate.KWhPerLitreK*(*a.OutletC-cfg.ColdFeedC))))
 		}
 	}
 	return a

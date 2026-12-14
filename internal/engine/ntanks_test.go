@@ -33,7 +33,7 @@ func nTankConfig(n int) settings {
 	for _, id := range tankIDs(n) {
 		tc := base
 		tc.DeviceID = id
-		tc.OutletSplit = 1 / float64(n)
+		tc.NominalDrawShare = 1 / float64(n)
 		c.Tanks = append(c.Tanks, tc)
 	}
 	return c

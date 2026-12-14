@@ -605,7 +605,7 @@ func TestMaskedOutletUsesConfiguredSplit(t *testing.T) {
 	if !near(a.OutletC, want, 1e-9) {
 		t.Fatalf("outlet %v, want %v at the configured split", show(a.OutletC), want)
 	}
-	if hb := *a.EnergyKWh / (estimate.KWhPerLitreK * (want - cfg.ColdC)); !near(a.HeatBalanceL, hb, 1e-9) {
+	if hb := *a.EnergyKWh / (estimate.KWhPerLitreK * (want - cfg.ColdFeedC)); !near(a.HeatBalanceL, hb, 1e-9) {
 		t.Errorf("heat balance %v, want %v from that outlet", show(a.HeatBalanceL), hb)
 	}
 	// Unmasked, the measured shares weight it, as before.

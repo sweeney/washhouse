@@ -22,10 +22,10 @@ import (
 // Params describes a cylinder. Lengths are in millimetres, heights measured
 // from the floor the cylinder stands on.
 type Params struct {
-	CapacityL       float64 // water the cylinder holds, litres
-	InnerDiameterMM float64 // inside diameter of the straight wall
-	DomeDepthMM     float64 // depth of each spherical-cap dome (top and bottom)
-	Z0MM            float64 // height of the inside of the bottom dome's apex
+	CapacityL           float64 // water the cylinder holds, litres
+	InnerDiameterMM     float64 // inside diameter of the straight wall
+	DomeDepthMM         float64 // depth of each spherical-cap dome (top and bottom)
+	WaterBottomHeightMM float64 // height of the inside of the bottom dome's apex
 }
 
 // tuning is how the cylinder is modelled, as opposed to what it is.
@@ -60,8 +60,8 @@ func (p Params) validate(tu tuning) error {
 	); err != nil {
 		return err
 	}
-	if math.IsNaN(p.Z0MM) || math.IsInf(p.Z0MM, 0) || p.Z0MM < 0 {
-		return fmt.Errorf("cylinder: z0 must be a finite number at or above 0, got %v", p.Z0MM)
+	if math.IsNaN(p.WaterBottomHeightMM) || math.IsInf(p.WaterBottomHeightMM, 0) || p.WaterBottomHeightMM < 0 {
+		return fmt.Errorf("cylinder: the water bottom height must be a finite number at or above 0, got %v", p.WaterBottomHeightMM)
 	}
 	if p.DomeDepthMM > p.InnerDiameterMM/2 {
 		return fmt.Errorf("cylinder: dome depth %v mm is deeper than a hemisphere (radius %v mm)",
@@ -91,7 +91,7 @@ type Summary struct {
 	DomeL       float64 // litres in each dome
 	StraightMM  float64 // length of the straight wall, solved to hold CapacityL
 	LitresPerCM float64 // litres per cm of straight wall
-	BottomMM    float64 // bottom of the water (Z0MM)
+	BottomMM    float64 // bottom of the water (WaterBottomHeightMM)
 	TopMM       float64 // top of the water
 	TotalL      float64 // litres summed over the slices (CapacityL to rounding)
 }
@@ -138,7 +138,7 @@ func (p Params) geometry(sliceMM float64) geometry {
 	g.domeL /= 1e6
 	g.cylAreaMM2 = math.Pi * g.a * g.a
 	g.straightMM = (p.CapacityL - 2*g.domeL) * 1e6 / g.cylAreaMM2
-	g.zCyl0 = p.Z0MM + p.DomeDepthMM
+	g.zCyl0 = p.WaterBottomHeightMM + p.DomeDepthMM
 	g.zCyl1 = g.zCyl0 + g.straightMM
 	g.zTop = g.zCyl1 + p.DomeDepthMM
 	return g
@@ -147,10 +147,10 @@ func (p Params) geometry(sliceMM float64) geometry {
 func (v *Shape) area(z float64) float64 {
 	g := v.g
 	switch {
-	case z < v.p.Z0MM || z > g.zTop:
+	case z < v.p.WaterBottomHeightMM || z > g.zTop:
 		return 0
 	case z < g.zCyl0:
-		return capArea(g.rSph, z-v.p.Z0MM)
+		return capArea(g.rSph, z-v.p.WaterBottomHeightMM)
 	case z <= g.zCyl1:
 		return g.cylAreaMM2
 	default:
@@ -159,7 +159,7 @@ func (v *Shape) area(z float64) float64 {
 }
 
 // New validates p and slices the cylinder. Slices run from the slice holding
-// Z0MM to the slice holding the top of the water, each tuning.sliceMM
+// WaterBottomHeightMM to the slice holding the top of the water, each tuning.sliceMM
 // thick, with the area taken at the slice's centre (as avail.py does).
 func New(p Params) (*Shape, error) { return newVessel(p, defaultTuning) }
 
@@ -169,7 +169,7 @@ func newVessel(p Params, tu tuning) (*Shape, error) {
 	}
 	sl := tu.sliceMM
 	v := &Shape{p: p, sliceMM: sl, g: p.geometry(sl)}
-	lo := int(math.Floor(p.Z0MM / sl))
+	lo := int(math.Floor(p.WaterBottomHeightMM / sl))
 	hi := int(math.Floor(v.g.zTop / sl))
 	v.slices = make([]Slice, 0, hi-lo+1)
 	for i := lo; i <= hi; i++ {
@@ -193,7 +193,7 @@ func (v *Shape) Summary() Summary {
 		DomeL:       v.g.domeL,
 		StraightMM:  v.g.straightMM,
 		LitresPerCM: v.g.cylAreaMM2 / 1e5,
-		BottomMM:    v.p.Z0MM,
+		BottomMM:    v.p.WaterBottomHeightMM,
 		TopMM:       v.g.zTop,
 		TotalL:      v.totalL,
 	}

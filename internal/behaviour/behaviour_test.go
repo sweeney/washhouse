@@ -32,16 +32,16 @@ func planConfig() engine.Config {
 		}
 	}
 	return engine.Config{
-		Meter: meter.Config{DeviceID: "hot_water_meter", BathFlowLPerMin: 10, BathMinLitres: 20,
+		Meter: meter.Config{DeviceID: "hot_water_meter", BathMinFlowLPerMin: 10, BathMinLitres: 20,
 			ShowerMinLitres: 20, ShowerMinDuration: 180 * time.Second, ShowerMinFlowLPerMin: 3},
-		Cylinder: cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
-		Estimate: estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412},
+		Cylinder: cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, WaterBottomHeightMM: 150},
+		Estimate: estimate.Config{ColdFeedC: 10, DrawFromMM: 281, DrawToMM: 1412},
 		Tanks: []engine.TankConfig{
-			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16}, StartingHeatLossWPerK: 4, OutletSplit: 0.11},
-			{Config: tank.Config{DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17}, StartingHeatLossWPerK: 4, OutletSplit: 0.89},
+			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), StartingOutletUnderread: 0.16}, StartingHeatLossWPerK: 4, NominalDrawShare: 0.11},
+			{Config: tank.Config{DeviceID: right, Probes: probes(profile.RoleReturn), StartingOutletUnderread: 0.17}, StartingHeatLossWPerK: 4, NominalDrawShare: 0.89},
 		},
-		LowHotWaterL:       30,
-		LowHotWaterMarginL: 10,
+		LowHotWaterLitres:            30,
+		LowHotWaterClearMarginLitres: 10,
 	}
 }
 

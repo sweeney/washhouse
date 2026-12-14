@@ -37,7 +37,7 @@ func planConfig() settings {
 func meterConfig() meter.Config {
 	return meter.Config{
 		DeviceID:             "hot_water_meter",
-		BathFlowLPerMin:      10,
+		BathMinFlowLPerMin:   10,
 		BathMinLitres:        20,
 		ShowerMinLitres:      20,
 		ShowerMinDuration:    180 * time.Second,
@@ -49,11 +49,11 @@ func meterConfig() meter.Config {
 // to the hot outlet.
 func testEstimator(t testing.TB) *estimate.Estimator {
 	t.Helper()
-	v, err := cylinder.New(cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150})
+	v, err := cylinder.New(cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, WaterBottomHeightMM: 150})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := estimate.New(v, estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412})
+	e, err := estimate.New(v, estimate.Config{ColdFeedC: 10, DrawFromMM: 281, DrawToMM: 1412})
 	if err != nil {
 		t.Fatal(err)
 	}

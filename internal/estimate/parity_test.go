@@ -106,10 +106,10 @@ func agree(t *testing.T, name string, got, want float64) {
 func parityShape(t *testing.T, p parity) *cylinder.Shape {
 	t.Helper()
 	vp := cylinder.Params{
-		CapacityL:       p.Params.CapacityL,
-		InnerDiameterMM: p.Params.InnerDiameterMM,
-		DomeDepthMM:     p.Params.DomeDepthMM,
-		Z0MM:            p.Params.Z0MM,
+		CapacityL:           p.Params.CapacityL,
+		InnerDiameterMM:     p.Params.InnerDiameterMM,
+		DomeDepthMM:         p.Params.DomeDepthMM,
+		WaterBottomHeightMM: p.Params.Z0MM,
 	}
 	v, err := cylinder.New(vp)
 	if err != nil {
@@ -182,7 +182,7 @@ func TestAssessParity(t *testing.T) {
 		t.Fatalf("tuning %+v and heat capacity %v, avail.py's min %v, mix %v, %v", tu, KWhPerLitreK, p.Params.TMinC, p.Params.TMixC, p.Params.KWhPerLitreK)
 	}
 	e, err := New(v, Config{
-		ColdC: p.Params.TColdC,
+		ColdFeedC: p.Params.TColdC,
 		// avail.py counts the whole vessel as drawable.
 		DrawFromMM: 0, DrawToMM: v.Summary().TopMM + 1,
 	})

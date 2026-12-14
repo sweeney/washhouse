@@ -13,7 +13,7 @@
 // only while water flows does it read the water's true temperature (the
 // outlet draws from the top of the dome, so a draw brings the hottest
 // water past it). How low scales with how far the water is above the cold
-// feed, so the tank keeps that fraction, k: Config.PriorOutletUnderread
+// feed, so the tank keeps that fraction, k: Config.StartingOutletUnderread
 // until it has learned some (LearnOutletUnderread, from the engine: a
 // rested draw's outlet peak and the reading just before it), then the
 // median of the last OffsetWindow learned, with the starting value counted
@@ -50,10 +50,10 @@ type ProbeConfig struct {
 type Config struct {
 	DeviceID string
 	Probes   []ProbeConfig
-	// PriorOutletUnderread: the fraction, in [0, 1), of the way from the
+	// StartingOutletUnderread: the fraction, in [0, 1), of the way from the
 	// water's temperature down to the cold feed that the outlet probe reads
 	// at rest, until one is learned (the package doc). 0 for none.
-	PriorOutletUnderread float64
+	StartingOutletUnderread float64
 }
 
 // tuning is how readings are taken.
@@ -81,8 +81,8 @@ func (c Config) Validate() error {
 	if len(c.Probes) == 0 {
 		errs = append(errs, errors.New("tank: no probes configured"))
 	}
-	if !(c.PriorOutletUnderread >= 0 && c.PriorOutletUnderread < 1) {
-		errs = append(errs, fmt.Errorf("tank: prior outlet under-read %v must be in [0, 1)", c.PriorOutletUnderread))
+	if !(c.StartingOutletUnderread >= 0 && c.StartingOutletUnderread < 1) {
+		errs = append(errs, fmt.Errorf("tank: prior outlet under-read %v must be in [0, 1)", c.StartingOutletUnderread))
 	}
 	seen := map[string]bool{}
 	for _, p := range c.Probes {
@@ -184,8 +184,8 @@ func (t *Tank) SetRamp(d time.Duration) { t.ramp = d }
 // OffsetWindow have been learned.
 func (t *Tank) underread() float64 {
 	var xs []float64
-	if t.c.PriorOutletUnderread > 0 {
-		xs = append(xs, t.c.PriorOutletUnderread)
+	if t.c.StartingOutletUnderread > 0 {
+		xs = append(xs, t.c.StartingOutletUnderread)
 	}
 	xs = append(xs, t.learned...)
 	if len(xs) > OffsetWindow {
@@ -216,7 +216,7 @@ func (t *Tank) outletCorrection(at time.Time, readC float64) float64 {
 	if k == 0 || t.flowing {
 		return 0
 	}
-	full := k / (1 - k) * math.Max(readC-t.est.ColdC(), 0)
+	full := k / (1 - k) * math.Max(readC-t.est.ColdFeedC(), 0)
 	if t.ended.IsZero() {
 		return full // no draw seen: at rest
 	}

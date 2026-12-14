@@ -27,7 +27,7 @@ const fixtureDir = "../../testdata/fixtures"
 func planMeterConfig() meter.Config {
 	return meter.Config{
 		DeviceID:             "hot_water_meter",
-		BathFlowLPerMin:      10,
+		BathMinFlowLPerMin:   10,
 		BathMinLitres:        20,
 		ShowerMinLitres:      20,
 		ShowerMinDuration:    180 * time.Second,
@@ -40,11 +40,11 @@ func planMeterConfig() meter.Config {
 // vessel is avail.py's STI 210, drawable from the cold inlet to the outlet.
 func houseTanks(t *testing.T) map[string]*tank.Tank {
 	t.Helper()
-	v, err := cylinder.New(cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150})
+	v, err := cylinder.New(cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, WaterBottomHeightMM: 150})
 	if err != nil {
 		t.Fatal(err)
 	}
-	est, err := estimate.New(v, estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412})
+	est, err := estimate.New(v, estimate.Config{ColdFeedC: 10, DrawFromMM: 281, DrawToMM: 1412})
 	if err != nil {
 		t.Fatal(err)
 	}

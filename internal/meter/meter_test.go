@@ -16,9 +16,9 @@ func TestConfigValidate(t *testing.T) {
 	}
 	bad := map[string]func(*Config){
 		"DeviceID empty":         func(c *Config) { c.DeviceID = "" },
-		"BathFlow zero":          func(c *Config) { c.BathFlowLPerMin = 0 },
-		"BathFlow NaN":           func(c *Config) { c.BathFlowLPerMin = math.NaN() },
-		"BathFlow Inf":           func(c *Config) { c.BathFlowLPerMin = math.Inf(1) },
+		"BathFlow zero":          func(c *Config) { c.BathMinFlowLPerMin = 0 },
+		"BathFlow NaN":           func(c *Config) { c.BathMinFlowLPerMin = math.NaN() },
+		"BathFlow Inf":           func(c *Config) { c.BathMinFlowLPerMin = math.Inf(1) },
 		"ShowerMinLitres zero":   func(c *Config) { c.ShowerMinLitres = 0 },
 		"ShowerMinLitres NaN":    func(c *Config) { c.ShowerMinLitres = math.NaN() },
 		"ShowerMinDuration zero": func(c *Config) { c.ShowerMinDuration = 0 },

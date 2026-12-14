@@ -695,7 +695,7 @@ func TestFixtureLowHotWaterIsTheSystems(t *testing.T) {
 	if *first.LowHotWater {
 		t.Errorf("at the start: low, with %.1f L to plan on", *first.UsableL40Low)
 	}
-	if *last.LowHotWater || !(*lt.UsableL40Low > cfg.LowHotWaterL+cfg.LowHotWaterMarginL) {
+	if *last.LowHotWater || !(*lt.UsableL40Low > cfg.LowHotWaterLitres+cfg.LowHotWaterClearMarginLitres) {
 		t.Errorf("at the end: low %v, left alone %.1f L: the left tank's hot water should keep the system off low", *last.LowHotWater, *lt.UsableL40Low)
 	}
 }

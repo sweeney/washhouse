@@ -34,14 +34,14 @@ const (
 //     STI 210, drawable from the cold inlet to the hot outlet).
 //   - Tanks: internal/tank's houseTanks.
 //   - Tanks' starting heat loss: internal/thermal's planConfig.
-//   - OutletSplit 0.11 left, 0.89 right: the right tank's share of the
+//   - NominalDrawShare 0.11 left, 0.89 right: the right tank's share of the
 //     50 L layered shower, from the balance sweep (internal/draw's
 //     TestFixtureShowerLayered: 0.893; the 12 L evening tap reads 0.902),
 //     the only unmasked multi-litre draws with a clean before sweep.
-//   - LowHotWaterL 60: this package's choice, from the explainer's
+//   - LowHotWaterLitres 60: this package's choice, from the explainer's
 //     simulation (docs/washhouse-explainer.html, low_hot_water under 60 L
 //     of usable_l40_low); provisional, for the owner.
-//     LowHotWaterMarginL 10: this package's choice, about one
+//     LowHotWaterClearMarginLitres 10: this package's choice, about one
 //     sweep-to-sweep wobble of a tank in a draw's first minutes, several
 //     times over.
 //   - BoilerHeartbeat 15 min: boiler-sensor's heartbeat_ms (900000) in
@@ -68,22 +68,22 @@ func planConfig() settings {
 	return settings{Config: Config{
 		Meter: meter.Config{
 			DeviceID:             "hot_water_meter",
-			BathFlowLPerMin:      10,
+			BathMinFlowLPerMin:   10,
 			BathMinLitres:        20,
 			ShowerMinLitres:      20,
 			ShowerMinDuration:    180 * time.Second,
 			ShowerMinFlowLPerMin: 3,
 		},
-		Cylinder: cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150},
-		Estimate: estimate.Config{ColdC: 10, DrawFromMM: 281, DrawToMM: 1412},
+		Cylinder: cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, WaterBottomHeightMM: 150},
+		Estimate: estimate.Config{ColdFeedC: 10, DrawFromMM: 281, DrawToMM: 1412},
 		Tanks: []TankConfig{
-			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), PriorOutletUnderread: 0.16},
-				StartingHeatLossWPerK: 4, OutletSplit: 0.11},
-			{Config: tank.Config{DeviceID: right, Probes: probes(profile.RoleReturn), PriorOutletUnderread: 0.17},
-				StartingHeatLossWPerK: 17, OutletSplit: 0.89},
+			{Config: tank.Config{DeviceID: left, Probes: probes(profile.RoleBulk), StartingOutletUnderread: 0.16},
+				StartingHeatLossWPerK: 4, NominalDrawShare: 0.11},
+			{Config: tank.Config{DeviceID: right, Probes: probes(profile.RoleReturn), StartingOutletUnderread: 0.17},
+				StartingHeatLossWPerK: 17, NominalDrawShare: 0.89},
 		},
-		LowHotWaterL:       60,
-		LowHotWaterMarginL: 10,
+		LowHotWaterLitres:            60,
+		LowHotWaterClearMarginLitres: 10,
 	}, tuning: tuning{
 		BoilerHeartbeat:        15 * time.Minute,
 		BoilerMissedHeartbeats: 2.5,

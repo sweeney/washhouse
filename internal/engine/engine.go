@@ -85,7 +85,7 @@ func newWithTuning(cfg settings) (*Engine, error) {
 	}
 	e := &Engine{cfg: cfg, tanks: map[string]*tankRecord{}, est: est, sys: newSystemJudge(cfg.ColdOnK, cfg.ColdMarginK),
 		prog: newProgrammer(cfg.BoilerHeartbeat, cfg.BoilerMissedHeartbeats), room: newRoom(cfg.ColdRoomTau),
-		recent: newRecentDraws(cfg.RecentDraws), low: newLowLatch(cfg.LowHotWaterL, cfg.LowHotWaterMarginL)}
+		recent: newRecentDraws(cfg.RecentDraws), low: newLowLatch(cfg.LowHotWaterLitres, cfg.LowHotWaterClearMarginLitres)}
 	for _, tc := range cfg.Tanks {
 		m, err := tank.New(tc.Config, est)
 		if err != nil {

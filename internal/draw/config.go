@@ -14,16 +14,16 @@ type Config struct {
 	// Tanks: the cylinders' device IDs, in the order attributions list
 	// them. Every draw is attributed over all of them.
 	Tanks []string
-	// ColdC: the mains temperature, T_cold. A litre from a tank's outlet
-	// carries estimate.KWhPerLitreK × (outlet peak − ColdC).
-	ColdC float64
-	// OutletSplit: the fraction of every litre each tank gives through the
+	// ColdFeedC: the mains temperature, T_cold. A litre from a tank's outlet
+	// carries estimate.KWhPerLitreK × (outlet peak − ColdFeedC).
+	ColdFeedC float64
+	// NominalDrawShares: the fraction of every litre each tank gives through the
 	// merged outlet (the pipework's split, in Tanks order; summing to 1).
 	// When the shares are withheld (a reheat, or HW unknown, so the split
 	// the probes give measures the coil), the delivered temperature and
 	// the heat balance weight the outlet peaks by this instead. The engine
-	// sets it from its own OutletSplit.
-	OutletSplit []float64
+	// sets it from its own NominalDrawShares.
+	NominalDrawShares []float64
 }
 
 // tuning is which sweeps attribution reads and when it doubts them. Its
@@ -135,7 +135,7 @@ func (c settings) Validate() error {
 		}
 		return true
 	}
-	finite("ColdC", c.ColdC)
+	finite("ColdFeedC", c.ColdFeedC)
 	if c.ShareSweepDelay <= 0 {
 		errs = append(errs, fmt.Errorf("ShareSweepDelay %v: must be > 0", c.ShareSweepDelay))
 	}
@@ -151,8 +151,8 @@ func (c settings) Validate() error {
 	if finite("GainKWh", c.GainKWh) && c.GainKWh < 0 {
 		errs = append(errs, fmt.Errorf("GainKWh %v: must be >= 0", c.GainKWh))
 	}
-	if finite("ThermoclineC", c.ThermoclineC) && !(c.ThermoclineC > c.ColdC) {
-		errs = append(errs, fmt.Errorf("ThermoclineC %v: must be above ColdC %v", c.ThermoclineC, c.ColdC))
+	if finite("ThermoclineC", c.ThermoclineC) && !(c.ThermoclineC > c.ColdFeedC) {
+		errs = append(errs, fmt.Errorf("ThermoclineC %v: must be above ColdFeedC %v", c.ThermoclineC, c.ColdFeedC))
 	}
 	if len(c.Gaps) == 0 {
 		errs = append(errs, errors.New("no Gaps set: at least one pair of gap probes is needed"))
@@ -167,19 +167,19 @@ func (c settings) Validate() error {
 		}
 		seenGap[g] = true
 	}
-	if len(c.OutletSplit) != len(c.Tanks) {
-		errs = append(errs, fmt.Errorf("OutletSplit has %d fractions for %d Tanks", len(c.OutletSplit), len(c.Tanks)))
+	if len(c.NominalDrawShares) != len(c.Tanks) {
+		errs = append(errs, fmt.Errorf("NominalDrawShares has %d fractions for %d Tanks", len(c.NominalDrawShares), len(c.Tanks)))
 	} else {
 		sum := 0.0
-		for _, x := range c.OutletSplit {
+		for _, x := range c.NominalDrawShares {
 			if !(x >= 0 && x <= 1) {
-				errs = append(errs, fmt.Errorf("OutletSplit %v: each fraction must be in [0, 1]", c.OutletSplit))
+				errs = append(errs, fmt.Errorf("NominalDrawShares %v: each fraction must be in [0, 1]", c.NominalDrawShares))
 				break
 			}
 			sum += x
 		}
 		if math.Abs(sum-1) > 1e-9 {
-			errs = append(errs, fmt.Errorf("OutletSplit %v sums to %v, not 1", c.OutletSplit, sum))
+			errs = append(errs, fmt.Errorf("NominalDrawShares %v sums to %v, not 1", c.NominalDrawShares, sum))
 		}
 	}
 	if len(errs) > 0 {

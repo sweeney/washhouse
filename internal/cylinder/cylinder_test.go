@@ -8,9 +8,9 @@ import (
 
 // sti210 is avail.py's vessel for the Ariston Classico HE STI 210 (550 mm
 // outside, 1498 mm tall, 200 L), with its ASSUMED inner diameter, dome depth
-// and z0. Test data only: washhouse takes the geometry from its config.
+// and the water bottom height. Test data only: washhouse takes the geometry from its config.
 func sti210() Params {
-	return Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150}
+	return Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, WaterBottomHeightMM: 150}
 }
 
 func TestSTI210Validates(t *testing.T) {
@@ -29,9 +29,9 @@ func TestValidateRefusesBadParams(t *testing.T) {
 		{"negative diameter", func(p *Params) { p.InnerDiameterMM = -1 }, "inner diameter"},
 		{"zero dome", func(p *Params) { p.DomeDepthMM = 0 }, "dome depth"},
 		{"dome deeper than radius", func(p *Params) { p.DomeDepthMM = 231 }, "dome depth"},
-		{"negative z0", func(p *Params) { p.Z0MM = -1 }, "z0"},
+		{"negative water bottom", func(p *Params) { p.WaterBottomHeightMM = -1 }, "water bottom height"},
 		{"NaN capacity", func(p *Params) { p.CapacityL = math.NaN() }, "capacity"},
-		{"Inf z0", func(p *Params) { p.Z0MM = math.Inf(1) }, "z0"},
+		{"Inf water bottom", func(p *Params) { p.WaterBottomHeightMM = math.Inf(1) }, "water bottom height"},
 		{"domes hold more than capacity", func(p *Params) { p.CapacityL = 10 }, "capacity"},
 	}
 	for _, c := range cases {

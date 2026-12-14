@@ -26,7 +26,7 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("%s %v: must be a finite number > 0", name, f))
 		}
 	}
-	posf("BathFlowLPerMin", c.BathFlowLPerMin)
+	posf("BathMinFlowLPerMin", c.BathMinFlowLPerMin)
 	posf("BathMinLitres", c.BathMinLitres)
 	posf("ShowerMinLitres", c.ShowerMinLitres)
 	pos("ShowerMinDuration", c.ShowerMinDuration)
@@ -43,7 +43,7 @@ func kindOf(cfg Config, litres float64, flow *float64, dur time.Duration) Kind {
 	switch {
 	case flow == nil:
 		return KindTap
-	case *flow >= cfg.BathFlowLPerMin && litres >= cfg.BathMinLitres:
+	case *flow >= cfg.BathMinFlowLPerMin && litres >= cfg.BathMinLitres:
 		return KindBath
 	case *flow >= cfg.ShowerMinFlowLPerMin && litres >= cfg.ShowerMinLitres && dur >= cfg.ShowerMinDuration:
 		return KindShower

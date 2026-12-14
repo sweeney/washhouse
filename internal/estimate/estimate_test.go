@@ -12,7 +12,7 @@ import (
 // 4.186 kJ/(L·K), and 85 % of plug-flow mix40 as the low estimate.
 func testConfig() Config {
 	// The whole vessel is drawable, as in avail.py.
-	return Config{ColdC: 10, DrawFromMM: 0, DrawToMM: 2000}
+	return Config{ColdFeedC: 10, DrawFromMM: 0, DrawToMM: 2000}
 }
 
 func mustEstimator(t *testing.T, c Config) *Estimator {
@@ -70,7 +70,7 @@ func TestColdTankStoresNothing(t *testing.T) {
 	got := e.Assess(prof(t, false, 10, 10, 10, 10, 10))
 	near(t, "KWh", got.KWh, 0, 0)
 	c := testConfig()
-	c.ColdC = 5
+	c.ColdFeedC = 5
 	got = mustEstimator(t, c).Assess(prof(t, false, 10, 10, 10, 10, 10))
 	near(t, "KWh with 5 °C mains", got.KWh, 200*5*4.186/3600, 1e-5)
 }
@@ -114,8 +114,8 @@ func TestConfigValidate(t *testing.T) {
 		mod  func(*Config)
 		want string
 	}{
-		{"NaN cold", func(c *Config) { c.ColdC = math.NaN() }, "cold"},
-		{"cold not below mix", func(c *Config) { c.ColdC = 40 }, "mixed temperature"},
+		{"NaN cold", func(c *Config) { c.ColdFeedC = math.NaN() }, "cold"},
+		{"cold not below mix", func(c *Config) { c.ColdFeedC = 40 }, "mixed temperature"},
 		{"Inf draw to", func(c *Config) { c.DrawToMM = math.Inf(1) }, "draw to"},
 		{"band upside down", func(c *Config) { c.DrawFromMM = 2000; c.DrawToMM = 281 }, "drawable band"},
 	}

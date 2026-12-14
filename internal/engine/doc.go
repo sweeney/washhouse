@@ -111,11 +111,11 @@
 // summed. The tanks are in parallel on one outlet, and the split between
 // them isn't fixed: it moves with their temperatures, so a hot tank's
 // water reaches the tap while another is cold, and no fixed split limits
-// the tap. OutletSplit is only the draw attribution's fallback.
+// the tap. NominalDrawShare is only the draw attribution's fallback.
 //
 // low_hot_water is judged for the system, never one tank, on its
-// usable_l40_low, with hysteresis (lowLatch): it sets below LowHotWaterL,
-// clears above LowHotWaterL + LowHotWaterMarginL, and holds between. It is
+// usable_l40_low, with hysteresis (lowLatch): it sets below LowHotWaterLitres,
+// clears above LowHotWaterLitres + LowHotWaterClearMarginLitres, and holds between. It is
 // re-judged at the end of every input and Tick. While the totals are
 // unknown it is nil, and the held value is kept.
 //

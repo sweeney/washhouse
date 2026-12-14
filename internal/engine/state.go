@@ -21,7 +21,7 @@ type State struct {
 	UsableL40    *float64
 	UsableL40Low *float64
 	// LowHotWater: the system's UsableL40Low, with hysteresis: set below
-	// Config.LowHotWaterL, cleared above it plus LowHotWaterMarginL, held
+	// Config.LowHotWaterLitres, cleared above it plus LowHotWaterClearMarginLitres, held
 	// in between. Judged for the system, never one tank; unknown when the
 	// total is (the held value is kept for when it is known again).
 	LowHotWater *bool
@@ -29,7 +29,7 @@ type State struct {
 	// and at least one isn't, the known ones' totals, a lower bound on the
 	// system's; nil otherwise. The totals above stay nil while any is
 	// blind. LowHotWater is false from it when its UsableL40Low clears
-	// LowHotWaterL + LowHotWaterMarginL (the blind can only add to it),
+	// LowHotWaterLitres + LowHotWaterClearMarginLitres (the blind can only add to it),
 	// else unknown; never true.
 	Partial *Partial
 	// System is what the system as a whole is doing (docs/WIRE.md, System

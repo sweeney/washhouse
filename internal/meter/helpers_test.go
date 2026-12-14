@@ -16,7 +16,7 @@ import (
 func planConfig() Config {
 	return Config{
 		DeviceID:             "hot_water_meter",
-		BathFlowLPerMin:      10,
+		BathMinFlowLPerMin:   10,
 		BathMinLitres:        20,
 		ShowerMinLitres:      20,
 		ShowerMinDuration:    180 * time.Second,

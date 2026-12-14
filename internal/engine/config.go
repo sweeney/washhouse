@@ -26,12 +26,12 @@ type Config struct {
 	// Tanks: the cylinders. Their order is the order the state, and every
 	// draw's attribution, list them.
 	Tanks []TankConfig
-	// LowHotWaterL and LowHotWaterMarginL: low_hot_water sets when the
-	// system's usable_l40_low falls below LowHotWaterL (litres of 40 °C
-	// water) and clears when it rises above LowHotWaterL +
-	// LowHotWaterMarginL, so it doesn't flip on every sweep near the line.
-	LowHotWaterL       float64
-	LowHotWaterMarginL float64
+	// LowHotWaterLitres and LowHotWaterClearMarginLitres: low_hot_water sets when the
+	// system's usable_l40_low falls below LowHotWaterLitres (litres of 40 °C
+	// water) and clears when it rises above LowHotWaterLitres +
+	// LowHotWaterClearMarginLitres, so it doesn't flip on every sweep near the line.
+	LowHotWaterLitres            float64
+	LowHotWaterClearMarginLitres float64
 }
 
 // TankConfig is one cylinder: its probes and outlet (package tank), where
@@ -40,13 +40,13 @@ type TankConfig struct {
 	tank.Config
 	// StartingHeatLossWPerK: the loss fit's starting value, W/K (package thermal).
 	StartingHeatLossWPerK float64
-	// OutletSplit: a nominal fraction of every litre drawn that this tank
+	// NominalDrawShare: a nominal fraction of every litre drawn that this tank
 	// gives; the tanks' sum to 1. Only the draw attribution uses it, as
 	// the fallback when a reheat masks the measured shares (package draw).
 	// The real split moves with the tanks' temperatures (a hot tank takes
 	// more), so the system's usable litres don't use it: they are the
 	// tanks' summed (doc.go).
-	OutletSplit float64
+	NominalDrawShare float64
 }
 
 // thermalConfig is the tanks as package thermal takes them.
@@ -61,10 +61,10 @@ func (c Config) thermalConfig() thermal.Config {
 // drawConfig is the tanks as package draw takes them, with the
 // estimate's cold, so the two count heat alike.
 func (c Config) drawConfig() draw.Config {
-	dc := draw.Config{ColdC: c.Estimate.ColdC}
+	dc := draw.Config{ColdFeedC: c.Estimate.ColdFeedC}
 	for _, t := range c.Tanks {
 		dc.Tanks = append(dc.Tanks, t.DeviceID)
-		dc.OutletSplit = append(dc.OutletSplit, t.OutletSplit)
+		dc.NominalDrawShares = append(dc.NominalDrawShares, t.NominalDrawShare)
 	}
 	return dc
 }
@@ -221,20 +221,20 @@ func (c Config) Validate() error {
 	if len(c.Tanks) > 0 {
 		sum := 0.0
 		for _, tc := range c.Tanks {
-			if !(tc.OutletSplit >= 0 && tc.OutletSplit <= 1) {
-				add(fmt.Errorf("engine: tank %q: OutletSplit %v must be in [0, 1]", tc.DeviceID, tc.OutletSplit))
+			if !(tc.NominalDrawShare >= 0 && tc.NominalDrawShare <= 1) {
+				add(fmt.Errorf("engine: tank %q: NominalDrawShare %v must be in [0, 1]", tc.DeviceID, tc.NominalDrawShare))
 			}
-			sum += tc.OutletSplit
+			sum += tc.NominalDrawShare
 		}
 		if math.Abs(sum-1) > 1e-9 {
-			add(fmt.Errorf("engine: the tanks' OutletSplit sums to %v, not 1", sum))
+			add(fmt.Errorf("engine: the tanks' NominalDrawShare sums to %v, not 1", sum))
 		}
 	}
-	if math.IsNaN(c.LowHotWaterL) || math.IsInf(c.LowHotWaterL, 0) || c.LowHotWaterL < 0 {
-		add(fmt.Errorf("engine: LowHotWaterL %v must be finite and at or above 0", c.LowHotWaterL))
+	if math.IsNaN(c.LowHotWaterLitres) || math.IsInf(c.LowHotWaterLitres, 0) || c.LowHotWaterLitres < 0 {
+		add(fmt.Errorf("engine: LowHotWaterLitres %v must be finite and at or above 0", c.LowHotWaterLitres))
 	}
-	if math.IsNaN(c.LowHotWaterMarginL) || math.IsInf(c.LowHotWaterMarginL, 0) || c.LowHotWaterMarginL < 0 {
-		add(fmt.Errorf("engine: LowHotWaterMarginL %v must be finite and at or above 0", c.LowHotWaterMarginL))
+	if math.IsNaN(c.LowHotWaterClearMarginLitres) || math.IsInf(c.LowHotWaterClearMarginLitres, 0) || c.LowHotWaterClearMarginLitres < 0 {
+		add(fmt.Errorf("engine: LowHotWaterClearMarginLitres %v must be finite and at or above 0", c.LowHotWaterClearMarginLitres))
 	}
 	return errors.Join(errs...)
 }

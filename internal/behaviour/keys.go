@@ -54,7 +54,7 @@ func (fc Config) check() error {
 	atLeast0("cylinder.water_bottom_height_mm", cy.WaterBottomHeightMM)
 	if len(errs) == n {
 		p := cylinder.Params{CapacityL: cy.CapacityLitres, InnerDiameterMM: cy.InnerDiameterMM,
-			DomeDepthMM: cy.DomeDepthMM, Z0MM: cy.WaterBottomHeightMM}
+			DomeDepthMM: cy.DomeDepthMM, WaterBottomHeightMM: cy.WaterBottomHeightMM}
 		if err := p.Validate(); err != nil {
 			add("cylinder.capacity_litres, cylinder.inner_diameter_mm, cylinder.dome_depth_mm", "%v", err)
 		}

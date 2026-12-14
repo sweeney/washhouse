@@ -514,7 +514,7 @@ func TestFixtureRightBusLost(t *testing.T) {
 	// tank's outlet correction, which ramps back over ua_quiet, so its
 	// highest figure is 305.2.
 	if partials < 5000 || math.Abs(minLow-189.4) > 0.5 || math.Abs(maxLow-305.2) > 0.5 ||
-		!(minLow > cfg.LowHotWaterL+cfg.LowHotWaterMarginL) {
+		!(minLow > cfg.LowHotWaterLitres+cfg.LowHotWaterClearMarginLitres) {
 		t.Errorf("%d partials, usable_l40_low %.1f–%.1f; want 189.4–314.2", partials, minLow, maxLow)
 	}
 
