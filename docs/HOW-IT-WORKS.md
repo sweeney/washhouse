@@ -43,7 +43,9 @@ All over MQTT:
 | The room | statehouse's retained device message for the room sensor | the temperature, dated by the sensor's last report |
 
 An input is refused if its publisher dates it more than 90 s ahead of the
-clock, or if it is a retained message more than 90 s old. Meter messages
+clock. A retained cylinder sweep more than 90 s old is refused too; the
+other inputs are taken whatever their age (a retained room reading is
+often minutes old at a start). Meter messages
 are de-duplicated on their counting run and sequence number, everything
 else by timestamp.
 

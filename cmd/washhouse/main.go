@@ -112,6 +112,13 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if *check {
+		// Everything a start checks: the subscriptions against
+		// washhouse's own topics need the local config's base topic.
+		if _, err := newService(lc, d, nil, time.Now, log.New(io.Discard, "", 0)); err != nil {
+			fmt.Fprintf(stderr, "washhouse: %v\n", err)
+			hist.shutdown(time.Second)
+			return 1
+		}
 		history := "no history"
 		if hist != nil {
 			history = fmt.Sprintf("history to %s on %s as site %s", lc.Influx.Bucket, lc.Influx.URL, lc.Site.ID)
@@ -183,9 +190,11 @@ func serve(lc localConfig, r *remote, d document, hist *influxSink) error {
 	if err != nil {
 		return fmt.Errorf("http: %w", err)
 	}
+	sig, stop := shutdownSignals()
+	defer stop()
 	return run(context.Background(), s, deps{Conn: pub, Wall: time.Now, Listener: ln, Logger: logger,
 		Version: version, Heartbeat: time.Duration(lc.Heartbeat), Broker: lc.MQTT.Broker, ClientID: id,
-		Remote: r, Auth: mw, PublicURL: lc.HTTP.PublicURL, Influx: hist})
+		Remote: r, Auth: mw, PublicURL: lc.HTTP.PublicURL, Influx: hist, Signals: sig})
 }
 
 // newAuth is the API's middleware: a token identity signed, a user's
@@ -242,7 +251,7 @@ type deps struct {
 	Heartbeat        time.Duration    // when HeartbeatTick is nil
 	Tick             <-chan time.Time // nil: every tickEvery
 	HeartbeatTick    <-chan time.Time
-	Signals          <-chan os.Signal // nil: SIGINT and SIGTERM
+	Signals          <-chan os.Signal // serve's: shutdownOn; nil: lifecycle's (SIGINT and SIGTERM)
 	Broker, ClientID string           // for the log
 
 	Remote *remote // the behaviour namespace, as fetched at start; nil: none

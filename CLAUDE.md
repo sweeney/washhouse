@@ -32,6 +32,12 @@ before changing behaviour. tanktemp's `docs/WIRE.md` and
 - **Goldens are the wire contract.** Never edit one to make a test pass; a
   change starts in `docs/WIRE.md`. Key order is pinned. Unknown is `null`,
   never 0.
+- **Comments say what the code does and why it must.** In non-test code,
+  no review or issue references, dates, "the owner said", or house
+  specifics such as left and right: the code is tank-agnostic. Provenance
+  (what was measured, when, who asked) goes in `docs/DECISIONS.md`. Tests
+  may cite it (an issue, a review, a fixture's tank), since a test is
+  where a maintainer looks for the evidence behind an assertion.
 - **The OpenAPI spec and README change in the same commit as the behaviour.**
 - **Common modules are pinned to tags** in `go.mod`. To try an unreleased
   change in common, use a gitignored `go.work` in this repo, and pin the new

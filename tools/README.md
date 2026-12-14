@@ -1,7 +1,8 @@
 # washhouse tools
 
-Live-data tools used before washhouse itself exists: record what washhouse
-will read, smoke-test the producers, and audit recordings after the fact.
+Live-data tools, first written before washhouse existed: record what
+washhouse reads, smoke-test the producers, and audit recordings after the
+fact.
 All are read-only on the broker and the hosts. No host, IP or site detail is
 named here: the broker and tanktemp's `/healthz` URL come from flags, env, or
 one-line files in `~/washhouse-recordings/` (`broker`, `tanktemp-healthz`).

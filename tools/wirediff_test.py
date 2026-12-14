@@ -71,6 +71,28 @@ class Main(unittest.TestCase):
         self.assertIn("t:x  1", text)
         self.assertIn("u: 1 -> 0 messages", text)
 
+    def run_texts(self, old, new):
+        out = io.StringIO()
+        code = wirediff.main(["O", "N"], opener=lambda p: io.StringIO({"O": old, "N": new}[p]), out=out)
+        return code, out.getvalue()
+
+    def test_order_across_topics_is_a_difference(self):
+        # Order across topics is contract (draw_ended before the State
+        # without active_draw), and pairing within a topic can't see it.
+        code, text = self.run_texts('a {"x":1}\nb {"y":1}\n', 'b {"y":1}\na {"x":1}\n')
+        self.assertEqual(code, 1)
+        self.assertIn("same messages, different order", text)
+        self.assertIn("line 1", text)
+
+    def test_key_order_is_a_difference(self):
+        code, text = self.run_texts('t {"a":1,"b":2}\n', 't {"b":2,"a":1}\n')
+        self.assertEqual(code, 1)
+        self.assertIn("line 1", text)
+
+    def test_blank_lines_alone_are_no_difference(self):
+        code, text = self.run_texts('t {"a":1}\n', '\nt {"a":1}\n\n')
+        self.assertEqual((code, text), (0, "identical\n"))
+
 
 A = 't {"x":1}\nu {"y":1}\n'
 B = 't {"x":2}\n'

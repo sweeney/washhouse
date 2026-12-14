@@ -8,8 +8,8 @@ to itself through that package (`wiredoc_test.go`). New fields are additive. Rem
 is a major change, announced here first (Changes, below), and bumps the
 `schema` version.
 
-**Status: v1, frozen 2026-11-23** (Changes, below). No running service
-publishes it yet; washhouse's service shell is phase 5.
+**Status: v1, frozen 2026-11-23** (Changes, below). The running washhouse
+service publishes it.
 
 washhouse reads tanktemp's probe states and water meter
 (tanktemp's `docs/WIRE.md`, normative for those) and the boiler programmer's
@@ -47,7 +47,7 @@ thermal state, and every draw.
   draw), washhouse moves it on by its own clock, to the latest input's time plus the time
   since that input arrived, so a running draw still ends and the tanks
   still go stale; `timestamp` is then that time. An input dated more than
-  90 s (in the plan's config) past washhouse's clock is refused, since
+  90 s (washhouse's default) past washhouse's clock is refused, since
   event time never goes back.
 - **`schema`** names the payload and its major version:
   `net.swee.washhouse.{state,tank,event,status}.v1`. It is the first key.
@@ -701,7 +701,7 @@ ordering by `timestamp`.
 | `ready` | `true` once washhouse has its config and is subscribed to its inputs. It never goes back to `false` while washhouse runs (a reconnect resubscribes); a new run starts `false` at STARTUP |
 | `uptime_s` | seconds since start |
 | `tanks` | the configured cylinders, in config order |
-| `reason` | SHUTDOWN only, after `tanks`: the signal (`SIGTERM`, `SIGINT`) or `context` |
+| `reason` | SHUTDOWN only, after `tanks`: the signal (`SIGTERM`, `SIGINT`, or another signal's name, such as `hangup` for a SIGHUP) or `context` |
 
 The **last will** is exactly `{"online":false,"event":"LWT"}`, retained,
 QoS 1, with no `schema` or timestamp: a will is fixed when washhouse
@@ -762,8 +762,10 @@ or vanished.
   and resets what a restart resets (Delivery); before, a reload
   restarted the engine without a STARTUP and carried some judgements
   over. `behaviour_applied_at` on `/healthz` stays, and is when
-  washhouse started. Payloads are unchanged. The entries below that
-  describe a reload are history.
+  washhouse started. A SIGHUP is now a clean shutdown, as SIGTERM is:
+  a SHUTDOWN status (reason `hangup`), then the restart systemd makes.
+  Payloads are unchanged. The entries below that describe a reload are
+  history.
 
 - **2026-12-13, v1, wording (not of shape):** the behaviour document
   keeps only the facts about the house and the owner's choices; the

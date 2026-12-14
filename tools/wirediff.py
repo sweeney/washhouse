@@ -8,7 +8,10 @@ OLD and NEW are washreplay output: -wire ("topic payload" lines) or -json
 their order within each topic, flattened to key paths, and every path that
 differs is counted, with list indexes folded (tanks[].ua_w_per_k), so a
 change shows as the few fields it touched rather than a wall of lines.
-Exits 0 when identical, 1 when not, 2 on bad usage. Python 3 stdlib only.
+When every message matches but the lines don't (messages in another order
+across topics, or keys in another order), it says so and shows the first
+line where they part: both orders are contract. Exits 0 when identical, 1
+when not, 2 on bad usage. Python 3 stdlib only.
 """
 import collections
 import json
@@ -77,13 +80,18 @@ def main(argv=None, opener=open, out=sys.stdout):
         sys.stderr.write("usage: wirediff.py OLD NEW\n")
         return 2
     with opener(argv[0]) as f:
-        old = messages(f)
+        old_lines = [l.strip() for l in f if l.strip()]
     with opener(argv[1]) as f:
-        new = messages(f)
-    paths, counts = compare(old, new)
+        new_lines = [l.strip() for l in f if l.strip()]
+    paths, counts = compare(messages(old_lines), messages(new_lines))
     if not paths and not counts:
-        out.write("identical\n")
-        return 0
+        if old_lines == new_lines:
+            out.write("identical\n")
+            return 0
+        n = next(i for i, (a, b) in enumerate(zip(old_lines, new_lines)) if a != b)
+        out.write("same messages, different order: they part at line %d\n- %s\n+ %s\n"
+                  % (n + 1, old_lines[n], new_lines[n]))
+        return 1
     for topic, (a, b) in sorted(counts.items()):
         out.write("%s: %d -> %d messages\n" % (topic, a, b))
     for p in sorted(paths):

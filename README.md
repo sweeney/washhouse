@@ -1,8 +1,8 @@
 # washhouse
 
-Hot-water state for a house with two stored cylinders. washhouse will read
+Hot-water state for a house with two stored cylinders. washhouse reads
 [tanktemp](https://github.com/sweeney/tanktemp)'s probe temperatures and
-hot-water meter, and the boiler programmer's HW/CH state, and publish what a
+hot-water meter, and the boiler programmer's HW/CH state, and publishes what a
 person (or statehouse) cares about: how much hot water is left, whether each
 tank is heating or cooling, and every draw, with its litres, flow, kind and
 which tank supplied it.
@@ -13,8 +13,8 @@ which tank supplied it.
 [`PLAN.md`](PLAN.md). What is known about the cylinders, with a confidence label on every point, is in
 [`docs/HOT-WATER-SYSTEM.md`](docs/HOT-WATER-SYSTEM.md).
 [`docs/washhouse-explainer.html`](docs/washhouse-explainer.html) is an
-interactive explainer that simulates a day through the planned engine. The
-service (`cmd/washhouse`) subscribes to its inputs, publishes WIRE.md's
+interactive explainer from the original design, which simulates a day
+through the engine as planned. The service (`cmd/washhouse`) subscribes to its inputs, publishes WIRE.md's
 messages, serves its API and `/healthz`, reads its behaviour from the
 config service, and writes its history to Influx.
 
@@ -27,7 +27,7 @@ config service, and writes its history to Influx.
 | `PLAN.md` | What is still to do: the next deploy, open follow-ups, statehouse's side. |
 | `docs/WIRE.md` | **Normative:** the MQTT contract washhouse publishes (state, tanks, events, status). v1, frozen. |
 | `docs/HOT-WATER-SYSTEM.md` | The cylinders, probes, plumbing and dynamics: what was measured, said, inferred or guessed. |
-| `docs/washhouse-explainer.html` | Open in a browser. A simulated day (fictional times) through the planned engine. |
+| `docs/washhouse-explainer.html` | Open in a browser. The original design sketch: a simulated day (fictional times) through the engine as planned. `docs/HOW-IT-WORKS.md` is the service as built. |
 | `tools/` | Live-data tools used before washhouse exists: a recorder, a smoke test for tanktemp and boiler-sensor, and a meter audit. See [`tools/README.md`](tools/README.md). |
 | `meter/` | The hot-water meter's datasheet and photos. |
 | `internal/` | The pure core: decoders, the meter consumer, the cylinder model, thermal tracking, draw attribution, `engine`, which wires them into the system's state and events, and `publish`, which turns those into the wire messages of `common/wire/washhouse` (in `sweeney/common`; its goldens pin WIRE.md). The decoders for washhouse's inputs are `common/wire/tanktemp` and `common/wire/boiler`. |
@@ -93,7 +93,8 @@ every key is required, an unknown or repeated key is refused, and a
 duration is a string such as `"180s"`. The shape is
 `testdata/behaviour.example.json`.
 
-The service's freshness rules (an input more than 90 s old is refused;
+The service's freshness rules (a retained cylinder sweep more than 90 s
+old is refused;
 after 2 min without tanktemp, event time moves by the clock) assume
 tanktemp's 30 s sweep. They are in code now, so if tanktemp's
 `sweep.interval` goes above about 60 s, release washhouse with larger
@@ -141,6 +142,8 @@ sudo systemctl restart washhouse
 ```
 
 washhouse reads the namespace only when it starts; there is no reload.
+A SIGHUP shuts it down cleanly, as SIGTERM does, and systemd starts it
+again.
 A restart is what consumers see (docs/WIRE.md, Delivery): a STARTUP
 status, the heat-loss fit back at its starting values, and a draw in
 progress cut, with no `draw_ended`. A document washhouse refuses stops

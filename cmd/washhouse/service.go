@@ -66,10 +66,10 @@ type service struct {
 }
 
 // tuning is the service's freshness rules. Ahead and Stale are
-// ingest.Gate's: a dated input more than Ahead ahead of the clock, or more
-// than Stale behind it, is refused. Stale must exceed tanktemp's 30 s
-// sweep interval plus a sweep's length, or a current retained sweep is
-// refused; 90 s is three sweeps. After Silence with no dated tanktemp
+// ingest.Gate's: a dated input more than Ahead ahead of the clock, or a
+// retained cylinder sweep more than Stale behind it, is refused. Stale
+// must exceed tanktemp's 30 s sweep interval plus a sweep's length, or a
+// current retained sweep is refused; 90 s is three sweeps. After Silence with no dated tanktemp
 // input, the service moves event time on by its own clock: four missed
 // sweeps. Both assume tanktemp's 30 s sweep: if its sweep.interval goes
 // above about 60 s, raise Stale and Silence first.

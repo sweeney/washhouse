@@ -251,7 +251,7 @@ clock: tanktemp's first dated input does (tanktemp's review of #21).
 ### 23 Nov: freshness and silence
 
 An input its publisher dates more than 90 s ahead of the clock, or a
-retained one more than 90 s old, is refused, as statehouse does; 90 s
+retained cylinder sweep more than 90 s old, is refused, as statehouse does; 90 s
 is three of tanktemp's 30 s sweeps. Event time moves by the clock only
 after 2 minutes with no dated tanktemp input; the room reports more
 often than that and would hide tanktemp's silence (review of PR #5).

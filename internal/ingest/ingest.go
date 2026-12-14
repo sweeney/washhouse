@@ -46,10 +46,16 @@ func (s Sources) Validate() error {
 	if err := topic("boiler prefix", s.Boiler); err != nil {
 		return err
 	}
-	if s.Room != "" {
-		return topic("room topic", s.Room)
+	return RoomTopic(s.Room)
+}
+
+// RoomTopic refuses a room topic that isn't one topic: a wildcard, or a
+// leading or trailing /. Empty means no room sensor.
+func RoomTopic(t string) error {
+	if t == "" {
+		return nil
 	}
-	return nil
+	return topic("room topic", t)
 }
 
 func topic(what, t string) error {

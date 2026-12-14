@@ -12,6 +12,7 @@ import (
 	"github.com/sweeney/identity/common/auth"
 	"github.com/sweeney/washhouse/internal/behaviour"
 	"github.com/sweeney/washhouse/internal/engine"
+	"github.com/sweeney/washhouse/internal/ingest"
 )
 
 // document is a behaviour document that behaviour.Load accepted.
@@ -24,6 +25,9 @@ type document struct {
 func parseDocument(b []byte) (document, error) {
 	bc, ec, err := behaviour.Load(bytes.NewReader(b))
 	if err != nil {
+		return document{}, err
+	}
+	if err := ingest.RoomTopic(bc.RoomTemperatureTopic); err != nil {
 		return document{}, err
 	}
 	var c bytes.Buffer

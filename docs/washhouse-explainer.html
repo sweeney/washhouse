@@ -126,6 +126,7 @@ ul.tight { margin: 4px 0; padding-left: 18px; color: var(--ink-2); } ul.tight li
   <button class="themebtn" id="themeBtn" title="Toggle light/dark">◐ Theme</button>
   <div class="eyebrow">sweeney · planned service · design explainer</div>
   <h1>washhouse</h1>
+  <div class="callout small"><b>The original design sketch.</b> This page shows washhouse as it was planned, before it was built. The running service differs: the room reading comes from statehouse's retained device message, not zigbee2mqtt; there is no SIGHUP reload, so a new behaviour document needs a restart; and most thresholds are fixed in code. <code>docs/HOW-IT-WORKS.md</code> describes the service as it is.</div>
   <p class="lede">A cousin of <b>tanktemp</b>. It reads the <b>hot-water meter</b>, the cylinder probes, the boiler programmer and the boiler-room air temperature from MQTT. It turns metered litres into <b>draws</b> (how much, how fast, what kind, which tank), works out <b>how much hot water is left</b>, says whether each tank is <b>heating, drawing or cooling</b>, and flags water that never stops (<b>creep</b>). <b>statehouse</b> uses the draws as evidence that someone is home.</p>
   <div class="tiles" aria-live="polite">
     <div class="tile"><div class="k">Hot water available (both tanks)</div><div class="v" id="tUsable">–</div><div class="s" id="tUsableS">litres at 40 °C</div></div>

@@ -799,9 +799,8 @@ func (t *Tracker) Tick(at time.Time) []Event { return t.evaluateAll(at) }
 // by then (its last sweep older than StaleAfter, or refused for too few
 // probes), as Tick would, and leaves every other tank to its next sweep or
 // Tick. The engine calls it at every input, so a tank goes unknown at
-// whichever input crosses StaleAfter, not only at a sweep or a Tick
-// , and no fresh tank's state moves on an input that
-// isn't its own. A tank never swept is skipped, as in evaluateAll: it is
+// whichever input crosses StaleAfter, not only at a sweep or a Tick, and
+// no fresh tank's state moves on an input that isn't its own. A tank never swept is skipped, as in evaluateAll: it is
 // unknown already, and there is nothing to settle.
 func (t *Tracker) ExpireStale(at time.Time) []Event {
 	var ev []Event

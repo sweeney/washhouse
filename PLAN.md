@@ -42,8 +42,6 @@ by the local agent:
    since a restart cuts a draw.
 6. **Rollback** is two steps, in this order: restore the saved namespace
    document, then `deploy/deploy.sh --rollback`.
-7. Remove anything in `deploy/deploy.sh`, `bootstrap.sh` and their tests
-   that still refers to reload.
 
 Tell statehouse and tanktemp the date: consumers see a restart.
 

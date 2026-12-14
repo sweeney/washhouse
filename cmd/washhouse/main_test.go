@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -355,4 +356,47 @@ func tokenGate(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// withRoom is the example behaviour document with its room topic set to
+// topic.
+func withRoom(t *testing.T, topic string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(behaviourExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`"room_temperature_topic": "[^"]*"`)
+	if !re.Match(b) {
+		t.Fatal("no room_temperature_topic in the example")
+	}
+	q, _ := json.Marshal(topic)
+	return re.ReplaceAll(b, append([]byte(`"room_temperature_topic": `), q...))
+}
+
+// -check-behaviour refuses every room topic a start refuses: the only way
+// to apply a document is check, write, restart, so one the check passes
+// must start.
+func TestCheckBehaviourRefusesABadRoomTopic(t *testing.T) {
+	for _, topic := range []string{"house/#", "house/+/temp", "/house/temp", "house/temp/"} {
+		p := filepath.Join(t.TempDir(), "behaviour.json")
+		if err := os.WriteFile(p, withRoom(t, topic), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out, errOut bytes.Buffer
+		if code := realMain([]string{"-check-behaviour", p}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "room topic") {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", topic, code, out.String(), errOut.String())
+		}
+	}
+}
+
+// -check-config also refuses a room topic that would read washhouse's own
+// messages, which needs the local config's base topic.
+func TestCheckConfigRefusesARoomTopicReadingOwnTopics(t *testing.T) {
+	cs := newConfigService(t)
+	cs.set(string(withRoom(t, "water/hot/state")), http.StatusOK)
+	var out, errOut bytes.Buffer
+	if code := realMain([]string{"-config", writeConfig(t, cs), "-check-config"}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "washhouse's own") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
+	}
 }

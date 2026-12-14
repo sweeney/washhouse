@@ -32,7 +32,7 @@ var core = []string{
 	"internal/ingest", // decodes and gates; the service subscribes
 	"internal/meter",
 	"internal/profile",
-	"internal/publish", // builds messages; the service (phase 5) sends them
+	"internal/publish", // builds messages; cmd/washhouse sends them
 	"internal/tank",
 	"internal/thermal",
 	"internal/cylinder",
