@@ -33,8 +33,8 @@
 # runs); 3 switched, but the release isn't serving on the host (roll
 # back); 4 serving on the host, but not at the public URL (the route,
 # not the build); 5 something failed after the switch began, so what
-# runs is unknown. deploy/cutover.sh reads these, so no failure after
-# the switch begins is ever 1: an EXIT trap turns it into 5.
+# runs is unknown. A caller can act on these, so no failure after the
+# switch begins is ever 1: an EXIT trap turns it into 5.
 #
 # Tests: deploy/deploy_test.sh.
 set -euo pipefail

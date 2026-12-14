@@ -3,7 +3,8 @@
 // meter, the room sensor) and the owner's choices (what makes a bath or a
 // shower, when hot water is low). How the service judges them is tuning,
 // in each package's code. washreplay reads the document from a file; the
-// service reads it from the config service's washhouse namespace.
+// service reads it from its namespace in the config service
+// (remote_config.namespace).
 //
 // It is decoded strictly: every key is required, unknown keys and
 // duplicate keys (ignoring case) are refused, and a duration is a Go

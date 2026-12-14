@@ -220,7 +220,7 @@ FAKE_COMMIT=c000002 FAKE_RESTART_NOOP=1 run --yes
 expect "old build answers: exit 3" '[ $RC -eq 3 ] && [[ "$OUT" == *"isn'"'"'t serving c000002 on the host"* ]]'
 
 # --- A failure once the switch has begun is never exit 1, which says
-# nothing switched (cutover.sh restores the old document on it): the
+# nothing switched, so a caller would act on the wrong state: the
 # restart command failing is exit 5, state unknown.
 fresh
 FAKE_RESTART_RC=1 run --yes

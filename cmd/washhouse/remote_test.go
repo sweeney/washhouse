@@ -31,7 +31,7 @@ func newConfigService(t *testing.T) *configService {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs := &configService{doc: string(b), code: http.StatusOK, namespace: "washhouse"}
+	cs := &configService{doc: string(b), code: http.StatusOK, namespace: "washhouse_behaviour"}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /oauth/token", func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()

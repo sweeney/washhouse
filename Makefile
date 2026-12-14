@@ -16,7 +16,6 @@ test-tools:
 	shellcheck -S warning scripts/make-fixture.sh scripts/make_fixture_test.sh
 	deploy/bootstrap_test.sh
 	deploy/deploy_test.sh
-	deploy/cutover_test.sh
 	shellcheck -S warning deploy/*.sh
 
 lint:

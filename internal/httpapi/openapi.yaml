@@ -160,7 +160,7 @@ paths:
       tags: [service]
       summary: The behaviour document washhouse is running, its tuning, and when it was applied.
       description: |
-        `behaviour` is the config service's `washhouse` namespace as last
+        `behaviour` is the config service's behaviour namespace as last
         applied: the cylinders and their probes, the meter, the room sensor,
         what makes a bath or a shower, and when hot water is low. `tuning`
         is every value in code the service judges with, by package, so

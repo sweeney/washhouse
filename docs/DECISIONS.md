@@ -324,3 +324,15 @@ PLAN.md):
 - The engine is wiring; each tracker is its own type with its own tests.
 - Names say what things are: drip, heat loss, room, cylinder. The wire's
   names don't change.
+
+### 14 Dec: a new shape is a new namespace
+
+The slim behaviour document and the build that reads it each refuse the
+other's partner. Writing it over `washhouse` would tie the namespace
+write and the deploy together, with the old document saved by hand for
+a rollback. In a new namespace (`washhouse_behaviour`, the name
+statehouse's `statehouse_behaviour` follows) both documents live at
+once: the release's config names which one it reads, the new build
+checks the new one before the switch, and a rollback takes the name
+back with the build. The owner chose it after the review of #40 asked
+what tested the write-then-deploy sequence.

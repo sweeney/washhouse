@@ -37,7 +37,7 @@ config service, and writes its history to Influx.
 | `internal/httpapi` | The HTTP API and its spec (`openapi.yaml`), which a test checks against every response over every fixture. |
 | `deploy/` | Setting up the host and deploying to it (below); the unit, `washhouse.service`. |
 | `deploy/config.example.yaml` | The service's local config: the broker, HTTP, the topics, where the behaviour document is (the config service, read with identity client credentials), the site, and Influx. |
-| `testdata/behaviour.example.json` | The behaviour document (the cylinders and their probes, the meter, the room sensor, what makes a bath or a shower, when hot water is low) with the values the tests and fixtures run with: the shape of the `washhouse` namespace. |
+| `testdata/behaviour.example.json` | The behaviour document (the cylinders and their probes, the meter, the room sensor, what makes a bath or a shower, when hot water is low) with the values the tests and fixtures run with: the shape of the `washhouse_behaviour` namespace. |
 
 ## Development
 
@@ -230,9 +230,6 @@ deploy/bootstrap.sh           # set it up (sudo on the host asks for your passwo
 deploy/deploy.sh --check      # build HEAD; the new build checks the host's config
 deploy/deploy.sh              # deploy HEAD
 deploy/deploy.sh --rollback   # back to the build before
-deploy/cutover.sh --check DOC # a new behaviour document and the build that needs it
-deploy/cutover.sh DOC         # write DOC to the namespace and deploy, back to back
-deploy/cutover.sh --rollback  # the saved document back, then deploy.sh --rollback
 ```
 
 A release is a build and its config together: `deploy.sh` carries
@@ -265,26 +262,23 @@ host's `/healthz` and the public URL's (`http.public_url`) must both show
 the new commit. Three releases are kept, and each `--rollback` steps one
 further back.
 
-When a new build and a new behaviour document each refuse the other's
-partner, `cutover.sh` changes both at once. The build at HEAD checks the
-document first; the live document is saved under
-`~/washhouse-recordings/namespace/`; it waits until no draw runs (a
-restart cuts one); then it writes the document, reads it back and runs
-`deploy.sh`. If the deploy fails, `deploy.sh`'s exit decides the way
-back: before the switch (1), the saved document goes back; switched but
-not serving (3), the saved document goes back, then `deploy.sh
---rollback`; serving on the host with only the public route failing
-(4), nothing is undone; a failure once the switch has begun (5) leaves
-what runs unknown, so nothing is undone and it says what to look at.
+A behaviour document whose shape changes goes in a new namespace, not
+over the old one: the namespace's name is in the config each release
+carries, so the old release keeps reading the old namespace, the new
+build checks the new one on the host before the switch, and
+`--rollback` takes the name back with the build. `deploy.sh` exits 1
+when nothing switched, 3 when it switched but the release isn't
+serving, 4 when only the public URL fails, and 5 when something failed
+after the switch began.
 
 Before the first deploy, washhouse needs an identity client (client
-credentials), the `washhouse` namespace holding the behaviour document
+credentials), the namespace `remote_config.namespace` names
+(`washhouse_behaviour`) holding the behaviour document
 (check it first with `washhouse -check-behaviour FILE`) and readable by
 that client, and a route from `http.public_url` to `http.listen`.
 
-Tests: `deploy/bootstrap_test.sh`, `deploy/deploy_test.sh` and
-`deploy/cutover_test.sh` (in `make check`) run the scripts against stubs,
-a fake host and a fake config service.
+Tests: `deploy/bootstrap_test.sh` and `deploy/deploy_test.sh` (in
+`make check`) run both scripts against stubs and a fake host.
 
 The tools tests need `python3`, `mosquitto`, `mosquitto_sub`/`mosquitto_pub`
 and `shellcheck`. Conventions for changes are in [`CLAUDE.md`](CLAUDE.md).

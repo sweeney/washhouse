@@ -28,20 +28,25 @@ by the local agent:
    the new build's `/api/v1/model` `tuning` keeps the old namespace's key
    names (`ua_*`, `creep_*`, `draw_settle_s`, with durations in seconds),
    so it compares key by key.
-2. **Live shadow.** Run the new build locally against the real broker,
-   publishing under `test/water/hot`, for a day. Its messages should
-   match the running service's on `water/hot`, apart from the base topic
-   and what is tied to start time (the loss fit restarts from its
-   starting value).
-3. `deploy/cutover.sh --check slim.json`: the build at HEAD checks the
-   slim document, and it shows what it would do.
-4. `deploy/cutover.sh slim.json` does the rest in order: saves the live
-   document, waits until no draw runs (a restart cuts one), writes the
-   slim document, reads it back, and deploys at once (the old build
-   refuses the slim document if it restarts in between). A failed deploy
-   is undone by what `deploy.sh`'s exit says (README, Deploy).
-5. **Rollback** later: `deploy/cutover.sh --rollback` restores the saved
-   document, then runs `deploy/deploy.sh --rollback`, in that order.
+2. **The new namespace.** The slim document goes in a new namespace,
+   `washhouse_behaviour` (read `user`, write `admin`, as `washhouse`),
+   written and checked (`washhouse -check-behaviour`) ahead of time;
+   the old build keeps reading `washhouse`.
+3. **Live shadow.** Run the new build locally against the real broker,
+   reading `washhouse_behaviour` and publishing under `test/water/hot`,
+   for a day. Its messages should match the running service's on
+   `water/hot`, apart from the base topic and what is tied to start time
+   (the loss fit restarts from its starting value).
+4. Merge, then point `deploy/config.local.yaml`'s
+   `remote_config.namespace` at `washhouse_behaviour`.
+5. `deploy/deploy.sh --check`: the new build checks the new namespace on
+   the host, as `washhouse`, and switches nothing.
+6. `deploy/deploy.sh` while no draw is running (`active_draw` null on
+   `water/hot/state`), since a restart cuts a draw.
+7. **Rollback** is `deploy/deploy.sh --rollback`: the release before
+   carries the config that names `washhouse`, which is left as it is.
+   Delete `washhouse` once a rollback past this release is no longer
+   wanted.
 
 Tell statehouse and tanktemp the date: consumers see a restart.
 

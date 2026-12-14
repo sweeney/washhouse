@@ -85,7 +85,7 @@ func TestCheckConfig(t *testing.T) {
 	}
 	for _, want := range []string{": ok: 2 tanks (hot_water_cylinder_left, hot_water_cylinder_right), meter hot_water_meter",
 		"reading water/hot/tanktemp and energy/boiler/sensor", "publishing to water/hot on tcp://broker.example:1883",
-		"behaviour from washhouse on " + cs.URL, "history to washhouse on http://localhost:8086 as site home"} {
+		"behaviour from washhouse_behaviour on " + cs.URL, "history to washhouse on http://localhost:8086 as site home"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("%q isn't in %q", want, out.String())
 		}

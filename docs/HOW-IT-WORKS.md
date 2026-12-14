@@ -25,7 +25,7 @@ with.
   programmer asks for, not what the stats or valves do.
 - **One room sensor** beside the cylinders, for heat loss.
 
-The behaviour document (the `washhouse` config namespace) describes this
+The behaviour document (the `washhouse_behaviour` config namespace) describes this
 house: the cylinders and their probes, the cylinder shape, the meter's id,
 the cold feed's temperature, what makes a bath or a shower, and when hot
 water is low. Everything else is in code.

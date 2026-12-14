@@ -25,7 +25,7 @@ http:
 # and refuses to start without it.
 remote_config:
   base_url: https://config.example
-  namespace: washhouse
+  namespace: washhouse_behaviour
 # The client washhouse reads the namespace as (client credentials).
 identity:
   base_url: https://id.example
