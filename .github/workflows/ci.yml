@@ -40,6 +40,19 @@ jobs:
       - name: test
         run: go test -race -cover ./...
 
+  # The fixtures' outputs must be the same bytes on every CPU: arm64 may
+  # fuse a*b+c into one rounding where amd64 doesn't, and a value on a
+  # rounding boundary then publishes differently (the go job checks amd64).
+  baseline-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: baseline on arm64
+        run: go test -count=1 -run 'TestBaseline|TestMixCSameOnEveryArch' ./cmd/washreplay ./internal/httpapi ./internal/draw
+
   tools:
     runs-on: ubuntu-latest
     steps:
