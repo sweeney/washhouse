@@ -47,7 +47,8 @@ Tell statehouse and tanktemp the date: consumers see a restart.
 
 After the deploy, `/api/v1/model`'s tuning keys can take the code's names
 (heat loss, drip, cylinder, room, drawing hold). Nothing reads them yet;
-it is an OpenAPI change, reviewed.
+it is an OpenAPI change, reviewed. With it, the README gains a table from
+each tuning key to its meaning.
 
 ## Open follow-ups
 
