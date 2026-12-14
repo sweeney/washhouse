@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sweeney/washhouse/internal/cylinder"
+	"github.com/sweeney/washhouse/internal/draw"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/profile"
 )
@@ -111,6 +112,24 @@ func (fc Config) check() error {
 				add(pat("role"), "%q must be inlet, outlet, return or bulk", p.Role)
 			}
 			atLeast0(pat("height_mm"), p.HeightMM)
+		}
+		for _, g := range draw.Gaps() {
+			lo, hi := slices.Index(pos, g.Low), slices.Index(pos, g.High)
+			for _, x := range []struct {
+				pos string
+				j   int
+			}{{g.Low, lo}, {g.High, hi}} {
+				if x.j < 0 {
+					add(at("probes"), "no %q probe: the cold-layer check reads every tank's %s and %s probes", x.pos, g.Low, g.High)
+				}
+			}
+			if lo >= 0 && hi >= 0 {
+				l, h := t.Probes[lo].HeightMM, t.Probes[hi].HeightMM
+				if l > 0 && h > 0 && !(l < h) {
+					add(fmt.Sprintf("tanks[%d].probes[%d].height_mm", i, lo),
+						"%q (%v mm) must be below %q (%v mm): they are the cold-layer check's gap probes", g.Low, l, g.High, h)
+				}
+			}
 		}
 	}
 	if len(fc.Tanks) > 0 && math.Abs(sum-1) > 1e-9 {

@@ -95,6 +95,8 @@ func TestARefusedValueNamesItsKey(t *testing.T) {
 		{"tanks[0].probes[1].height_mm", -1, ""},
 		{"tanks[0].probes[1].position", "", ""},
 		{"tanks[0].probes[1].position", "bottom", ""},
+		{"tanks[0].probes[1].position", "a", "tanks[0].probes: no \"lower\" probe"},
+		{"tanks[0].probes[1].height_mm", 1000, ""},
 	} {
 		want := tc.want
 		if want == "" {

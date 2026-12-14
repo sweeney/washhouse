@@ -28,7 +28,7 @@ config service, and writes its history to Influx.
 | `docs/WIRE.md` | **Normative:** the MQTT contract washhouse publishes (state, tanks, events, status). v1, frozen. |
 | `docs/HOT-WATER-SYSTEM.md` | The cylinders, probes, plumbing and dynamics: what was measured, said, inferred or guessed. |
 | `docs/washhouse-explainer.html` | Open in a browser. The original design sketch: a simulated day (fictional times) through the engine as planned. `docs/HOW-IT-WORKS.md` is the service as built. |
-| `tools/` | Live-data tools used before washhouse exists: a recorder, a smoke test for tanktemp and boiler-sensor, and a meter audit. See [`tools/README.md`](tools/README.md). |
+| `tools/` | Live-data tools, all read-only: a recorder, a smoke test for tanktemp and boiler-sensor, a meter audit, a live page, and `wirediff`, which compares two runs' published messages. See [`tools/README.md`](tools/README.md). |
 | `meter/` | The hot-water meter's datasheet and photos. |
 | `internal/` | The pure core: decoders, the meter consumer, the cylinder model, thermal tracking, draw attribution, `engine`, which wires them into the system's state and events, and `publish`, which turns those into the wire messages of `common/wire/washhouse` (in `sweeney/common`; its goldens pin WIRE.md). The decoders for washhouse's inputs are `common/wire/tanktemp` and `common/wire/boiler`. |
 | `cmd/washreplay` | Replays recordings through the engine and prints its events and states. |
@@ -37,7 +37,7 @@ config service, and writes its history to Influx.
 | `internal/httpapi` | The HTTP API and its spec (`openapi.yaml`), which a test checks against every response over every fixture. |
 | `deploy/` | Setting up the host and deploying to it (below); the unit, `washhouse.service`. |
 | `deploy/config.example.yaml` | The service's local config: the broker, HTTP, the topics, where the behaviour document is (the config service, read with identity client credentials), the site, and Influx. |
-| `testdata/behaviour.example.json` | The behaviour document (the cylinders and their probes, the meter, the room sensor, what makes a bath or a shower, when hot water is low) with the plan's values: the shape of the `washhouse` namespace. |
+| `testdata/behaviour.example.json` | The behaviour document (the cylinders and their probes, the meter, the room sensor, what makes a bath or a shower, when hot water is low) with the values the tests and fixtures run with: the shape of the `washhouse` namespace. |
 
 ## Development
 
