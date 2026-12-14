@@ -242,13 +242,11 @@ func Attribute(cfg settings, d meter.Draw, w Window) Attribution {
 			sum += litres[k]
 		}
 		if sum > 0 {
-			out := 0.0
 			shares = make([]float64, len(a.Tanks))
 			for k := range a.Tanks {
 				shares[k] = litres[k] / sum
-				out += shares[k] * *a.Tanks[k].PeakUsedC
 			}
-			a.OutletC = ptr(out)
+			a.OutletC = ptr(mixC(shares, a.Tanks))
 		} else {
 			reasons.add(ReasonNoLoss)
 		}
@@ -293,11 +291,7 @@ func Attribute(cfg settings, d meter.Draw, w Window) Attribution {
 	withheld := a.MaskedByReheat || reasons[ReasonHWUnknown]
 	switch {
 	case withheld && !missing:
-		out := 0.0
-		for k := range a.Tanks {
-			out += cfg.OutletSplit[k] * *a.Tanks[k].PeakUsedC
-		}
-		a.OutletC = ptr(out)
+		a.OutletC = ptr(mixC(cfg.OutletSplit, a.Tanks))
 	case shares != nil:
 		for k := range a.Tanks {
 			a.Tanks[k].Share = ptr(shares[k])
@@ -462,6 +456,18 @@ func firstFrom(ss []tank.Sweep, t time.Time, gap time.Duration) *tank.Sweep {
 		return &ss[i]
 	}
 	return nil
+}
+
+// mixC is the tanks' outlet temperatures (PeakUsedC, all known) weighted
+// by w. Each product is rounded before it is added (the float64
+// conversion stops Go fusing them into one multiply-add on arm64), so the
+// result is the same on every CPU and the published value with it.
+func mixC(w []float64, tanks []TankAttribution) float64 {
+	out := 0.0
+	for k := range tanks {
+		out += float64(w[k] * *tanks[k].PeakUsedC)
+	}
+	return out
 }
 
 // outletPeak is the highest outlet reading in sweeps from from to to.
