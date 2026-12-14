@@ -67,11 +67,17 @@ with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(f"auth {method} {url}\n")
 assert url == "https://config.example/api/v1/config/washhouse", url
 ns = os.environ["FAKE_NS"]
+put_seen = os.path.join(os.path.dirname(ns), "put-seen")
 if method == "GET":
+    # FAKE_GET_FAIL_AFTER_PUT: the first read after the first write fails.
+    if os.environ.get("FAKE_GET_FAIL_AFTER_PUT") and os.path.exists(put_seen) and not os.path.exists(put_seen + ".failed"):
+        open(put_seen + ".failed", "w").close()
+        print("network error talking to " + url, file=sys.stderr); sys.exit(1)
     print(open(ns).read())
 elif method == "PUT":
     if os.environ.get("FAKE_PUT_FAIL"):
         print("  HTTP 403  PUT " + url, file=sys.stderr); sys.exit(1)
+    open(put_seen, "w").close()
     if not os.environ.get("FAKE_PUT_LOST"):
         open(ns, "w").write(data)
     print('{"changed": true}')
@@ -87,9 +93,9 @@ remote_config:
   base_url: https://config.example
   namespace: washhouse
 EOF
-echo '{"version": "old", "outlet_split": 0.6}' >"$WORK/old.json"
-echo '{"version": "slim"}' >"$WORK/slim.json"
-echo '{"version": "bad"}' >"$WORK/bad.json"
+echo '{"version": "old", "outlet_split": 0.6, "tanks": []}' >"$WORK/old.json"
+echo '{"version": "slim", "tanks": []}' >"$WORK/slim.json"
+echo '{"version": "bad", "tanks": []}' >"$WORK/bad.json"
 
 fresh() {
     REPO="$WORK/repo-$RANDOM"
@@ -103,7 +109,7 @@ fresh() {
     : >"$FAKE_LOG"
     export SWEENET_AUTH="$STUBS/auth.py" CUTOVER_DEPLOY="$STUBS/deploy" CUTOVER_SAVE_DIR="$FAKE_HOME/saved"
     export WASHHOUSE_BROKER=broker.example
-    unset FAKE_DIRTY FAKE_UNPUSHED FAKE_DRAWS FAKE_NO_STATE FAKE_DEPLOY_RC FAKE_ROLLBACK_RC FAKE_PUT_FAIL FAKE_PUT_LOST DRAW_WAIT || true
+    unset FAKE_GET_FAIL_AFTER_PUT FAKE_DIRTY FAKE_UNPUSHED FAKE_DRAWS FAKE_NO_STATE FAKE_DEPLOY_RC FAKE_ROLLBACK_RC FAKE_PUT_FAIL FAKE_PUT_LOST DRAW_WAIT || true
 }
 run() { set +e; OUT=$(PATH="$STUBS:$PATH" bash "$REPO/deploy/cutover.sh" "$@" 2>&1 <"${STDIN:-/dev/null}"); RC=$?; set -e; }
 # same A B: the two JSON files hold the same document.
@@ -115,7 +121,7 @@ rolled_back() { grep -q "^deploy --rollback" "$FAKE_LOG"; }
 
 pass=0 fail=0
 ok() { pass=$((pass + 1)); }
-bad() { fail=$((fail + 1)); echo "FAIL: $1"; printf '%s\n' "$OUT" | sed 's/^/    /'; }
+bad() { fail=$((fail + 1)); echo "FAIL: $1 (RC=$RC)"; printf '%s\n' "$OUT" | sed 's/^/    /'; }
 expect() { if eval "$2"; then ok; else bad "$1"; fi; }
 
 # --- --check: reads, writes nothing, saves nothing, deploys nothing.
@@ -188,6 +194,20 @@ fresh
 FAKE_PUT_LOST=1 run --yes "$WORK/slim.json"
 expect "write lost: exit 1, nothing deployed" '[ $RC -eq 1 ] && [[ "$OUT" == *"doesn'"'"'t read back as written"* ]] && ! deployed && same "$FAKE_NS" "$WORK/old.json"'
 
+fresh
+FAKE_GET_FAIL_AFTER_PUT=1 run --yes "$WORK/slim.json"
+expect "read-back fails: the old document back, nothing deployed" '[ $RC -eq 1 ] && ! deployed && same "$FAKE_NS" "$WORK/old.json" && [ "$(puts)" = 2 ]'
+expect "read-back fails: says the write may have happened" '[[ "$OUT" == *"can'"'"'t read washhouse back after writing it"* ]]'
+
+# --- A live namespace that isn't a behaviour document (a wrapper, say)
+# is never saved as one.
+fresh
+echo '{"data": {"tanks": []}}' >"$FAKE_NS"
+run --yes "$WORK/slim.json"
+expect "not a document: refused, nothing written" '[ $RC -eq 1 ] && [[ "$OUT" == *"isn'"'"'t a behaviour document"* ]] && [ "$(puts)" = 0 ] && ! deployed && [ ! -e "$CUTOVER_SAVE_DIR" ]'
+run --check "$WORK/slim.json"
+expect "not a document: --check says so" '[ $RC -eq 1 ] && [[ "$OUT" == *"isn'"'"'t a behaviour document"* ]]'
+
 # --- deploy.sh's exit decides the way back.
 fresh
 FAKE_DEPLOY_RC=1 run --yes "$WORK/slim.json"
@@ -202,9 +222,11 @@ expect "deploy 3, rollback fails: says what's left" '[ $RC -eq 1 ] && [[ "$OUT" 
 fresh
 FAKE_DEPLOY_RC=4 run --yes "$WORK/slim.json"
 expect "deploy 4: the route; nothing undone" '[ $RC -eq 4 ] && same "$FAKE_NS" "$WORK/slim.json" && ! rolled_back && [[ "$OUT" == *"the route, not the build"* ]]'
+for rc in 5 255; do
 fresh
-FAKE_DEPLOY_RC=255 run --yes "$WORK/slim.json"
-expect "deploy 255: nothing undone, both ways back named" '[ $RC -eq 1 ] && same "$FAKE_NS" "$WORK/slim.json" && ! rolled_back && [[ "$OUT" == *"cutover.sh --restore"* ]] && [[ "$OUT" == *"cutover.sh --rollback"* ]]'
+FAKE_DEPLOY_RC=$rc run --yes "$WORK/slim.json"
+expect "deploy $rc: nothing undone, both ways back named" '[ $RC -eq 1 ] && same "$FAKE_NS" "$WORK/slim.json" && ! rolled_back && [[ "$OUT" == *"cutover.sh --restore"* ]] && [[ "$OUT" == *"cutover.sh --rollback"* ]]'
+done
 
 # --- --restore and --rollback, after a cutover.
 fresh
@@ -219,6 +241,10 @@ expect "rollback: the old document, then the rollback" '[ $RC -eq 0 ] && same "$
 fresh
 run --rollback --yes
 expect "rollback: nothing saved" '[ $RC -eq 1 ] && [[ "$OUT" == *"nothing saved at"* ]] && [ "$(puts)" = 0 ] && ! rolled_back'
+mkdir -p "$CUTOVER_SAVE_DIR"
+echo '{"data": 1}' >"$CUTOVER_SAVE_DIR/latest.json"
+run --restore --yes
+expect "restore: a saved file that isn't a document" '[ $RC -eq 1 ] && [[ "$OUT" == *"isn'"'"'t a behaviour document"* ]] && [ "$(puts)" = 0 ]'
 run --restore "$WORK/slim.json"
 expect "restore takes no document" '[ $RC -eq 1 ] && [[ "$OUT" == *"take no document"* ]]'
 

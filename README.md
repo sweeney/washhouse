@@ -274,7 +274,8 @@ restart cuts one); then it writes the document, reads it back and runs
 back: before the switch (1), the saved document goes back; switched but
 not serving (3), the saved document goes back, then `deploy.sh
 --rollback`; serving on the host with only the public route failing
-(4), nothing is undone.
+(4), nothing is undone; a failure once the switch has begun (5) leaves
+what runs unknown, so nothing is undone and it says what to look at.
 
 Before the first deploy, washhouse needs an identity client (client
 credentials), the `washhouse` namespace holding the behaviour document

@@ -26,8 +26,9 @@
 #      back: 1, nothing switched, so the saved document is written back;
 #      3, switched but not serving, so the saved document goes back, then
 #      deploy.sh --rollback; 4, the new build serves on the host and only
-#      the public route fails, so nothing is undone. Anything else is not
-#      guessed at: it stops and says what to look at.
+#      the public route fails, so nothing is undone. Anything else (5, a
+#      failure after the switch began, or a code deploy.sh never gives)
+#      is not guessed at: it stops and says what to look at.
 #
 # The prompt comes before the wait for no draw, so nothing waits on a
 # person between the check and the write.
@@ -103,15 +104,22 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/cutover.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 
 # ns_get FILE: the live document into FILE. ns_put FILE: FILE becomes
-# the live document, read back to check it is.
-ns_get() { python3 "$AUTH" call "$NS_URL" >"$1" 2>"$T/err" || die "can't read $NS: $(cat "$T/err")"; }
+# the live document, read back to check it is; any failure returns 1,
+# never exits, so its caller can put the saved document back.
+ns_get() { python3 "$AUTH" call "$NS_URL" >"$1" 2>"$T/err"; }
+# is_doc FILE: FILE is a behaviour document, of either shape (an object
+# with tanks), not an error or a wrapper around one.
+is_doc() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(not (isinstance(d, dict) and isinstance(d.get("tanks"), list)))' "$1" 2>/dev/null; }
 same() { python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))' "$1" "$2"; }
 ns_put() {
     python3 "$AUTH" call -X PUT -d "$(cat "$1")" "$NS_URL" >/dev/null 2>"$T/err" || {
         echo "  ✗ the write failed: $(cat "$T/err")" >&2
         return 1
     }
-    ns_get "$T/readback"
+    ns_get "$T/readback" || {
+        echo "  ✗ can't read $NS back after writing it: $(cat "$T/err")" >&2
+        return 1
+    }
     same "$1" "$T/readback" || { echo "  ✗ $NS doesn't read back as written" >&2; return 1; }
 }
 
@@ -137,6 +145,7 @@ restore() {
 # ---------------------------------------------------------------------------
 if [ -n "$RESTORE" ]; then
     [ -s "$SAVE_DIR/latest.json" ] || die "nothing saved at $SAVE_DIR/latest.json"
+    is_doc "$SAVE_DIR/latest.json" || die "$SAVE_DIR/latest.json isn't a behaviour document; nothing written"
     if [ -z "$ROLLBACK" ]; then
         confirm "Write $SAVE_DIR/latest.json back to $NS?"
         restore || exit 1
@@ -167,7 +176,8 @@ printf '%s\n' "$out" | sed 's/^/  /'
 [ "$rc" -eq 0 ] || die "the build at HEAD refuses $DOC; nothing written"
 
 echo "=== $NS now ==="
-ns_get "$T/live"
+ns_get "$T/live" || die "can't read $NS: $(cat "$T/err")"
+is_doc "$T/live" || die "what $NS returned isn't a behaviour document (an object with tanks); nothing saved or written"
 WRITE=1
 if same "$T/live" "$DOC"; then
     WRITE=""
