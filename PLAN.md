@@ -32,11 +32,15 @@ by the local agent:
    `washhouse_behaviour` (read `user`, write `admin`, as `washhouse`),
    written and checked (`washhouse -check-behaviour`) ahead of time;
    the old build keeps reading `washhouse`.
-3. **Live shadow.** Run the new build locally against the real broker,
-   reading `washhouse_behaviour` and publishing under `test/water/hot`,
-   for a day. Its messages should match the running service's on
-   `water/hot`, apart from the base topic and what is tied to start time
-   (the loss fit restarts from its starting value).
+3. **Live shadow.** Run the new build as a second process against the
+   real broker, reading `washhouse_behaviour` and publishing under
+   `test/water/hot`, for a day. Its messages should match the running
+   service's on `water/hot`, apart from the base topic and what is tied
+   to start time: the loss fit (`ua_w_per_k`) and the outlet probe's
+   correction both restart from their starting values, so `top_c` and
+   what follows from it (`stored_kwh`, `usable_l40`) differ until the
+   shadow has learned from draws, and `state` and `power_kw` wait for a
+   few minutes of history.
 4. Merge, then point `deploy/config.local.yaml`'s
    `remote_config.namespace` at `washhouse_behaviour`.
 5. `deploy/deploy.sh --check`: the new build checks the new namespace on
