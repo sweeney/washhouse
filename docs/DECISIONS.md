@@ -336,3 +336,17 @@ once: the release's config names which one it reads, the new build
 checks the new one before the switch, and a rollback takes the name
 back with the build. The owner chose it after the review of #40 asked
 what tested the write-then-deploy sequence.
+
+### 16 Dec: deployed after a day's shadow
+
+Before the deploy, every tuning value in code equalled the live
+namespace's (durations to the second). The new build then ran beside the
+old for 23½ hours, reading `washhouse_behaviour` and publishing under
+`test/water/hot`, on the deploy host as a second process (the owner's
+choice: always on, beside the broker). Over 18 draws (327 litres: taps,
+showers, a bath) all 222 events matched field for field. In 11,464
+paired state and tank messages, only what restarts with the service
+differed: the loss fit, the outlet probe's learned under-read (up to
+1 °C on one tank's `top_c`, about 2 L of usable water), state for its
+first minutes, and the litres counted since start. Deployed 16 Dec
+15:27Z with no draw running; the restart took a second.
