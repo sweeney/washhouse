@@ -309,8 +309,8 @@ the log shows every caller's tokens name washhouse, enforce it.
 
 ## The simplification (13 Dec)
 
-The owner's decisions, from the simplification plan (its deploy is in
-PLAN.md):
+The owner's decisions, from the simplification plan (deployed 16 Dec,
+below):
 
 - The behaviour document holds the house's facts and the owner's
   choices; algorithm tuning is in code, as named values beside the logic

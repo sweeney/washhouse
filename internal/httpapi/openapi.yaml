@@ -42,7 +42,7 @@ paths:
         running behaviour was applied, the Influx writer's counts
         (null when it is off; a failure doesn't degrade the status), and
         each cylinder (`tanks`): its probes, its fault and when it was lost.
-        Degraded while a cylinder is lost (blind for tank_fault_after),
+        Degraded while a cylinder is lost (blind for 5 minutes),
         naming it, since when, and why.
       security: []
       responses:
@@ -255,7 +255,9 @@ components:
       enum: [hw, ch, null]
     Kind:
       type: string
-      enum: [tap, shower, bath]
+      description: >-
+        Open (docs/WIRE.md, Conventions): tap, shower or bath today; treat
+        a value you don't know as unknown.
     State:
       type: object
       additionalProperties: false
@@ -308,9 +310,8 @@ components:
           description: >-
             What the system as a whole is doing, by precedence: drawing
             while active_draw is set; heating while any tank's judgement is
-            heating; cold while every tank is cooling within cold_on_k of
-            the boiler room, smoothed over cold_ambient_tau (with
-            hysteresis); cooling while every tank is known and cooling;
+            heating; cold while every tank is cooling within 3 K of the
+            boiler room, smoothed over 12 hours (clearing above 5 K); cooling while every tank is known and cooling;
             else unknown (docs/WIRE.md, System state).
         state_since:
           description: >-
@@ -591,10 +592,12 @@ components:
           type: boolean
         reasons:
           type: array
+          description: >-
+            Open (docs/WIRE.md, Conventions): today hw_on, tank_gained,
+            hw_unknown, small, thermocline_gap, gap_unread, interrupted,
+            shares_early, no_loss and tank_missing; ignore one you don't know.
           items:
             type: string
-            enum: [hw_on, tank_gained, hw_unknown, small, thermocline_gap, gap_unread, interrupted, shares_early,
-              no_loss, tank_missing]
         masked_by_reheat:
           type: boolean
     TankShare:
@@ -619,7 +622,7 @@ components:
       required: [behaviour, tuning, applied_at]
       properties:
         behaviour:
-          description: The behaviour document as decoded (testdata/behaviour.example.json).
+          description: The behaviour document as fetched, compacted (testdata/behaviour.example.json).
           type: object
           additionalProperties: false
           required: [room_temperature_topic, meter_device_id, cold_feed_c, low_hot_water_litres, low_hot_water_clear_margin_litres, cylinder, draw_kinds, tanks]
