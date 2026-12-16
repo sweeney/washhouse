@@ -18,46 +18,19 @@ with the measurements and who asked, is
   and tanktemp sessions before merging.
 - Decisions about the house go to the owner.
 
-## Next: the simplification's deploy
+## Next
 
-The simplification (slim behaviour document, tuning in code, no reload,
-the engine split, renames) is built on one branch and deploys once, run
-by the local agent:
+The simplification is deployed (DECISIONS.md, 16 Dec). What it leaves:
 
-1. Diff the live namespace against the coded tuning values one last time:
-   the new build's `/api/v1/model` `tuning` keeps the old namespace's key
-   names (`ua_*`, `creep_*`, `draw_settle_s`, with durations in seconds),
-   so it compares key by key.
-2. **The new namespace.** The slim document goes in a new namespace,
-   `washhouse_behaviour` (read `user`, write `admin`, as `washhouse`),
-   written and checked (`washhouse -check-behaviour`) ahead of time;
-   the old build keeps reading `washhouse`.
-3. **Live shadow.** Run the new build as a second process against the
-   real broker, reading `washhouse_behaviour` and publishing under
-   `test/water/hot`, for a day. Its messages should match the running
-   service's on `water/hot`, apart from the base topic and what is tied
-   to start time: the loss fit (`ua_w_per_k`) and the outlet probe's
-   correction both restart from their starting values, so `top_c` and
-   what follows from it (`stored_kwh`, `usable_l40`) differ until the
-   shadow has learned from draws, and `state` and `power_kw` wait for a
-   few minutes of history.
-4. Merge, then point `deploy/config.local.yaml`'s
-   `remote_config.namespace` at `washhouse_behaviour`.
-5. `deploy/deploy.sh --check`: the new build checks the new namespace on
-   the host, as `washhouse`, and switches nothing.
-6. `deploy/deploy.sh` while no draw is running (`active_draw` null on
-   `water/hot/state`), since a restart cuts a draw.
-7. **Rollback** is `deploy/deploy.sh --rollback`: the release before
-   carries the config that names `washhouse`, which is left as it is.
-   Delete `washhouse` once a rollback past this release is no longer
-   wanted.
-
-Tell statehouse and tanktemp the date: consumers see a restart.
-
-After the deploy, `/api/v1/model`'s tuning keys can take the code's names
-(heat loss, drip, cylinder, room, drawing hold). Nothing reads them yet;
-it is an OpenAPI change, reviewed. With it, the README gains a table from
-each tuning key to its meaning.
+- **The old namespace.** `washhouse` stays while a rollback past the
+  release that reads `washhouse_behaviour` might be wanted
+  (`deploy/deploy.sh --rollback` takes the old name back with the old
+  build); delete it when the owner says.
+- **The tuning keys' names.** `/api/v1/model`'s `tuning` keeps the old
+  namespace's key names (`ua_*`, `creep_*`, `draw_settle_s`); they can
+  take the code's names (heat loss, drip, cylinder, room, drawing hold).
+  Nothing reads them yet; it is an OpenAPI change, reviewed. With it, the
+  README gains a table from each tuning key to its meaning.
 
 ## Open follow-ups
 
@@ -125,7 +98,9 @@ each tuning key to its meaning.
   spectral on the OpenAPI; CI runs the same.
 - Every fixture's output is pinned by SHA-256 (README, Development): a
   refactoring leaves it identical.
-- Before a deploy that changes behaviour, a live shadow: run locally
-  against the real broker under `test/water/hot` for a day; every draw
+- Before a deploy that changes behaviour, a live shadow: the new build
+  as a second process against the real broker, publishing under
+  `test/water/hot` for a day, with every input recorded beside both
+  outputs so a difference can be replayed; every draw
   must match `tools/meter_audit.py` on the same recording, litre for
   litre, and `tools/smoke.sh` must pass throughout.
