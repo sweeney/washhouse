@@ -13,10 +13,10 @@ writes them: `RECEIVE-TIME TOPIC PAYLOAD`, the payload one line of JSON.
   inside a payload, is moved by one whole number of seconds so that the
   slice's start is `2001-01-01T00:00:00Z`. Intervals are exact; times before
   the start (`counting_since`, the prelude's own timestamps) fall on
-  31 Dec 2000. Real dates are gone. The time of day is not hidden: each
-  slice starts on a real whole minute, so the boiler programmer's
-  quarter-hour events keep their real phase (and the timer windows their
-  lengths). The owner accepted that. Times below are offsets from the
+  31 Dec 2000. Real dates and times of day are gone. Each slice starts on
+  a real whole minute, so the boiler programmer's events keep their phase
+  within the quarter hour, and the intervals between them are real. The
+  owner accepted that. Times below are offsets from the
   fixture's start.
 - **Prelude.** The first lines, all stamped `2001-01-01T00:00:00+0000`, are
   each kept topic's last message before the start, in the order they were
@@ -58,7 +58,7 @@ meter_audit's segments (a draw ends after a minute with no litre).
 | `bath-in-reheat` | 27.5 min | 16 KB | 82 L | The 72 L bath during an HW reheat, taps before it |
 | `bath-87` | 37.5 min | 22 KB | 106 L | The 87 L bath (also during that reheat), taps after |
 | `taps-small` | 69.5 min | 22 KB | 9 L | Five 1–4 L tap draws in a CH-only spell |
-| `creep-evening` | 2 h 35 min | 48 KB | 28 L | Creep: lone litres with the reed closed for minutes, among taps |
+| `creep-evening` | 2 h 35 min | 48 KB | 28 L | Drip-like: lone litres with the reed closed for minutes, among taps |
 | `quiet-night` | 7 h 47 min | 55 KB | 0 L | A metered night with no draws |
 | `reheat-morning` | 80 min | 20 KB | 3 L | An HW + CH reheat from HW_ON to HW_OFF |
 | `ch-only-right-reheat` | 64 min | 8 KB | no meter | CH-only spell heating the right tank (probe-only) |
@@ -116,7 +116,7 @@ Overlaps the end of `bath-in-reheat`; the reheat is still on.
 ### taps-small
 
 CH on, HW off until HW_ON at 0:54:00. The 1 L at 0:37:49 held the reed
-closed for about 5.7 min (creep-like); the one at 0:47:29 for about 1.5 min.
+closed for about 5.7 min (drip-like); the one at 0:47:29 for about 1.5 min.
 
 | Start | Litres | Over | Median flow |
 |---|---|---|---|
@@ -132,13 +132,13 @@ Small draws: the probe heat balance reads 3–5× too high here.
 
 HW_OFF at 0:12:01 ends a reheat; CH_OFF at 2:12:02. Lone litres about every
 14 minutes early on, then taps. `last_closed_ms` on each litre's open
-message tells creep from flow:
+message tells a drip from flow:
 
 | Start | Litres | Reed closed (`last_closed_ms` at the open) |
 |---|---|---|
-| 0:10:25.848 | 1 | 23.2 min (creep) |
-| 0:45:18.378 | 1 | 11.0 min (creep) |
-| 1:00:48.378 | 1 | 2.6 min (creep) |
+| 0:10:25.848 | 1 | 23.2 min (drip) |
+| 0:45:18.378 | 1 | 11.0 min (drip) |
+| 1:00:48.378 | 1 | 2.6 min (drip) |
 | 1:14:43.568 | 1 | 2.6 s |
 | 1:29:19.508 | 4 (tap, 4.4 L/min) | last litre 13 s |
 | 1:33:05.988 | 1 | 45 s |
@@ -147,7 +147,7 @@ message tells creep from flow:
 | 2:20:19.858 | 1 | 53 s |
 | 2:24:37.248 | 1 | 3.3 s |
 
-Until sweeney/washhouse#22 the first lone litres were taken for creep. They
+Until sweeney/washhouse#22 the first lone litres were taken for a drip. They
 are irregular (35 and 15.5 min apart, then a lone litre closed only 2.6 s),
 and a long closure is the pointer resting on the magnet after a small draw.
 Expect each to be a one-litre draw, and no continuous flow.
@@ -200,7 +200,7 @@ The night before the right tank's return loop restarted: air left by a refill
 had stopped its gravity circulation, so the right tank lost about 90 W instead
 of the 350–800 W on loop nights (compare `quiet-night`, the night after the
 loop restarted). No litres; the audit's one 1 L "draw" is the retained litre
-from before the start. Expect no draws, and an online UA fit for the right
+from before the start. Expect no draws, and a heat-loss fit for the right
 tank near the left's.
 
 ### right-bus-lost

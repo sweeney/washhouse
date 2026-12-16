@@ -70,8 +70,9 @@ details in any public repo; the owner is strict about PII in committed files.
   loses heat towards the **room**, not the cold feed, so a tank at room
   temperature still gets about 3 °C of correction (the room reading can be
   missing, the cold feed never is); and the correction ramps in over an hour
-  after a draw (`ua_quiet`), while the probe itself falls in minutes, so for
-  most of that hour the corrected top reads low (erring safe).
+  after a draw (60 minutes, `ua_quiet_s` in `/api/v1/model`), while the
+  probe itself falls in minutes, so for most of that hour the corrected top
+  reads low (erring safe).
 - **Accuracy:** the probes are uncalibrated (offset 0), so ±0.5 °C absolute.
   A probe reads 85 °C, or reports parasite power, for a few seconds after it
   is plugged in; that's normal. About 50 single read retries a day happen
@@ -121,9 +122,10 @@ details in any public repo; the owner is strict about PII in committed files.
 > and the loop restarted: 369 W and −5.5 °C that night. The loss came back
 > with a new primary valve in place (§4), which rules out gravity flow
 > through a stuck-open primary: **the secondary return is the cause.** The
-> owner plans to close the return valve for a few days in late November to
-> measure the difference. So the loss is not a constant: washhouse fits UA
-> per tank online.
+> owner closed the return valve on 6 Dec, and has left it shut: since then
+> both tanks fit about 4–5 W/K against the boiler room (DECISIONS.md,
+> "the loss fit is against the boiler room"). So the loss is not a constant: washhouse fits it per tank
+> online.
 
 **Measured, every night since 2026-11-05:**
 - **Left tank standing loss: about 100–160 W**, roughly **3.2–4 W/K** against
@@ -152,7 +154,8 @@ pipework all night.
   primary coil. We think it's less likely, because that would cool the tank
   from the bottom (where the coil is), and the data shows the top and middle
   cooling.
-- **Fixes, in rough order of value** (none done yet):
+- **Fixes, in rough order of value** (isolating the loop done: the return
+  valve shut since 6 Dec):
   - lag the return loop's pipes;
   - fit a non-return valve, or isolate the loop;
   - add a timer-controlled pump so the loop runs only when it's wanted;
@@ -300,8 +303,12 @@ right probe 4 at face value; see the stratification correction in §6.
 > blind to a 15 L draw straight after a shower (the cold layer sat between
 > probes 2 and 3), and useless during a reheat, while the meter counted a
 > 72 L bath during a reheat exactly. Probe dips with zero metered litres were
-> seen at night. The right tank supplies about 75 % of each draw. washhouse
-> uses the probes only to attribute a metered draw and as a cross-check.
+> seen at night. The right tank supplies most of each draw: 0.89 of one
+> draw, the layered shower, once the probes had settled (DECISIONS.md, "the
+> balance sweep"). That draw was while the return loop ran, when the right
+> tank also fed draws through the return fitting, so shares since the
+> valve was shut may differ. washhouse uses the probes only to attribute a
+> metered draw and as a cross-check.
 - **A big draw** (shower, bath, full hot tap): probe 1 on the cold inlet drops
   15–19 °C within about 90 s, and probe 5 on the outlet jumps to the true top
   temperature.
@@ -408,8 +415,10 @@ right probe 4 at face value; see the stratification correction in §6.
 - ~~Gravity loop or open primary (§3)~~ the secondary return, confirmed when
   air stopped it 19–21 Nov.
 - How much does closing the return valve save, and how much longer does the
-  hot tap take to run hot at the loop's far end? (Planned late Nov, timed
-  with the meter's litres.)
+  hot tap take to run hot at the loop's far end? The saving is answered:
+  shut since 6 Dec, the right tank's loss fell from about 15–19 W/K to
+  about 4–5 W/K, like the left's. The wait at the far tap is not yet
+  timed.
 - Is the right tank really an STI 210?
 - Inner diameter and insulation thickness (the vessel model's main guess).
 - ~~Flow rates per outlet~~ measured by the meter (§6).

@@ -27,8 +27,8 @@ before changing behaviour. tanktemp's `docs/WIRE.md` and
   tune, each with a comment saying what it is and why it has that value
   (an unexported `tuning` struct with one `defaultTuning` per package, so
   in-package tests can vary it). What config remains is strictly
-  validated: unknown keys are refused, and numbers that must be integers
-  are checked as integers (yaml.v3 truncates 4.5 to 4).
+  validated: unknown keys are refused, and numbers that must be whole
+  are checked as whole (a decoder may silently truncate 4.5 to 4).
 - **Goldens are the wire contract.** Never edit one to make a test pass; a
   change starts in `docs/WIRE.md`. Key order is pinned. Unknown is `null`,
   never 0.
@@ -42,10 +42,10 @@ before changing behaviour. tanktemp's `docs/WIRE.md` and
 - **Common modules are pinned to tags** in `go.mod`. To try an unreleased
   change in common, use a gitignored `go.work` in this repo, and pin the new
   tag before pushing.
-- **Scripts enforce rollout order** (for example, check new config with the
-  installed build before switching), and follow the owner's script rules:
-  `set -euo pipefail`, idempotent, `--check` first, `--yes` to skip prompts,
-  tested before the owner is asked to run them.
+- **Scripts enforce rollout order** (for example, the new build checks the
+  new config and namespace on the host before the switch), and follow the
+  owner's script rules: `set -euo pipefail`, idempotent, `--check` first,
+  `--yes` to skip prompts, tested before the owner is asked to run them.
 
 ## Privacy (this repo is public)
 

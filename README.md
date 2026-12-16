@@ -1,11 +1,6 @@
 # washhouse
 
-Hot-water state for a house with two stored cylinders. washhouse reads
-[tanktemp](https://github.com/sweeney/tanktemp)'s probe temperatures and
-hot-water meter, and the boiler programmer's HW/CH state, and publishes what a
-person (or statehouse) cares about: how much hot water is left, whether each
-tank is heating or cooling, and every draw, with its litres, flow, kind and
-which tank supplied it.
+Washhouse tells consumers how much hot water is available, the state of the system, and recent system activity. It does this by listening to [tanktemp](https://github.com/sweeney/tanktemp)'s probe temperatures & meter activity, and [boiler-sensor](https://github.com/sweeney/boiler-sensor)'s HW/CH state.
 
 **Status: running.** How it works is
 [`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md), why it works that way is
@@ -102,13 +97,13 @@ ones first.
 
 | Key | What |
 |---|---|
-| `room_temperature_topic` | The boiler-room sensor's topic: statehouse's device topic, which is retained and dated by the sensor's last report. The cylinders' heat loss is learnt against it; `""` means no sensor. A change needs a restart. |
+| `room_temperature_topic` | The boiler-room sensor's topic: statehouse's device topic, which is retained and dated by the sensor's last report. The cylinders' heat loss is learnt against it; `""` means no sensor. |
 | `meter_device_id` | The hot-water meter's `device_id`, as tanktemp reports it; any other meter is refused. |
 | `cold_feed_c` | The mains water's temperature. Stored heat and usable water are counted above it. |
 | `low_hot_water_litres`, `low_hot_water_clear_margin_litres` | `low_hot_water` sets when `usable_l40_low` falls below the first, and clears above the first plus the margin. |
 | `cylinder` | One cylinder's shape (the house's are the same model): `capacity_litres` (rated, full), `inner_diameter_mm`, `dome_depth_mm` (each dished end; a whole number of mm), and heights above the floor it stands on: `water_bottom_height_mm` (the inside of the bottom dome), `cold_inlet_height_mm` and `hot_outlet_height_mm` (the drawable band, inlet below outlet). |
 | `draw_kinds` | What makes a draw a bath (`bath_min_flow_l_per_min` median flow and `bath_min_litres`) or a shower (`shower_min_litres`, `shower_min_duration`, `shower_min_flow_l_per_min`); anything else is a tap. |
-| `tanks[]` | The cylinders, in the order every report lists them. Each: `device_id` (tanktemp's; `[a-z0-9_-]+`, unique, a segment of its topic), `starting_heat_loss_w_per_k` (until the fit learns it), `starting_outlet_underread` (how low the outlet probe reads at rest, as a fraction towards the cold feed, until learnt; in [0, 1)), `nominal_draw_share` (each litre's usual share from this cylinder, used only when a reheat hides the measured split; the tanks' sum to 1), and `probes[]`: `position` (tanktemp's name; unique), `role` (`inlet`, `outlet`, `return` or `bulk`) and `height_mm`. Every tank needs a `lower` and a `middle` probe, which the cold-layer check reads, and every position tanktemp reports, or its sweeps are refused. |
+| `tanks[]` | The cylinders, in the order every report lists them. Each: `device_id` (tanktemp's; `[a-z0-9_-]+`, unique, a segment of its topic), `starting_heat_loss_w_per_k` (until the fit learns it), `starting_outlet_underread` (how low the outlet probe reads at rest, as a fraction towards the cold feed, until learnt; in [0, 1)), `nominal_draw_share` (each litre's usual share from this cylinder, the tanks' summing to 1: when a draw's shares are withheld, during a reheat or with the programmer's HW unknown, it weights the delivered temperature and the heat balance instead; it is never published as a share), and `probes[]`: `position` (tanktemp's name; unique), `role` (`inlet`, `outlet`, `return` or `bulk`) and `height_mm`. Every tank needs a `lower` and a `middle` probe, which the cold-layer check reads, and every position tanktemp reports, or its sweeps are refused. |
 
 ## API
 
@@ -127,7 +122,7 @@ state asked for before the first input. Switch `http.audience` to
 | `GET /api/v1/state` | The system's state: `{base}/state`'s payload, byte for byte (503 before the first input). |
 | `GET /api/v1/tanks/{id}` | One tank: `{base}/tank/{id}`'s payload. |
 | `GET /api/v1/draws` | Recent draws, newest first, each its `draw_ended` and `draw_balanced` events (`balanced` is `null` until it comes); at most 50, since washhouse started. A draw cut by a restart has no `draw_ended`, so it is never listed. |
-| `GET /api/v1/model` | The running behaviour document, when it was applied, and `tuning`: every value in code the service judges with, by package (durations in seconds), so every number it runs with is visible. |
+| `GET /api/v1/model` | The running behaviour document, when it was applied, and `tuning`: every value in code the service judges with, by package (durations in seconds), so every number it runs with is visible. Its keys still have the old namespace's names (`ua_*`, `creep_*`, `vessel`), until their rename (PLAN.md). |
 
 ```
 curl -s -H "Authorization: Bearer $TOKEN" localhost:8095/api/v1/state
@@ -145,7 +140,9 @@ washhouse reads the namespace only when it starts; there is no reload.
 A SIGHUP shuts it down cleanly, as SIGTERM does, and systemd starts it
 again.
 A restart is what consumers see (docs/WIRE.md, Delivery): a STARTUP
-status, the heat-loss fit back at its starting values, and a draw in
+status, the heat-loss fit and the outlet probe's learnt under-read back
+at their starting values (so a tank's `top_c` can step by about 1 °C, and
+its litres with it, until a few draws have taught it again), and a draw in
 progress cut, with no `draw_ended`. A document washhouse refuses stops
 it starting, and systemd tries again every 5 s, so check it first.
 `/healthz` shows the namespace's fetch (`fetched_ago` in seconds) and
@@ -248,9 +245,11 @@ deploy user to `systemd-journal`, writes the identity client secret
 write to it, installs the unit, and installs a sudoers rule of two exact
 commands with no wildcards: restarting washhouse, and the staged build's
 `-check-config` as `washhouse`. It then checks that sudo grants the
-restart. It doesn't start washhouse, and a second run changes nothing.
+restart. It doesn't start washhouse (deploy.sh does), though it restarts
+a running washhouse whose unit it changed; a second run changes nothing.
 
-`deploy.sh` deploys HEAD only when it is committed and on `origin/main`,
+`deploy.sh` deploys HEAD only from a clean tree (untracked files
+included) and only when it is on `origin/main`,
 so the hash on `/healthz` is settled. It stages the build and the config
 in `/opt/washhouse/next`, shows how the config differs from the running
 release's, and has the new build check the new config there as
@@ -280,5 +279,6 @@ that client, and a route from `http.public_url` to `http.listen`.
 Tests: `deploy/bootstrap_test.sh` and `deploy/deploy_test.sh` (in
 `make check`) run both scripts against stubs and a fake host.
 
-The tools tests need `python3`, `mosquitto`, `mosquitto_sub`/`mosquitto_pub`
-and `shellcheck`. Conventions for changes are in [`CLAUDE.md`](CLAUDE.md).
+The tools tests need `python3`, `node`, `mosquitto`,
+`mosquitto_sub`/`mosquitto_pub` and `shellcheck`, and Chrome or Chromium
+for the live page's check (skipped without one). Conventions for changes are in [`CLAUDE.md`](CLAUDE.md).

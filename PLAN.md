@@ -94,8 +94,8 @@ The simplification is deployed (DECISIONS.md, 16 Dec). What it leaves:
 
 ## Verification
 
-- `make check`: vet, gofmt, staticcheck, `go test -race`, the tools tests,
-  spectral on the OpenAPI; CI runs the same.
+- `make check`: vet, gofmt, staticcheck, `go test -race`, the tools tests;
+  `make spectral` lints the OpenAPI. CI runs both.
 - Every fixture's output is pinned by SHA-256 (README, Development): a
   refactoring leaves it identical.
 - Before a deploy that changes behaviour, a live shadow: the new build

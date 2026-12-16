@@ -26,9 +26,10 @@ with.
 - **One room sensor** beside the cylinders, for heat loss.
 
 The behaviour document (the `washhouse_behaviour` config namespace) describes this
-house: the cylinders and their probes, the cylinder shape, the meter's id,
-the cold feed's temperature, what makes a bath or a shower, and when hot
-water is low. Everything else is in code.
+house: the cylinders and their probes, each cylinder's starting heat loss,
+outlet under-read and nominal draw share, the cylinder shape, the meter's
+id, the room sensor's topic, the cold feed's temperature, what makes a bath
+or a shower, and when hot water is low. Everything else is in code.
 
 ## Inputs
 
@@ -93,12 +94,14 @@ when the draw ends.
 A lone litre whose reed stayed closed 10 s or more is a candidate **drip**.
 It is a one-litre draw, unless five such candidates in a regular run
 (gaps within ±30% of their median, each within 45 min) make a
-**continuous flow**, which is never a draw.
+**continuous flow**, which is never a draw. The four before the fifth
+stay one-litre draws: a draw is never taken back.
 
 ### 3. Each cylinder's heat (`thermal`)
 
 - **Power** is the slope of the cylinder's energy over the last 10 minutes
-  of sweeps, from the bulk probes only (not the inlet or outlet fittings).
+  of sweeps, from every probe but the inlet and outlet fittings (the bulk
+  probes and any on the return).
   It is unknown for 12 minutes after a draw, while the cold water settles.
 - **State** is `drawing` during a draw (every cylinder, since they share
   the outlet), else `heating` at 0.5 kW or more until it falls below
@@ -125,8 +128,10 @@ cross-check of the meter's.
 
 The cross-check is **unreliable** for a draw under 20 L, during a possible
 reheat (HW on or unknown, or a cylinder gaining energy), or when a cold
-layer may be hiding between two probes. During a reheat the shares are
-withheld, since the coil, not the plumbing, would set the split.
+layer may be hiding between two probes. During a reheat, or with the
+programmer's HW unknown, the shares are withheld, since the coil, not the
+plumbing, would set the split; the nominal shares then weight the
+delivered temperature and the heat balance.
 
 A draw goes out twice: `draw_ended` about a minute after its last litre,
 with the litres and kind, then `draw_balanced` at the balance sweep, with
@@ -140,10 +145,12 @@ the attribution.
 - **`low_hot_water`** sets when `usable_l40_low` falls below the configured
   level and clears above it plus the margin.
 - **System state**: `drawing`, else `heating` if any cylinder is, else
-  `cold` if the warmest cylinder is within 3 K of the room (smoothed over
-  12 hours), else `cooling`, else `unknown`.
-- **Faults**: a cylinder whose probes can't be read is **blind** from its
-  first such sweep. After 5 minutes blind it is **lost** (`tank_lost`,
+  `cold` if every cylinder is cooling and settled and the warmest is within
+  3 K of the room (smoothed over 12 hours; it clears above 3 + 2 K), else
+  `cooling`, else `unknown`.
+- **Faults**: a cylinder is **blind** from the first sweep whose probes
+  can't be read, from 2 minutes without a sweep, or while tanktemp is
+  offline (the fault's `reason`: `probes`, `stale`, `tanktemp_offline`). After 5 minutes blind it is **lost** (`tank_lost`,
   `/healthz` degraded); after 2 minutes of good sweeps it is restored.
 - **The under-read**: after a rested draw a cylinder gave 2 L or more of,
   its outlet peak against its reading just before gives the fraction the
@@ -174,10 +181,10 @@ restart; nothing learnt survives one, and a draw in progress is cut.
 - **Draw**: hot water running, as the meter counts it: from the first
   litre to 60 s after the last.
 - **Drip**: litres from a slow leak or a tap not quite closed: lone litres
-  with a long reed closure in a regular run. A continuous flow, never a
-  draw.
-- **Blind**: a cylinder whose latest sweep couldn't be estimated (its
-  probes unreadable). Unknown at once.
+  with a long reed closure in a regular run. From the fifth, a continuous
+  flow, never a draw; the four before stay one-litre draws.
+- **Blind**: a cylinder that can't be estimated: its probes unreadable, no
+  sweep for 2 minutes, or tanktemp offline. Unknown at once.
 - **Lost**: blind for 5 minutes. Announced once, and `/healthz` degraded,
   until 2 minutes of good sweeps restore it.
 - **Settle**: the probes moving after the water has stopped, as cold water
