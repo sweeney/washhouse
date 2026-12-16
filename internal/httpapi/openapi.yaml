@@ -311,8 +311,9 @@ components:
             What the system as a whole is doing, by precedence: drawing
             while active_draw is set; heating while any tank's judgement is
             heating; cold while every tank is cooling within 3 K of the
-            boiler room, smoothed over 12 hours (clearing above 5 K); cooling while every tank is known and cooling;
-            else unknown (docs/WIRE.md, System state).
+            boiler room, smoothed over 12 hours (clearing above 5 K);
+            cooling while every tank is known and cooling; else unknown
+            (docs/WIRE.md, System state).
         state_since:
           description: >-
             When state last changed, in event time; null until its first

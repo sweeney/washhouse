@@ -70,8 +70,9 @@ details in any public repo; the owner is strict about PII in committed files.
   loses heat towards the **room**, not the cold feed, so a tank at room
   temperature still gets about 3 °C of correction (the room reading can be
   missing, the cold feed never is); and the correction ramps in over an hour
-  after a draw (60 minutes, `ua_quiet_s` in `/api/v1/model`), while the probe itself falls in minutes, so for
-  most of that hour the corrected top reads low (erring safe).
+  after a draw (60 minutes, `ua_quiet_s` in `/api/v1/model`), while the
+  probe itself falls in minutes, so for most of that hour the corrected top
+  reads low (erring safe).
 - **Accuracy:** the probes are uncalibrated (offset 0), so ±0.5 °C absolute.
   A probe reads 85 °C, or reports parasite power, for a few seconds after it
   is plugged in; that's normal. About 50 single read retries a day happen
@@ -302,10 +303,12 @@ right probe 4 at face value; see the stratification correction in §6.
 > blind to a 15 L draw straight after a shower (the cold layer sat between
 > probes 2 and 3), and useless during a reheat, while the meter counted a
 > 72 L bath during a reheat exactly. Probe dips with zero metered litres were
-> seen at night. The right tank supplies most of each draw: 0.89 of the
-> layered shower once the probes had settled (DECISIONS.md, "the balance
-> sweep"). washhouse uses the probes only to attribute a metered draw and
-> as a cross-check.
+> seen at night. The right tank supplies most of each draw: 0.89 of one
+> draw, the layered shower, once the probes had settled (DECISIONS.md, "the
+> balance sweep"). That draw was while the return loop ran, when the right
+> tank also fed draws through the return fitting, so shares since the
+> valve was shut may differ. washhouse uses the probes only to attribute a
+> metered draw and as a cross-check.
 - **A big draw** (shower, bath, full hot tap): probe 1 on the cold inlet drops
   15–19 °C within about 90 s, and probe 5 on the outlet jumps to the true top
   temperature.
