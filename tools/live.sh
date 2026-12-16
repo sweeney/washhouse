@@ -10,9 +10,9 @@
 #   --demo      open the page on its made-up demo, ignoring the config
 #   --config    the washhouse config to read (default deploy/config.local.yaml)
 #   --ws-port   the broker's websocket port (default 9001)
-#   --low, --margin   the namespace's low_hot_water_l and
-#               low_hot_water_margin_l, to draw the threshold (they aren't
-#               on the wire, so the page can't know them)
+#   --low, --margin   the namespace's low_hot_water_litres and
+#               low_hot_water_clear_margin_litres, to draw the threshold
+#               (they aren't on the wire, so the page can't know them)
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)

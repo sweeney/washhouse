@@ -58,6 +58,9 @@ stub "$REMOTE" uname 'echo "${FAKE_ARCH:-x86_64}"'
 stub "$REMOTE" mv "$LOGIT"'
 if [ "$1" = -T ]; then [ ! -d "$3" ] || [ -L "$3" ] || exit 1; rm -f "$3"; exec /bin/mv "$2" "$3"; fi
 exec /bin/mv "$@"'
+# xargs: the release clean-up; FAKE_CLEAN_FAIL makes it fail.
+stub "$REMOTE" xargs '[ -z "${FAKE_CLEAN_FAIL:-}" ] || exit 1
+exec /usr/bin/xargs "$@"'
 stub "$REMOTE" systemctl "$LOGIT"'
 case "$1" in
     is-enabled) [ -e "$FAKE_HOST/enabled" ] ;;
@@ -80,6 +83,7 @@ case "$1" in
         echo "$5: ok"; exit "${FAKE_CHECK_RC:-0}" ;;
     systemctl) [ "$2 $3" = "restart washhouse" ] || exit 1
         if [ -n "${FAKE_START_FAIL:-}" ]; then : >"$FAKE_HOST/running"; exit 0; fi
+        [ -z "${FAKE_RESTART_RC:-}" ] || exit "$FAKE_RESTART_RC"
         [ -z "${FAKE_RESTART_NOOP:-}" ] || exit 0 # the old process carries on
         sed -n "s/^# version=//p" "$FAKE_HOST/app/current/washhouse" >"$FAKE_HOST/running" ;;
     *) exit 1 ;;
@@ -104,7 +108,7 @@ fresh() {
     touch "$FAKE_HOST/enabled"
     export FAKE_LOG="$FAKE_HOST/log"
     : >"$FAKE_LOG"
-    unset FAKE_DIRTY FAKE_UNPUSHED FAKE_COMMIT FAKE_CHECK_RC FAKE_START_FAIL FAKE_RESTART_NOOP FAKE_PUBLIC_VERSION FAKE_ARCH DEPLOY_HOST || true
+    unset FAKE_CLEAN_FAIL FAKE_RESTART_RC FAKE_DIRTY FAKE_UNPUSHED FAKE_COMMIT FAKE_CHECK_RC FAKE_START_FAIL FAKE_RESTART_NOOP FAKE_PUBLIC_VERSION FAKE_ARCH DEPLOY_HOST || true
 }
 run() { set +e; OUT=$(PATH="$STUBS:$PATH" bash "$REPO/deploy/deploy.sh" "$@" 2>&1 <"${STDIN:-/dev/null}"); RC=$?; set -e; }
 releases() { (cd "$FAKE_HOST/app/releases" 2>/dev/null && ls) || true; }
@@ -116,7 +120,7 @@ newkey() { echo "newkey: 1" >>"$REPO/deploy/config.local.yaml"; }
 
 pass=0 fail=0
 ok() { pass=$((pass + 1)); }
-bad() { fail=$((fail + 1)); echo "FAIL: $1"; printf '%s\n' "$OUT" | sed 's/^/    /'; }
+bad() { fail=$((fail + 1)); echo "FAIL: $1 (RC=$RC)"; printf '%s\n' "$OUT" | sed 's/^/    /'; }
 expect() { if eval "$2"; then ok; else bad "$1"; fi; }
 
 # --- --check: the new build checks the new config as washhouse, staged,
@@ -199,7 +203,7 @@ expect "refused: no port" '[ $RC -eq 1 ] && [[ "$OUT" == *"can'"'"'t read the po
 # way back.
 fresh
 FAKE_START_FAIL=1 run --yes
-expect "won't start: exit 1" '[ $RC -eq 1 ] && [[ "$OUT" == *"isn'"'"'t serving abc1234 on the host after 45s"* ]]'
+expect "won't start: exit 3 (switched, not serving)" '[ $RC -eq 3 ] && [[ "$OUT" == *"isn'"'"'t serving abc1234 on the host after 45s"* ]]'
 expect "won't start: this boot's journal" '[[ "$OUT" == *"refusing to start"* ]] && [[ "$OUT" != *"old line"* ]] && grep -q "^journalctl -u washhouse --after-cursor s=1" "$FAKE_LOG"'
 expect "won't start: waits out washhouse's boot" '[ "$(grep -c "systemctl is-active" "$FAKE_LOG")" -ge 45 ]'
 expect "won't start: says --rollback" '[[ "$OUT" == *"deploy/deploy.sh --rollback"* ]]'
@@ -213,12 +217,23 @@ fresh
 FAKE_COMMIT=c000001 run --yes
 newkey
 FAKE_COMMIT=c000002 FAKE_RESTART_NOOP=1 run --yes
-expect "old build answers: exit 1" '[ $RC -eq 1 ] && [[ "$OUT" == *"isn'"'"'t serving c000002 on the host"* ]]'
+expect "old build answers: exit 3" '[ $RC -eq 3 ] && [[ "$OUT" == *"isn'"'"'t serving c000002 on the host"* ]]'
+
+# --- A failure once the switch has begun is never exit 1, which says
+# nothing switched, so a caller would act on the wrong state: the
+# restart command failing is exit 5, state unknown.
+fresh
+FAKE_RESTART_RC=1 run --yes
+expect "restart fails: exit 5, not 1" '[ $RC -eq 5 ] && [[ "$OUT" == *"after the switch began"* ]]'
+# The release clean-up can't fail a deploy that serves.
+fresh
+FAKE_CLEAN_FAIL=1 run --yes
+expect "clean-up fails: still exit 0, said" '[ $RC -eq 0 ] && [ "$(running)" = abc1234 ] && [[ "$OUT" == *"couldn'"'"'t remove old releases"* ]]'
 
 # --- The route serves another build.
 fresh
 FAKE_PUBLIC_VERSION=0ld0ld0 run --yes
-expect "stale route: exit 1" '[ $RC -eq 1 ] && [[ "$OUT" == *"doesn'"'"'t serve abc1234 (it said:"* ]] && [[ "$OUT" == *"it'"'"'s the route"* ]]'
+expect "stale route: exit 4 (serving on the host)" '[ $RC -eq 4 ] && [[ "$OUT" == *"doesn'"'"'t serve abc1234 (it said:"* ]] && [[ "$OUT" == *"it'"'"'s the route"* ]]'
 # No public URL: no public check.
 fresh
 sed -i.bak '/public_url/d' "$REPO/deploy/config.local.yaml"

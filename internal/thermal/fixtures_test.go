@@ -15,11 +15,11 @@ import (
 // wire them: tanktemp states become sweeps; the meter consumer's
 // draw_started and draw_ended become MeteredDraw; programmer events and
 // heartbeats (never a RECONNECTED or a last will, which carry no switch
-// states) become Programmer; the boiler-room climate becomes Ambient.
+// states) become Programmer; the boiler-room climate becomes RoomTemperature.
 
 const (
-	fixtureDir   = "../../testdata/fixtures"
-	ambientTopic = "zigbee2mqtt/climate_groundfloor_boiler-room"
+	fixtureDir = "../../testdata/fixtures"
+	roomTopic  = "house/state/devices/climate_groundfloor_boiler-room"
 )
 
 // snap is a tank's status just after one of its sweeps.
@@ -31,18 +31,18 @@ type snap struct {
 }
 
 type run struct {
-	snaps    map[string][]snap
-	events   []Event
-	draws    []meter.Draw // ended draws, in fixture time
-	ambients int
-	end      time.Time
+	snaps        map[string][]snap
+	events       []Event
+	draws        []meter.Draw // ended draws, in fixture time
+	roomReadings int
+	end          time.Time
 }
 
 // feed replays a fixture into tr, every time moved by shift (so fixtures,
 // which all start at the same fake epoch, can follow one another).
 func feed(t *testing.T, tr *Tracker, name string, shift time.Duration) run {
 	t.Helper()
-	msgs, err := replay.ReadFile(filepath.Join(fixtureDir, name+".log.gz"), replay.Options{Ambient: ambientTopic})
+	msgs, err := replay.ReadFile(filepath.Join(fixtureDir, name+".log.gz"), replay.Options{Room: roomTopic})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,9 +92,9 @@ func feed(t *testing.T, tr *Tracker, name string, shift time.Duration) run {
 			if s.IsHeartbeat() && (s.Ready == nil || *s.Ready) {
 				r.events = append(r.events, tr.Programmer(s.Timestamp.Add(shift), s.HW, s.CH)...)
 			}
-		case m.Ambient != nil:
-			tr.Ambient(m.Ambient.At.Add(shift), m.Ambient.TempC)
-			r.ambients++
+		case m.Room != nil:
+			tr.RoomTemperature(m.Room.At.Add(shift), m.Room.TempC)
+			r.roomReadings++
 		}
 	}
 	return r
@@ -272,9 +272,9 @@ func TestFixtureBathInReheat(t *testing.T) {
 func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 	tr := newTracker(t, planConfig())
 	r1 := feed(t, tr, "night-loop-stopped", 0)
-	l1, r1ua := mustStatus(t, tr, left).UA, mustStatus(t, tr, right).UA
+	l1, r1ua := mustStatus(t, tr, left).HeatLoss, mustStatus(t, tr, right).HeatLoss
 	r2 := feed(t, tr, "quiet-night", 24*time.Hour)
-	l2, r2ua := mustStatus(t, tr, left).UA, mustStatus(t, tr, right).UA
+	l2, r2ua := mustStatus(t, tr, left).HeatLoss, mustStatus(t, tr, right).HeatLoss
 	t.Logf("night-loop-stopped: left %.2f W/K (%.1f h, prior %.2f), right %.2f W/K (%.1f h, prior %.2f)",
 		l1.WPerK, l1.EvidenceHours, l1.PriorShare, r1ua.WPerK, r1ua.EvidenceHours, r1ua.PriorShare)
 	t.Logf("+ quiet-night:      left %.2f W/K (%.1f h, prior %.2f), right %.2f W/K (%.1f h, prior %.2f)",
@@ -283,8 +283,8 @@ func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 		name string
 		r    run
 	}{{"night-loop-stopped", r1}, {"quiet-night", r2}} {
-		if x.r.ambients == 0 {
-			t.Errorf("%s: no %s readings", x.name, ambientTopic)
+		if x.r.roomReadings == 0 {
+			t.Errorf("%s: no %s readings", x.name, roomTopic)
 		}
 		if len(x.r.events) == 0 {
 			t.Errorf("%s: no events at all", x.name)
@@ -302,11 +302,11 @@ func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 	// it too, so under 8.
 	//
 	// With the loop running, the right tank's hourly loss/ΔT against the
-	// boiler-room sensor is 33–39 W/K, not the 15–19 W/K in PLAN.md: the
-	// loss fits 18 W/K × (T − 14 °C), the slope PLAN's but the reference
+	// boiler-room sensor is 33–39 W/K, not the 15–19 W/K measured against the
+	// hall: the loss fits 18 W/K × (T − 14 °C), that slope but the reference
 	// some 10 °C below the room (28 → 23 °C overnight). The loop sheds its
 	// heat into the house's pipework, not the boiler room, and the tank is
-	// lukewarm (bulk mean 41 → 31 °C), so ΔT to the room is small. UA as
+	// lukewarm (bulk mean 41 → 31 °C), so ΔT to the room is small. Heat loss as
 	// specified (against the room) is what the fit reports; after one night
 	// it is most of the way there (the first night still has about a
 	// quarter of the weight), so 20–40.
@@ -317,7 +317,7 @@ func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 		t.Errorf("night-loop-stopped: left %.2f W/K, want 3–6", l1.WPerK)
 	}
 	if r2ua.WPerK < 20 || r2ua.WPerK > 40 {
-		t.Errorf("quiet-night: right %.2f W/K, want 20–40 (risen past PLAN.md's 15–19; see above)", r2ua.WPerK)
+		t.Errorf("quiet-night: right %.2f W/K, want 20–40 (above the hall's 15–19; see above)", r2ua.WPerK)
 	}
 	if l2.WPerK < 3 || l2.WPerK > 6 {
 		t.Errorf("quiet-night: left %.2f W/K, want 3–6", l2.WPerK)
@@ -328,29 +328,30 @@ func TestFixtureUAFollowsTheLoopRestarting(t *testing.T) {
 func TestFixtureQuietNightAlone(t *testing.T) {
 	tr := newTracker(t, planConfig())
 	feed(t, tr, "quiet-night", 0)
-	u := mustStatus(t, tr, right).UA
+	u := mustStatus(t, tr, right).HeatLoss
 	t.Logf("quiet-night alone: right %.2f W/K (%.1f h, prior share %.2f)", u.WPerK, u.EvidenceHours, u.PriorShare)
 	if u.WPerK < 28 || u.WPerK > 40 {
 		t.Errorf("right %.2f W/K, want 28–40 (hourly 33–39, with the prior's share)", u.WPerK)
 	}
 }
 
-// After a draw the right tank's power is unknown through PowerSettle, then
+// After a draw the right tank's power is unknown through PowerWaitAfterDraw, then
 // known again PowerMinSpan later, before the next draw. (Before the
-// settle's samples were dropped it stayed unknown for PowerSettle +
+// settle's samples were dropped it stayed unknown for PowerWaitAfterDraw +
 // PowerWindow.) shower-layered's 50 L shower showed it until #22 made the
 // litre 15 min after it a draw, too soon for the power to return; so the
 // test takes the first draw with room after it, in shower-layered and then
 // taps-small.
 func TestFixtureShowerPowerReturnsBeforeTheNextDraw(t *testing.T) {
+	const drawEnd = 60 * time.Second // the meter's: a draw ends a minute after its last litre
 	cfg := planConfig()
-	need := cfg.PowerSettle + cfg.PowerMinSpan + time.Minute
+	need := cfg.PowerWaitAfterDraw + cfg.PowerMinSpan + time.Minute
 	var r run
 	var done, next *meter.Draw
 	for _, name := range []string{"shower-layered", "taps-small"} {
 		r = feed(t, newTracker(t, cfg), name, 0)
 		for i := 0; i+1 < len(r.draws) && done == nil; i++ {
-			if r.draws[i+1].Start.Sub(r.draws[i].End.Add(meterConfig().DrawEnd)) >= need {
+			if r.draws[i+1].Start.Sub(r.draws[i].End.Add(drawEnd)) >= need {
 				done, next = &r.draws[i], &r.draws[i+1]
 			}
 		}
@@ -359,9 +360,9 @@ func TestFixtureShowerPowerReturnsBeforeTheNextDraw(t *testing.T) {
 		}
 	}
 	if done == nil {
-		t.Fatal("no fixture draw is followed by PowerSettle + PowerMinSpan with no draw")
+		t.Fatal("no fixture draw is followed by PowerWaitAfterDraw + PowerMinSpan with no draw")
 	}
-	ended := done.End.Add(meterConfig().DrawEnd) // when the meter consumer ends it
+	ended := done.End.Add(drawEnd) // when the meter consumer ends it
 	var first *snap
 	for _, s := range r.between(right, ended, next.Start) {
 		if s.power != nil {
@@ -374,8 +375,8 @@ func TestFixtureShowerPowerReturnsBeforeTheNextDraw(t *testing.T) {
 	}
 	after := first.at.Sub(ended)
 	t.Logf("after a %v L draw, right power known %v after draw_ended: %.2f kW, %s", done.Litres, after, *first.power, first.state)
-	if after < cfg.PowerSettle+cfg.PowerMinSpan || after > cfg.PowerSettle+cfg.PowerMinSpan+time.Minute {
-		t.Errorf("known %v after draw_ended, want PowerSettle + PowerMinSpan (%v) plus at most a minute of sweeps",
-			after, cfg.PowerSettle+cfg.PowerMinSpan)
+	if after < cfg.PowerWaitAfterDraw+cfg.PowerMinSpan || after > cfg.PowerWaitAfterDraw+cfg.PowerMinSpan+time.Minute {
+		t.Errorf("known %v after draw_ended, want PowerWaitAfterDraw + PowerMinSpan (%v) plus at most a minute of sweeps",
+			after, cfg.PowerWaitAfterDraw+cfg.PowerMinSpan)
 	}
 }

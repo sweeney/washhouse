@@ -85,7 +85,7 @@ func TestEveryFixtureMessageDecodes(t *testing.T) {
 				}
 				known, err := decodeFixtureMessage(parts[1], parts[2])
 				if !known {
-					if !strings.HasPrefix(parts[1], "zigbee2mqtt/") {
+					if !strings.HasPrefix(parts[1], "house/state/devices/") { // the room: not a common/wire message
 						t.Errorf("line %d: topic %s has no decoder", n, parts[1])
 					}
 					continue

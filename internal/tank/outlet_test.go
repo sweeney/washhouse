@@ -15,7 +15,7 @@ import (
 // OffsetWindow (the prior counts as one until OffsetWindow are learned, so
 // one odd draw, first or later, can't replace a good value: tanktemp's
 // reviews of #12). For the estimate the outlet reads
-// k/(1−k) × (its reading − ColdC) higher: none while water flows, ramping
+// k/(1−k) × (its reading − ColdFeedC) higher: none while water flows, ramping
 // in after a draw. The sweep's probes stay raw: the draw attribution reads
 // them. testEstimator's cold feed is 10 °C, so at k 0.2 an outlet reading
 // 40 is 7.5 °C low, and at 0.25, 10.
@@ -49,7 +49,7 @@ func TestOutletUnderread(t *testing.T) {
 	}
 	for _, c := range cases {
 		cfg := rightTank()
-		cfg.PriorOutletUnderread = c.prior
+		cfg.StartingOutletUnderread = c.prior
 		tk := mustTank(t, cfg)
 		tk.SetRamp(8 * time.Minute)
 		for _, x := range c.learned {
@@ -73,28 +73,10 @@ func TestOutletUnderread(t *testing.T) {
 	}
 }
 
-// What was learned can be handed to a new tank (a reload rebuilds the
-// engine).
-func TestOutletUnderreadCarriesOver(t *testing.T) {
-	a := mustTank(t, rightTank())
-	for _, x := range []float64{0.2, 0.1, 0.25} {
-		a.LearnOutletUnderread(x)
-	}
-	b := mustTank(t, rightTank())
-	b.SetOutletUnderreads(a.OutletUnderreads())
-	sw, err := b.Sweep(state(f(20), f(25), f(38), f(34), f(40)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sw.Estimate.TopC != 47.5 {
-		t.Errorf("carried over: top %v, want 40 + the median 0.2's 7.5", sw.Estimate.TopC)
-	}
-}
-
 func TestPriorOutletUnderreadValidated(t *testing.T) {
 	for _, x := range []float64{-0.1, 1, math.NaN(), math.Inf(1)} {
 		c := rightTank()
-		c.PriorOutletUnderread = x
+		c.StartingOutletUnderread = x
 		if c.Validate() == nil {
 			t.Errorf("prior outlet under-read %v accepted", x)
 		}

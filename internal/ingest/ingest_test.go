@@ -13,7 +13,7 @@ import (
 var live = Sources{
 	Tanktemp: []string{"water/hot/tanktemp"},
 	Boiler:   "energy/boiler/sensor",
-	Ambient:  "zigbee2mqtt/climate_room",
+	Room:     "house/state/devices/climate_room",
 }
 
 var now = time.Date(2001, 1, 1, 7, 0, 0, 0, time.UTC)
@@ -27,7 +27,7 @@ func TestFiltersCoverWhatDecodeReads(t *testing.T) {
 		"water/hot/tanktemp/meter",
 		"energy/boiler/sensor/events",
 		"energy/boiler/sensor/system",
-		"zigbee2mqtt/climate_room",
+		"house/state/devices/climate_room",
 	}
 	filters := live.Filters()
 	for _, topic := range read {
@@ -51,11 +51,11 @@ func TestFiltersCoverWhatDecodeReads(t *testing.T) {
 	}
 }
 
-func TestNoAmbientNoAmbientFilter(t *testing.T) {
+func TestNoRoomNoRoomFilter(t *testing.T) {
 	s := live
-	s.Ambient = ""
+	s.Room = ""
 	for _, f := range s.Filters() {
-		if f == "" || strings.Contains(f, "zigbee") {
+		if f == "" || strings.Contains(f, "climate_room") {
 			t.Errorf("filter %q", f)
 		}
 	}
@@ -84,7 +84,7 @@ func TestSourcesValidate(t *testing.T) {
 		"no boiler":         {Tanktemp: []string{"t"}},
 		"wildcard tanktemp": {Tanktemp: []string{"t/+"}, Boiler: "b"},
 		"wildcard boiler":   {Tanktemp: []string{"t"}, Boiler: "b/#"},
-		"wildcard ambient":  {Tanktemp: []string{"t"}, Boiler: "b", Ambient: "z/+"},
+		"wildcard room":     {Tanktemp: []string{"t"}, Boiler: "b", Room: "z/+"},
 		"trailing slash":    {Tanktemp: []string{"t/"}, Boiler: "b"},
 	} {
 		if err := s.Validate(); err == nil {
@@ -125,9 +125,9 @@ func TestGate(t *testing.T) {
 		{"a boiler event ahead", Msg{BoilerEvent: &boiler.Event{Timestamp: at(time.Hour)}}, false, false},
 		{"a retained boiler event, old", Msg{BoilerEvent: &boiler.Event{Timestamp: at(-time.Hour)}}, true, true},
 		{"a boiler system ahead", Msg{BoilerSystem: &boiler.System{Timestamp: at(time.Hour)}}, false, false},
-		{"the room", Msg{Ambient: &Ambient{At: now, TempC: 20}}, true, true},
-		{"the room via statehouse, dated", Msg{Ambient: &Ambient{At: at(-30 * time.Minute), TempC: 20, Dated: true}}, true, true},
-		{"the room via statehouse, ahead", Msg{Ambient: &Ambient{At: at(time.Hour), TempC: 20, Dated: true}}, false, false},
+		{"the room", Msg{Room: &RoomReading{At: now, TempC: 20}}, true, true},
+		{"the room via statehouse, dated", Msg{Room: &RoomReading{At: at(-30 * time.Minute), TempC: 20}}, true, true},
+		{"the room via statehouse, ahead", Msg{Room: &RoomReading{At: at(time.Hour), TempC: 20}}, false, false},
 	} {
 		err := g.Admit(c.m, c.retained, now)
 		if (err == nil) != c.ok {
@@ -154,8 +154,10 @@ func TestDecodeRoutesByTopic(t *testing.T) {
 		got            func(Msg) bool
 	}{
 		{"energy/boiler/sensor/events", `{"boiler":{"timestamp":"2001-01-01T06:30:01Z","event":"HW_ON","ch":{"state":"ON"},"hw":{"state":"ON"}}}`, true, func(m Msg) bool { return m.BoilerEvent != nil }},
-		{"zigbee2mqtt/climate_room", `{"temperature":19.5,"humidity":50}`, true, func(m Msg) bool { return m.Ambient != nil && m.Ambient.TempC == 19.5 && m.Ambient.At.Equal(now) }},
-		{"zigbee2mqtt/climate_room", `{"humidity":50}`, false, nil},
+		{"house/state/devices/climate_room", `{"availability":"online","latest":{"temperature_c":19.5,"last_seen":"2001-01-01T06:59:30Z","stale":false}}`, true, func(m Msg) bool {
+			return m.Room != nil && m.Room.TempC == 19.5 && m.Room.At.Equal(now.Add(-30*time.Second))
+		}},
+		{"house/state/devices/climate_room", `{"temperature":19.5,"humidity":50}`, false, nil},
 		{"water/hot/tanktemp/a/b/state", `{}`, false, nil},
 		{"water/hot/tanktemp/other", `{}`, false, nil},
 		{"water/hot/state", `{}`, false, nil},
@@ -184,18 +186,18 @@ func TestDecodeErrorIsReported(t *testing.T) {
 // statehouse's device message for the boiler-room sensor (retained,
 // republished every 30 s): its reading is the sensor's own, dated by
 // latest.last_seen; stale, or not online, is no reading (sweeney/washhouse#19).
-func TestDecodeStatehouseAmbient(t *testing.T) {
+func TestDecodeStatehouseRoom(t *testing.T) {
 	src := Sources{Tanktemp: []string{"water/hot/tanktemp"}, Boiler: "energy/boiler/sensor",
-		Ambient: "house/state/devices/climate_groundfloor_boiler-room"}
+		Room: "house/state/devices/climate_groundfloor_boiler-room"}
 	seen := now.Add(-12 * time.Minute)
 	msg := func(availability, temp, lastSeen string, stale bool) []byte {
 		return []byte(`{"id":"climate_groundfloor_boiler-room","availability":"` + availability + `","latest":{"temperature_c":` + temp +
 			`,"humidity_pct":27.4,"last_seen":` + lastSeen + `,"last_seen_ago":741,"stale":` + map[bool]string{true: "true", false: "false"}[stale] + `}}`)
 	}
 	ls := `"` + seen.Format(time.RFC3339Nano) + `"`
-	m, ok, err := src.Decode(src.Ambient, msg("online", "24", ls, false), now)
-	if err != nil || !ok || m.Ambient == nil || m.Ambient.TempC != 24 || !m.Ambient.At.Equal(seen) || !m.Ambient.Dated {
-		t.Fatalf("a good reading: %+v %v %v; want 24 °C dated %v by last_seen", m.Ambient, ok, err, seen)
+	m, ok, err := src.Decode(src.Room, msg("online", "24", ls, false), now)
+	if err != nil || !ok || m.Room == nil || m.Room.TempC != 24 || !m.Room.At.Equal(seen) {
+		t.Fatalf("a good reading: %+v %v %v; want 24 °C dated %v by last_seen", m.Room, ok, err, seen)
 	}
 	for name, b := range map[string][]byte{
 		"stale":                 msg("online", "24", ls, true),
@@ -209,27 +211,26 @@ func TestDecodeStatehouseAmbient(t *testing.T) {
 		"a null last_seen":   msg("online", "24", "null", false),
 		"no temperature key": []byte(`{"availability":"online","latest":{"last_seen":` + ls + `,"stale":false}}`),
 	} {
-		if m, ok, err := src.Decode(src.Ambient, b, now); err != nil || ok || m.Ambient != nil {
-			t.Errorf("%s: %+v %v %v; want no reading, no error", name, m.Ambient, ok, err)
+		if m, ok, err := src.Decode(src.Room, b, now); err != nil || ok || m.Room != nil {
+			t.Errorf("%s: %+v %v %v; want no reading, no error", name, m.Room, ok, err)
 		}
 	}
 	for name, b := range map[string][]byte{
 		"a bad last_seen": msg("online", "24", `"yesterday"`, false),
 		"not JSON":        []byte("{"),
 	} {
-		if _, _, err := src.Decode(src.Ambient, b, now); err == nil {
+		if _, _, err := src.Decode(src.Room, b, now); err == nil {
 			t.Errorf("%s: decoded", name)
 		}
 	}
 	// last_seen with its trailing zeros trimmed, or no fraction at all.
 	for _, x := range []string{`"2001-01-01T06:48:00Z"`, `"2001-01-01T06:48:00.5Z"`} {
-		if m, ok, err := src.Decode(src.Ambient, msg("online", "24", x, false), now); err != nil || !ok || m.Ambient == nil {
-			t.Errorf("last_seen %s: %+v %v %v", x, m.Ambient, ok, err)
+		if m, ok, err := src.Decode(src.Room, msg("online", "24", x, false), now); err != nil || !ok || m.Room == nil {
+			t.Errorf("last_seen %s: %+v %v %v", x, m.Room, ok, err)
 		}
 	}
-	// zigbee2mqtt's own message still decodes (the fixtures carry it).
-	if m, ok, err := src.Decode(src.Ambient, []byte(`{"temperature":19.5,"humidity":50}`), now); err != nil || !ok ||
-		m.Ambient.TempC != 19.5 || !m.Ambient.At.Equal(now) || m.Ambient.Dated {
-		t.Errorf("a zigbee2mqtt message: %+v %v %v", m.Ambient, ok, err)
+	// zigbee2mqtt's own message is not statehouse's: no reading.
+	if m, ok, err := src.Decode(src.Room, []byte(`{"temperature":19.5,"humidity":50}`), now); err != nil || ok || m.Room != nil {
+		t.Errorf("a zigbee2mqtt message: %+v %v %v; want no reading, no error", m.Room, ok, err)
 	}
 }

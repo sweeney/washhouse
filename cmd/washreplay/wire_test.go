@@ -102,7 +102,7 @@ func checkWire(t *testing.T, out string, wantEvents int) {
 				}
 			case washhouse.EventContinuousFlowStarted:
 				if !e.Timestamp.Equal(e.ContinuousFlow.Last.Time) {
-					t.Errorf("line %d: continuous_flow_started at %v, not its last creep litre %v", i+1, e.Timestamp, e.ContinuousFlow.Last)
+					t.Errorf("line %d: continuous_flow_started at %v, not its last drip litre %v", i+1, e.Timestamp, e.ContinuousFlow.Last)
 				}
 			case washhouse.EventDrawBalanced:
 				d := e.DrawBalanced

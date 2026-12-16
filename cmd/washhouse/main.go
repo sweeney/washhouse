@@ -11,7 +11,7 @@
 // broker and where things are on it; the behaviour document
 // (testdata/behaviour.example.json) says everything else. That is the
 // config service's namespace: washhouse refuses to start without it, and
-// SIGHUP fetches it again, keeping the running one if it is refused.
+// reads it only then, so a new document needs a restart.
 //
 // This file only wires things together: the loop is service.go, the logic
 // is in internal/, and run is tested with every outside dependency faked.
@@ -27,10 +27,8 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/sweeney/common/health"
@@ -80,18 +78,12 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		if err == nil {
 			var d document
 			if d, err = parseDocument(b); err == nil {
-				fmt.Fprintf(stdout, "%s: ok: %s, room %s\n", *checkBehaviour, describe(d), d.bc.AmbientTopic)
+				fmt.Fprintf(stdout, "%s: ok: %s, room %s\n", *checkBehaviour, describe(d), d.bc.RoomTemperatureTopic)
 				return 0
 			}
 		}
 		fmt.Fprintf(stderr, "washhouse: %s: %v\n", *checkBehaviour, err)
 		return 1
-	}
-	// SIGHUP's default is to exit: catch it before anything can take time.
-	var hup chan os.Signal
-	if !*check {
-		hup = make(chan os.Signal, 1)
-		signal.Notify(hup, syscall.SIGHUP)
 	}
 	lc, err := readConfig(*path)
 	if err != nil {
@@ -103,8 +95,8 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "washhouse: %v\n", err)
 		return 1
 	}
-	// Longer than a reload's wait: right after a host reboot, identity and
-	// the config service may be up but slow.
+	// Generous: right after a host reboot, identity and the config service
+	// may be up but slow.
 	ctx, cancel := context.WithTimeout(context.Background(), bootWait)
 	d, err := r.fetch(ctx)
 	cancel()
@@ -120,6 +112,13 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if *check {
+		// Everything a start checks: the subscriptions against
+		// washhouse's own topics need the local config's base topic.
+		if _, err := newService(lc, d, nil, time.Now, log.New(io.Discard, "", 0)); err != nil {
+			fmt.Fprintf(stderr, "washhouse: %v\n", err)
+			hist.shutdown(time.Second)
+			return 1
+		}
 		history := "no history"
 		if hist != nil {
 			history = fmt.Sprintf("history to %s on %s as site %s", lc.Influx.Bucket, lc.Influx.URL, lc.Site.ID)
@@ -129,7 +128,7 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		hist.shutdown(time.Second)
 		return 0
 	}
-	if err := serve(lc, r, d, hup, hist); err != nil {
+	if err := serve(lc, r, d, hist); err != nil {
 		fmt.Fprintf(stderr, "washhouse: %v\n", err)
 		return 1
 	}
@@ -158,7 +157,7 @@ func readConfig(path string) (localConfig, error) {
 }
 
 // serve builds the real dependencies and runs.
-func serve(lc localConfig, r *remote, d document, hup <-chan os.Signal, hist *influxSink) error {
+func serve(lc localConfig, r *remote, d document, hist *influxSink) error {
 	logger := log.New(os.Stderr, "", 0) // journald adds timestamps
 	id := lc.MQTT.ClientID
 	if id == "" {
@@ -191,9 +190,11 @@ func serve(lc localConfig, r *remote, d document, hup <-chan os.Signal, hist *in
 	if err != nil {
 		return fmt.Errorf("http: %w", err)
 	}
+	sig, stop := shutdownSignals()
+	defer stop()
 	return run(context.Background(), s, deps{Conn: pub, Wall: time.Now, Listener: ln, Logger: logger,
 		Version: version, Heartbeat: time.Duration(lc.Heartbeat), Broker: lc.MQTT.Broker, ClientID: id,
-		Remote: r, Reload: hup, Auth: mw, PublicURL: lc.HTTP.PublicURL, Influx: hist})
+		Remote: r, Auth: mw, PublicURL: lc.HTTP.PublicURL, Influx: hist, Signals: sig})
 }
 
 // newAuth is the API's middleware: a token identity signed, a user's
@@ -250,11 +251,10 @@ type deps struct {
 	Heartbeat        time.Duration    // when HeartbeatTick is nil
 	Tick             <-chan time.Time // nil: every tickEvery
 	HeartbeatTick    <-chan time.Time
-	Signals          <-chan os.Signal // nil: SIGINT and SIGTERM
+	Signals          <-chan os.Signal // serve's: shutdownOn; nil: lifecycle's (SIGINT and SIGTERM)
 	Broker, ClientID string           // for the log
 
-	Remote *remote          // the behaviour namespace; nil: none
-	Reload <-chan os.Signal // each a SIGHUP: fetch Remote again
+	Remote *remote // the behaviour namespace, as fetched at start; nil: none
 
 	Auth      func(http.Handler) http.Handler // the API's; nil: no API (tests)
 	PublicURL string
@@ -320,20 +320,6 @@ func run(ctx context.Context, s *service, d deps) error {
 	var once sync.Once
 	var loopDone sync.WaitGroup
 	defer func() { stopLoop(); loopDone.Wait() }()
-	if d.Remote != nil && d.Reload != nil {
-		loopDone.Add(1)
-		go func() {
-			defer loopDone.Done()
-			for {
-				select {
-				case <-loopCtx.Done():
-					return
-				case <-d.Reload:
-					s.reloadFrom(loopCtx, d.Remote)
-				}
-			}
-		}()
-	}
 
 	err := lifecycle.Run(ctx, lifecycle.Config{
 		Work: func(wctx context.Context, _ time.Time) error {
@@ -385,7 +371,7 @@ func (s *service) report(connected bool, now time.Time) health.Report {
 		r.Status = health.StatusStarting
 	case h.lastTanktemp.IsZero():
 		why = append(why, "no tanktemp input yet")
-	case now.Sub(h.lastTanktemp) > s.silence():
+	case now.Sub(h.lastTanktemp) > s.fresh.Silence:
 		why = append(why, fmt.Sprintf("no tanktemp input for %v", now.Sub(h.lastTanktemp).Round(time.Second)))
 	}
 	if h.dropped > 0 {
@@ -399,20 +385,14 @@ func (s *service) report(connected bool, now time.Time) health.Report {
 			namespaces[ns] = namespaceStatus{OK: st.OK, FetchedAt: st.FetchedAt.UTC(),
 				FetchedAgo: int(now.Sub(st.FetchedAt) / time.Second), Error: st.Error}
 		}
-		if st := s.remote.status(); !st.OK && !st.FetchedAt.IsZero() {
-			why = append(why, "the last behaviour fetch failed or was refused (running the last good): "+st.Error)
-		}
 	}
 	if len(why) > 0 {
 		r.Status, r.Detail = health.StatusDegraded, strings.Join(why, "; ")
 	}
 	var eventAt, lastAt, lastTT *string
-	s.mu.Lock()
-	appliedAt := s.appliedAt
-	s.mu.Unlock()
 	var applied *string
-	if !appliedAt.IsZero() {
-		x := appliedAt.UTC().Format(time.RFC3339)
+	if !s.appliedAt.IsZero() {
+		x := s.appliedAt.UTC().Format(time.RFC3339)
 		applied = &x
 	}
 	if !h.lastTanktemp.IsZero() {

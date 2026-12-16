@@ -3,7 +3,7 @@ package washhouse_test
 // The core packages hold washhouse's logic and must be testable with every
 // outside system faked: no filesystem, no network, no broker. This test turns
 // that into a build failure. Add each core package to `core` as it is created
-// (PLAN.md: vessel, profile, estimate, thermal, meter, draw, engine).
+// (cylinder, profile, estimate, thermal, meter, draw, engine, ...).
 //
 // Two checks, as in tanktemp:
 //   - direct imports: the core must not reach the outside world itself.
@@ -32,10 +32,10 @@ var core = []string{
 	"internal/ingest", // decodes and gates; the service subscribes
 	"internal/meter",
 	"internal/profile",
-	"internal/publish", // builds messages; the service (phase 5) sends them
+	"internal/publish", // builds messages; cmd/washhouse sends them
 	"internal/tank",
 	"internal/thermal",
-	"internal/vessel",
+	"internal/cylinder",
 }
 
 var forbiddenDirect = []string{

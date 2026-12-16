@@ -35,13 +35,13 @@ type Result struct {
 // StageEnded before its StageBalanced, oldest draw first within a stage.
 //
 // A draw is ended (StageEnded) once the meter has ended it and every tank
-// has a sweep at or after the last litre + ShareSettle; or once event time
+// has a sweep at or after the last litre + ShareSweepDelay; or once event time
 // is past that + MaxSweepGap; or as soon as the meter starts the next draw
 // (the end carries nothing the sweeps give, so nothing is lost, and the
 // engine's active draw moves straight on to the next).
 //
 // It is balanced (StageBalanced) once every tank has a sweep at or after
-// its balance target (the last litre + BalanceSettle), or at or after the
+// its balance target (the last litre + BalanceSweepDelay), or at or after the
 // next draw's first litre if that comes first; or, failing that, once
 // event time is past the balance target + MaxSweepGap, when it is
 // attributed with what there is. A next draw the meter reports only after
@@ -53,7 +53,7 @@ type Result struct {
 // there is none, plus the one sweep before that. It is not safe for
 // concurrent use.
 type Attributor struct {
-	cfg     Config
+	cfg     settings
 	sweeps  map[string][]tank.Sweep
 	hw      []Programmer
 	active  *meter.Draw // started, not ended
@@ -64,7 +64,15 @@ type Attributor struct {
 }
 
 // New validates cfg and returns an empty Attributor.
-func New(cfg Config) (*Attributor, error) {
+func New(c Config) (*Attributor, error) { return newWithTuning(settings{c, defaultTuning}) }
+
+// DrawsDoneAfter is how long after a draw's last litre its balance can still be
+// waiting for: the balance sweep's settling and the gap it may lag by.
+func (a *Attributor) DrawsDoneAfter() time.Duration {
+	return a.cfg.BalanceSweepDelay + a.cfg.MaxSweepGap
+}
+
+func newWithTuning(cfg settings) (*Attributor, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -174,7 +182,7 @@ func (a *Attributor) advance(t time.Time) []Result {
 // endReady says whether every tank has a sweep at or after d's share
 // target, or the wait for them is over.
 func (a *Attributor) endReady(d meter.Draw) bool {
-	target := d.End.Add(a.cfg.ShareSettle)
+	target := d.End.Add(a.cfg.ShareSweepDelay)
 	if a.now.After(target.Add(a.cfg.MaxSweepGap)) {
 		return true
 	}
@@ -189,13 +197,13 @@ func (a *Attributor) endReady(d meter.Draw) bool {
 // ready says whether every tank has a sweep past what d's balance needs,
 // or d's wait is over.
 func (a *Attributor) ready(d meter.Draw) bool {
-	target := d.End.Add(a.cfg.BalanceSettle)
+	target := d.End.Add(a.cfg.BalanceSweepDelay)
 	if a.now.After(target.Add(a.cfg.MaxSweepGap)) {
 		return true
 	}
 	if cut, ok := a.cuts[d.ID]; ok && cut.Before(target) {
 		target = cut
-		if share := d.End.Add(a.cfg.ShareSettle); target.Before(share) {
+		if share := d.End.Add(a.cfg.ShareSweepDelay); target.Before(share) {
 			target = share
 		}
 	}

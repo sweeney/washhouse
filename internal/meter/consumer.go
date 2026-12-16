@@ -26,24 +26,11 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("%s %v: must be a finite number > 0", name, f))
 		}
 	}
-	pos("DrawEnd", c.DrawEnd)
-	posf("BathFlowLPerMin", c.BathFlowLPerMin)
+	posf("BathMinFlowLPerMin", c.BathMinFlowLPerMin)
 	posf("BathMinLitres", c.BathMinLitres)
 	posf("ShowerMinLitres", c.ShowerMinLitres)
 	pos("ShowerMinDuration", c.ShowerMinDuration)
 	posf("ShowerMinFlowLPerMin", c.ShowerMinFlowLPerMin)
-	pos("CreepClosed", c.CreepClosed)
-	pos("CreepWindow", c.CreepWindow)
-	if c.CreepMinLitres < 2 {
-		errs = append(errs, fmt.Errorf("CreepMinLitres %d: must be >= 2", c.CreepMinLitres))
-	}
-	if !(c.CreepSpread > 0 && c.CreepSpread <= 1) {
-		errs = append(errs, fmt.Errorf("CreepSpread %v: must be > 0 and <= 1", c.CreepSpread))
-	}
-	pos("StaleAfter", c.StaleAfter)
-	if c.UpdateEvery < 0 {
-		errs = append(errs, fmt.Errorf("UpdateEvery %v: must be >= 0 (0 is off)", c.UpdateEvery))
-	}
 	if len(errs) > 0 {
 		return fmt.Errorf("meter config: %w", errors.Join(errs...))
 	}
@@ -56,7 +43,7 @@ func kindOf(cfg Config, litres float64, flow *float64, dur time.Duration) Kind {
 	switch {
 	case flow == nil:
 		return KindTap
-	case *flow >= cfg.BathFlowLPerMin && litres >= cfg.BathMinLitres:
+	case *flow >= cfg.BathMinFlowLPerMin && litres >= cfg.BathMinLitres:
 		return KindBath
 	case *flow >= cfg.ShowerMinFlowLPerMin && litres >= cfg.ShowerMinLitres && dur >= cfg.ShowerMinDuration:
 		return KindShower
@@ -89,8 +76,8 @@ type counted struct {
 	total  float64
 	ref    Ref
 	closed *int64 // how long its reed stayed closed, if known
-	// long: its reed is known to have stayed closed CreepClosed or more. If
-	// no litre follows within DrawEnd it is a creep candidate (cands).
+	// long: its reed is known to have stayed closed DripClosed or more. If
+	// no litre follows within DrawEnd it is a drip candidate (dripCandidates).
 	long bool
 }
 
@@ -110,29 +97,38 @@ type flowState struct {
 // Consumer is the meter consumer. It is not safe for concurrent use: one
 // goroutine feeds it.
 type Consumer struct {
-	cfg       Config
-	runs      map[int64]*run // by counting_since, in Unix ns
-	cur       *run
-	now       time.Time // event time: only ever moves forward
-	lastLitre time.Time // the latest timed litre's closing
-	pend      *counted  // a litre that would start a draw, until its closed time settles creep or not
-	draw      *drawState
-	flow      *flowState
-	// cands is the run of creep candidates (at most CreepMinLitres) since
-	// the last gap of more than CreepWindow or the last ordinary draw, while
+	cfg          Config
+	tu           tuning
+	runs         map[int64]*run // by counting_since, in Unix ns
+	cur          *run
+	now          time.Time // event time: only ever moves forward
+	lastLitre    time.Time // the latest timed litre's closing
+	waitingLitre *counted  // a litre that would start a draw, until its closed time settles drip or not
+	draw         *drawState
+	flow         *flowState
+	// dripCandidates is the run of drip candidates (at most DripMinLitres) since
+	// the last gap of more than DripWindow or the last ordinary draw, while
 	// no flow runs: each a lone long-closed litre, given as a one-litre draw
 	// unless it completes a regular run.
-	cands []time.Time
-	h     Health
+	dripCandidates []time.Time
+	h              Health
 }
 
 // New returns a consumer with cfg, which must validate.
-func New(cfg Config) (*Consumer, error) {
+func New(cfg Config) (*Consumer, error) { return newWithTuning(cfg, defaultTuning) }
+
+func newWithTuning(cfg Config, tu tuning) (*Consumer, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	return &Consumer{cfg: cfg, runs: map[int64]*run{}}, nil
+	return &Consumer{cfg: cfg, tu: tu, runs: map[int64]*run{}}, nil
 }
+
+// DrawEnd is how long after its last litre a draw ends.
+func (c *Consumer) DrawEnd() time.Duration { return c.tu.drawEnd }
+
+// DripWindow is how long after its last litre a continuous flow ends.
+func (c *Consumer) DripWindow() time.Duration { return c.tu.dripWindow }
 
 // msgTime is the event time a message speaks for, as exactly as it says it.
 func msgTime(m tanktemp.Meter) time.Time {
@@ -163,11 +159,11 @@ func (c *Consumer) Feed(m tanktemp.Meter) []Event {
 	switch {
 	case r == nil:
 		// A new run: tanktemp restarted (or this is the first message).
-		// A litre still waiting to be settled can't be any more: creep if
+		// A litre still waiting to be settled can't be any more: drip if
 		// its reed was known to stay closed, else a draw's, since count is
 		// the truth for volume.
-		if c.pend != nil {
-			ev = c.settle(ev, c.pend.long, c.pend.closed)
+		if c.waitingLitre != nil {
+			ev = c.settle(ev, c.waitingLitre.long, c.waitingLitre.closed)
 		}
 		r = &run{}
 		if m.Seq > 1 && c.cur == nil {
@@ -257,10 +253,10 @@ func (c *Consumer) pulses(ev []Event, m tanktemp.Meter, delta int) []Event {
 				At: m.Timestamp, Pulses: delta, Skipped: delta, Litres: float64(delta) * k, Total: c.h.Litres,
 				DrawID: d.ID, Ref: ref,
 			}})
-		case c.pend != nil:
-			c.pend.pulses += delta
-			c.pend.count = m.Count
-			c.pend.total = c.h.Litres
+		case c.waitingLitre != nil:
+			c.waitingLitre.pulses += delta
+			c.waitingLitre.count = m.Count
+			c.waitingLitre.total = c.h.Litres
 		default:
 			c.h.Unattributed += delta
 		}
@@ -280,7 +276,7 @@ func (c *Consumer) pulses(ev []Event, m tanktemp.Meter, delta int) []Event {
 // litre places a new timed litre: in the running draw, or as a litre that
 // would start one.
 func (c *Consumer) litre(ev []Event, l counted, m tanktemp.Meter) []Event {
-	if p := c.pend; p != nil {
+	if p := c.waitingLitre; p != nil {
 		// The reed closed again at l.at, so the waiting litre had opened.
 		// Its closed time is this pulse's last_closed_ms when no pulse was
 		// skipped between them.
@@ -291,24 +287,24 @@ func (c *Consumer) litre(ev []Event, l counted, m tanktemp.Meter) []Event {
 		}
 		// A litre within DrawEnd makes it a draw's first, however long it
 		// was closed. Later than that (advance settles a long one first),
-		// it's a creep candidate if known long, else a draw's (count is the
+		// it's a drip candidate if known long, else a draw's (count is the
 		// truth).
-		creep := l.at.Sub(p.at) >= c.cfg.DrawEnd && (p.long || closed != nil && c.isLong(*closed))
-		ev = c.settle(ev, creep, closed)
+		drip := l.at.Sub(p.at) >= c.tu.drawEnd && (p.long || closed != nil && c.isLong(*closed))
+		ev = c.settle(ev, drip, closed)
 		ev = c.advance(ev, l.at) // a one-litre draw settled late may be over
 	}
 	if c.draw != nil {
 		// advance has ended any draw DrawEnd or more before l.at
 		return c.join(ev, l)
 	}
-	c.pend = &l
+	c.waitingLitre = &l
 	return c.evidence(ev, m)
 }
 
-// isLong says whether a reed closed this long makes a litre a creep
+// isLong says whether a reed closed this long makes a litre a drip
 // candidate.
 func (c *Consumer) isLong(closedMS int64) bool {
-	return time.Duration(closedMS)*time.Millisecond >= c.cfg.CreepClosed
+	return time.Duration(closedMS)*time.Millisecond >= c.tu.dripClosed
 }
 
 // evidence settles the waiting litre from what m says about it. m speaks
@@ -316,7 +312,7 @@ func (c *Consumer) isLong(closedMS int64) bool {
 // is not compared, since tanktemp can round it differently between a
 // litre's pulse and its open.
 func (c *Consumer) evidence(ev []Event, m tanktemp.Meter) []Event {
-	p := c.pend
+	p := c.waitingLitre
 	if p == nil || m.CountingSince.UnixNano() != p.ref.CountingSince.UnixNano() || m.Count != p.count {
 		return ev
 	}
@@ -328,10 +324,10 @@ func (c *Consumer) evidence(ev []Event, m tanktemp.Meter) []Event {
 			return c.settle(ev, false, &cl)
 		}
 		p.long = true
-	case m.Level == tanktemp.LevelClosed && m.Timestamp.Sub(p.at) >= c.cfg.CreepClosed:
-		p.long = true // still closed CreepClosed after it closed
+	case m.Level == tanktemp.LevelClosed && m.Timestamp.Sub(p.at) >= c.tu.dripClosed:
+		p.long = true // still closed DripClosed after it closed
 	}
-	// Long: creep, unless a litre follows within DrawEnd. advance decides
+	// Long: drip, unless a litre follows within DrawEnd. advance decides
 	// that, on this same message, once event time is DrawEnd past the
 	// closing. A reed closed DrawEnd or more gets there on the message that
 	// shows it: its open is timed at last_pulse_at + last_closed_ms exactly.
@@ -341,21 +337,21 @@ func (c *Consumer) evidence(ev []Event, m tanktemp.Meter) []Event {
 	return ev
 }
 
-// settle decides the waiting litre: creep, or the first litre of a draw.
-// candidate says it is a lone long-closed litre: creep only if it continues
-// a continuous flow or completes a regular run (#22), else a one-litre
+// settle decides the waiting litre: drip, or the first litre of a draw.
+// candidate says it is a lone long-closed litre: drip only if it continues
+// a continuous flow or completes a regular run, else a one-litre
 // draw.
 func (c *Consumer) settle(ev []Event, candidate bool, closed *int64) []Event {
-	p := c.pend
-	c.pend = nil
+	p := c.waitingLitre
+	c.waitingLitre = nil
 	p.closed = closed
-	if candidate && c.isCreep(*p) {
-		return c.creep(ev, *p)
+	if candidate && c.isDrip(*p) {
+		return c.drip(ev, *p)
 	}
 	if !candidate {
 		// An ordinary draw: people, not a drip, so any run starts again
-		// (tanktemp's review of #23).
-		c.cands = c.cands[:0]
+		//.
+		c.dripCandidates = c.dripCandidates[:0]
 	}
 	c.draw = &drawState{
 		d: Draw{ID: DrawID(p.ref), Start: p.at, End: p.at, Pulses: p.pulses, Litres: p.litres(),
@@ -366,10 +362,10 @@ func (c *Consumer) settle(ev []Event, candidate bool, closed *int64) []Event {
 	return append(ev, c.litreEvent(*p, false, c.draw.d.ID))
 }
 
-func (c *Consumer) litreEvent(l counted, creep bool, drawID string) Event {
+func (c *Consumer) litreEvent(l counted, drip bool, drawID string) Event {
 	return Event{Type: EventLitre, At: l.at, Litre: &Litre{
 		At: l.at, Pulses: l.pulses, Skipped: l.pulses - 1, Litres: l.litres(), Total: l.total,
-		ClosedMS: l.closed, Creep: creep, DrawID: drawID, Ref: l.ref,
+		ClosedMS: l.closed, Drip: drip, DrawID: drawID, Ref: l.ref,
 	}}
 }
 
@@ -382,7 +378,7 @@ func (c *Consumer) join(ev []Event, l counted) []Event {
 	d.Litres += l.litres()
 	d.To = l.ref
 	ev = append(ev, c.litreEvent(l, false, d.ID))
-	if c.cfg.UpdateEvery > 0 && l.at.Sub(ds.lastUpdate) >= c.cfg.UpdateEvery {
+	if c.tu.updateEvery > 0 && l.at.Sub(ds.lastUpdate) >= c.tu.updateEvery {
 		ds.lastUpdate = l.at
 		ev = append(ev, Event{Type: EventDrawUpdated, At: l.at, Draw: c.drawSnapshot()})
 	}
@@ -402,26 +398,26 @@ func (c *Consumer) drawSnapshot() *Draw {
 	return &d
 }
 
-// isCreep says whether candidate l is creep: it continues the running
-// continuous flow (within CreepWindow of its last litre), or it completes
-// a run of CreepMinLitres candidates, each within CreepWindow of the last,
-// whose gaps are all within CreepSpread of their median. Otherwise it is
+// isDrip says whether candidate l is drip: it continues the running
+// continuous flow (within DripWindow of its last litre), or it completes
+// a run of DripMinLitres candidates, each within DripWindow of the last,
+// whose gaps are all within DripSpread of their median. Otherwise it is
 // kept as part of the run, and is a one-litre draw.
-func (c *Consumer) isCreep(l counted) bool {
-	if c.flow != nil && l.at.Sub(c.flow.f.Last) <= c.cfg.CreepWindow {
+func (c *Consumer) isDrip(l counted) bool {
+	if c.flow != nil && l.at.Sub(c.flow.f.Last) <= c.tu.dripWindow {
 		return true
 	}
-	if n := len(c.cands); n > 0 && l.at.Sub(c.cands[n-1]) > c.cfg.CreepWindow {
-		c.cands = c.cands[:0]
+	if n := len(c.dripCandidates); n > 0 && l.at.Sub(c.dripCandidates[n-1]) > c.tu.dripWindow {
+		c.dripCandidates = c.dripCandidates[:0]
 	}
-	c.cands = append(c.cands, l.at)
-	if n := len(c.cands); n > c.cfg.CreepMinLitres {
-		c.cands = append(c.cands[:0], c.cands[n-c.cfg.CreepMinLitres:]...) // only the last run counts
+	c.dripCandidates = append(c.dripCandidates, l.at)
+	if n := len(c.dripCandidates); n > c.tu.dripMinLitres {
+		c.dripCandidates = append(c.dripCandidates[:0], c.dripCandidates[n-c.tu.dripMinLitres:]...) // only the last run counts
 	}
-	if len(c.cands) < c.cfg.CreepMinLitres {
+	if len(c.dripCandidates) < c.tu.dripMinLitres {
 		return false
 	}
-	return regular(gapsOf(c.cands), c.cfg.CreepSpread)
+	return regular(gapsOf(c.dripCandidates), c.tu.dripSpread)
 }
 
 // gapsOf is the seconds between consecutive times.
@@ -445,9 +441,9 @@ func regular(gaps []float64, spread float64) bool {
 	return true
 }
 
-// creep takes creep litre l: it continues the running continuous flow, or
-// starts one, timed by the run that made it creep.
-func (c *Consumer) creep(ev []Event, l counted) []Event {
+// drip takes drip litre l: it continues the running continuous flow, or
+// starts one, timed by the run that made it drip.
+func (c *Consumer) drip(ev []Event, l counted) []Event {
 	ev = append(ev, c.litreEvent(l, true, ""))
 	if fs := c.flow; fs != nil {
 		fs.secPerL = append(fs.secPerL, l.at.Sub(fs.f.Last).Seconds()/l.litres())
@@ -459,8 +455,8 @@ func (c *Consumer) creep(ev []Event, l counted) []Event {
 	}
 	// The run's earlier litres were given as one-litre draws: the flow
 	// starts at this one, at the run's rate.
-	run := gapsOf(c.cands)
-	c.cands = c.cands[:0]
+	run := gapsOf(c.dripCandidates)
+	c.dripCandidates = c.dripCandidates[:0]
 	c.flow = &flowState{
 		f:       ContinuousFlow{Since: l.at, Last: l.at, Pulses: l.pulses, Litres: l.litres()},
 		secPerL: run,
@@ -476,17 +472,17 @@ func (c *Consumer) advance(ev []Event, t time.Time) []Event {
 	if t.After(c.now) {
 		c.now = t
 	}
-	if p := c.pend; p != nil && p.long && !c.now.Before(p.at.Add(c.cfg.DrawEnd)) {
+	if p := c.waitingLitre; p != nil && p.long && !c.now.Before(p.at.Add(c.tu.drawEnd)) {
 		ev = c.settle(ev, true, p.closed) // long-closed, and no litre followed
 	}
 	var drawAt, flowAt time.Time
-	endDraw := c.draw != nil && !c.now.Before(c.draw.d.End.Add(c.cfg.DrawEnd))
-	endFlow := c.flow != nil && !c.now.Before(c.flow.f.Last.Add(c.cfg.CreepWindow))
+	endDraw := c.draw != nil && !c.now.Before(c.draw.d.End.Add(c.tu.drawEnd))
+	endFlow := c.flow != nil && !c.now.Before(c.flow.f.Last.Add(c.tu.dripWindow))
 	if endDraw {
-		drawAt = c.draw.d.End.Add(c.cfg.DrawEnd)
+		drawAt = c.draw.d.End.Add(c.tu.drawEnd)
 	}
 	if endFlow {
-		flowAt = c.flow.f.Last.Add(c.cfg.CreepWindow)
+		flowAt = c.flow.f.Last.Add(c.tu.dripWindow)
 	}
 	if endFlow && endDraw && flowAt.Before(drawAt) {
 		ev, endFlow = c.endFlow(ev, flowAt), false
@@ -510,37 +506,6 @@ func (c *Consumer) endFlow(ev []Event, at time.Time) []Event {
 	return append(ev, Event{Type: EventContinuousFlowEnded, At: at, Flow: &f})
 }
 
-// TakeCreep takes old's creep run (its candidates), its running
-// continuous flow, and the litre it is still settling, copied, replacing
-// c's: a behaviour reload builds a new consumer, and without them a drip
-// running then would start its run again, its next litres one-litre draws
-// (sweeney/washhouse#31). The settling litre matters as much: a drip litre
-// waits about DrawEnd past its closing, a quarter of a 5-minute drip, and
-// lost it would drop a litre and break the run's spacing (greenhouse's
-// review of #32); carried, it is the same for an ordinary draw's first
-// litre. The reload's replay only sets c's baseline, whose count already
-// includes it, so it isn't counted twice. Whatever c holds of them goes.
-// Each is settled or ended at c's next advance, under c's config.
-func (c *Consumer) TakeCreep(old *Consumer) {
-	if old == nil {
-		return
-	}
-	c.cands = append([]time.Time(nil), old.cands...)
-	c.flow = nil
-	if fs := old.flow; fs != nil {
-		c.flow = &flowState{f: fs.f, secPerL: append([]float64(nil), fs.secPerL...)}
-	}
-	c.pend = nil
-	if p := old.pend; p != nil {
-		x := *p
-		if p.closed != nil {
-			cl := *p.closed
-			x.closed = &cl
-		}
-		c.pend = &x
-	}
-}
-
 // Tick advances event time to t without a message, so a draw or a
 // continuous flow can end. A t at or before the current event time moves
 // nothing.
@@ -552,7 +517,7 @@ func (c *Consumer) Health() Health { return c.h }
 // Fresh says whether the latest message is no older than StaleAfter at now
 // (an event time the caller supplies).
 func (c *Consumer) Fresh(now time.Time) bool {
-	return !c.h.LastTimestamp.IsZero() && now.Sub(c.h.LastTimestamp) <= c.cfg.StaleAfter
+	return !c.h.LastTimestamp.IsZero() && now.Sub(c.h.LastTimestamp) <= c.tu.staleAfter
 }
 
 // Draw returns the running draw, if any.

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/sweeney/identity/common/auth"
 	"github.com/sweeney/washhouse/internal/behaviour"
 	"github.com/sweeney/washhouse/internal/engine"
+	"github.com/sweeney/washhouse/internal/ingest"
 )
 
 // document is a behaviour document that behaviour.Load accepted.
@@ -25,6 +25,9 @@ type document struct {
 func parseDocument(b []byte) (document, error) {
 	bc, ec, err := behaviour.Load(bytes.NewReader(b))
 	if err != nil {
+		return document{}, err
+	}
+	if err := ingest.RoomTopic(bc.RoomTemperatureTopic); err != nil {
 		return document{}, err
 	}
 	var c bytes.Buffer
@@ -40,9 +43,8 @@ type getter interface {
 	Get(ctx context.Context, ns string, dst any) error
 }
 
-// remote is the behaviour namespace: each fetch, validated, and its
-// outcome for /healthz. Keeping the last good document is the service's
-// (service.apply only ever takes a document that parsed).
+// remote is the behaviour namespace: the fetch at start, validated, and
+// its outcome for /healthz.
 type remote struct {
 	get     getter
 	ns      string
@@ -86,11 +88,3 @@ func (r *remote) fetch(ctx context.Context) (document, error) {
 	r.tracker.Record(r.ns, err)
 	return d, err
 }
-
-// refused records that the service refused a document that parsed.
-func (r *remote) refused(err error) { r.tracker.Record(r.ns, err) }
-
-// status is the namespace's latest outcome (zero before any).
-func (r *remote) status() remoteconfig.Status { return r.tracker.Statuses()[r.ns] }
-
-var errNoLoop = errors.New("washhouse is stopping")

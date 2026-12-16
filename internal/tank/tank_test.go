@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/sweeney/common/wire/tanktemp"
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/profile"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 var at = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -21,12 +21,11 @@ func s(x string) *string   { return &x }
 // testEstimator is avail.py's STI 210 vessel with the whole vessel drawable.
 func testEstimator(t *testing.T) *estimate.Estimator {
 	t.Helper()
-	v, err := vessel.New(vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150, SliceMM: 1})
+	v, err := cylinder.New(cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, WaterBottomHeightMM: 150})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := estimate.New(v, estimate.Config{ColdC: 10, MinC: 40, MixC: 40, KWhPerLitreK: 4.186 / 3600,
-		LowFactor: 0.85, DrawFromMM: 0, DrawToMM: 2000})
+	e, err := estimate.New(v, estimate.Config{ColdFeedC: 10, DrawFromMM: 0, DrawToMM: 2000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,4 +278,12 @@ func mustProfile3(t *testing.T, p2, p3, p4 float64) *profile.Profile {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// By default a suspect reading (tanktemp's 85 °C power-on value, or one it
+// flags) is unknown, never trusted.
+func TestDefaultTuning(t *testing.T) {
+	if defaultTuning.trustSuspect {
+		t.Error("suspect readings trusted by default")
+	}
 }

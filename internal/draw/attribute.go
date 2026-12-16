@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/sweeney/common/wire/boiler"
+	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/tank"
 )
@@ -40,8 +41,7 @@ const (
 	ReasonInterrupted Reason = "interrupted"
 	// ReasonSharesEarly: some tank had no uninterrupted balance sweep, so
 	// the shares come from the share sweep's losses, which read the split
-	// before the probes have settled (on the 50 L shower, 0.76 right against
-	// 0.89 settled).
+	// before the probes have settled.
 	ReasonSharesEarly Reason = "shares_early"
 	// ReasonNoLoss: the tanks lost no heat, so there is no split and no
 	// volume.
@@ -104,7 +104,7 @@ type Attribution struct {
 	Draw  meter.Draw
 	Tanks []TankAttribution // in Config.Tanks order
 	// OutletC is the outlet peaks weighted by the measured shares, or by
-	// Config.OutletSplit when the shares are withheld: the system's
+	// Config.NominalDrawShares when the shares are withheld: the system's
 	// delivered temperature.
 	OutletC *float64
 	// InletDropC is the largest inlet drop of any tank.
@@ -131,17 +131,17 @@ type Attribution struct {
 // Each tank's sweeps are chosen so:
 //   - before: the last sweep before the first litre, no older than
 //     MaxSweepGap;
-//   - share: the first sweep at or after the last litre + ShareSettle, no
+//   - share: the first sweep at or after the last litre + ShareSweepDelay, no
 //     later than MaxSweepGap past that;
-//   - balance: the first sweep at or after the last litre + BalanceSettle,
+//   - balance: the first sweep at or after the last litre + BalanceSweepDelay,
 //     likewise; or, if the next draw (w.Cut) starts first, the last sweep
 //     before it (ReasonInterrupted), and never earlier than the share
 //     sweep.
-func Attribute(cfg Config, d meter.Draw, w Window) Attribution {
+func Attribute(cfg settings, d meter.Draw, w Window) Attribution {
 	a := Attribution{Draw: d}
 	var reasons reasonSet
-	shareTarget := d.End.Add(cfg.ShareSettle)
-	balTarget := d.End.Add(cfg.BalanceSettle)
+	shareTarget := d.End.Add(cfg.ShareSweepDelay)
+	balTarget := d.End.Add(cfg.BalanceSweepDelay)
 	missing := false
 	sels := make([]selection, len(cfg.Tanks))
 	for k, id := range cfg.Tanks {
@@ -235,20 +235,18 @@ func Attribute(cfg Config, d meter.Draw, w Window) Attribution {
 		litres := make([]float64, len(a.Tanks))
 		sum := 0.0
 		for k, ta := range a.Tanks {
-			per := cfg.KWhPerLitreK * (*ta.PeakUsedC - cfg.ColdC)
+			per := estimate.KWhPerLitreK * (*ta.PeakUsedC - cfg.ColdFeedC)
 			if per > 0 && *ta.LostKWh > 0 {
 				litres[k] = *ta.LostKWh / per
 			}
 			sum += litres[k]
 		}
 		if sum > 0 {
-			out := 0.0
 			shares = make([]float64, len(a.Tanks))
 			for k := range a.Tanks {
 				shares[k] = litres[k] / sum
-				out += shares[k] * *a.Tanks[k].PeakUsedC
 			}
-			a.OutletC = ptr(out)
+			a.OutletC = ptr(mixC(shares, a.Tanks))
 		} else {
 			reasons.add(ReasonNoLoss)
 		}
@@ -293,11 +291,7 @@ func Attribute(cfg Config, d meter.Draw, w Window) Attribution {
 	withheld := a.MaskedByReheat || reasons[ReasonHWUnknown]
 	switch {
 	case withheld && !missing:
-		out := 0.0
-		for k := range a.Tanks {
-			out += cfg.OutletSplit[k] * *a.Tanks[k].PeakUsedC
-		}
-		a.OutletC = ptr(out)
+		a.OutletC = ptr(mixC(cfg.NominalDrawShares, a.Tanks))
 	case shares != nil:
 		for k := range a.Tanks {
 			a.Tanks[k].Share = ptr(shares[k])
@@ -311,8 +305,8 @@ func Attribute(cfg Config, d meter.Draw, w Window) Attribution {
 		a.EnergyKWh = ptr(total)
 		if total <= 0 {
 			a.HeatBalanceL = ptr(0)
-		} else if a.OutletC != nil && *a.OutletC > cfg.ColdC {
-			a.HeatBalanceL = ptr(max(0, total/(cfg.KWhPerLitreK*(*a.OutletC-cfg.ColdC))))
+		} else if a.OutletC != nil && *a.OutletC > cfg.ColdFeedC {
+			a.HeatBalanceL = ptr(max(0, total/(estimate.KWhPerLitreK*(*a.OutletC-cfg.ColdFeedC))))
 		}
 	}
 	return a
@@ -321,7 +315,7 @@ func Attribute(cfg Config, d meter.Draw, w Window) Attribution {
 // thermocline flags a before sweep whose cold layer sits between a pair
 // of gap probes: the low one below ThermoclineC, the high one at or above
 // it.
-func thermocline(cfg Config, s *tank.Sweep, r *reasonSet) {
+func thermocline(cfg settings, s *tank.Sweep, r *reasonSet) {
 	for _, g := range cfg.Gaps {
 		lo, hi := readingAt(s, g.Low), readingAt(s, g.High)
 		switch {
@@ -462,6 +456,18 @@ func firstFrom(ss []tank.Sweep, t time.Time, gap time.Duration) *tank.Sweep {
 		return &ss[i]
 	}
 	return nil
+}
+
+// mixC is the tanks' outlet temperatures (PeakUsedC, all known) weighted
+// by w. Each product is rounded before it is added (the float64
+// conversion stops Go fusing them into one multiply-add on arm64), so the
+// result is the same on every CPU and the published value with it.
+func mixC(w []float64, tanks []TankAttribution) float64 {
+	out := 0.0
+	for k := range tanks {
+		out += float64(w[k] * *tanks[k].PeakUsedC)
+	}
+	return out
 }
 
 // outletPeak is the highest outlet reading in sweeps from from to to.

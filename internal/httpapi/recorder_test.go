@@ -145,16 +145,16 @@ func TestSnapshotsAreImmutable(t *testing.T) {
 	}
 }
 
-// The behaviour and its time; keep follows the document.
+// The behaviour and its time, leaving the draws as they are.
 func TestRecorderBehaviour(t *testing.T) {
 	r := NewRecorder(5)
 	at := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i, id := range []string{"a", "b", "c"} {
 		_ = r.After(engine.State{At: at, System: engine.SystemUnknown}, []engine.Event{endedEvent(id, at.Add(time.Duration(i)*time.Minute))})
 	}
-	r.Behaviour([]byte(`{"x":1}`), at, 1)
+	r.Behaviour([]byte(`{"x":1}`), at)
 	s := r.Snapshot()
-	if string(s.Behaviour) != `{"x":1}` || !s.AppliedAt.Equal(at) || len(s.Draws) != 1 {
+	if string(s.Behaviour) != `{"x":1}` || !s.AppliedAt.Equal(at) || len(s.Draws) != 3 {
 		t.Errorf("snapshot %+v", s)
 	}
 }
@@ -169,10 +169,6 @@ func TestTrimmedDrawsHaveNoSpareCapacity(t *testing.T) {
 	}
 	if d := r.Snapshot().Draws; cap(d) != len(d) {
 		t.Errorf("len %d, cap %d", len(d), cap(d))
-	}
-	r.Behaviour(nil, at, 1)
-	if d := r.Snapshot().Draws; cap(d) != len(d) {
-		t.Errorf("after Behaviour: len %d, cap %d", len(d), cap(d))
 	}
 }
 
@@ -194,7 +190,7 @@ func TestFailedAfterChangesNothing(t *testing.T) {
 	if err := r.After(next, []engine.Event{badDraw}); err == nil {
 		t.Fatal("a draw of NaN litres encoded")
 	}
-	r.Behaviour([]byte(`{}`), at, 5)
+	r.Behaviour([]byte(`{}`), at)
 	s := r.Snapshot()
 	if string(s.State) != string(before.State) || len(s.Tanks) != 1 || s.Tanks["t"] == nil || len(s.TankIDs) != 1 || len(s.Draws) != 1 {
 		t.Errorf("after a failed After: %d tanks %v, %d draws", len(s.Tanks), s.TankIDs, len(s.Draws))

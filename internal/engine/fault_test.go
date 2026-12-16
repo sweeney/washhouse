@@ -49,7 +49,7 @@ func blindAt(code string) func(time.Time) tanktemp.State {
 	return func(at time.Time) tanktemp.State { return blind(right, at, code) }
 }
 
-func faultCfg() Config {
+func faultCfg() settings {
 	c := planConfig()
 	c.TankFaultAfter, c.TankRestoreAfter = 5*time.Minute, 2*time.Minute
 	return c
@@ -116,16 +116,16 @@ func TestLowHotWaterFromAPartial(t *testing.T) {
 		if _, err := e.TankState(uniform(left, t1, 20)); err != nil {
 			t.Fatal(err)
 		}
-		if e.low == nil || !*e.low {
-			t.Fatalf("right blind, left cold: the held value is %v, want true kept", e.low)
+		if e.low.held == nil || !*e.low.held {
+			t.Fatalf("right blind, left cold: the held value is %v, want true kept", e.low.held)
 		}
 		t1 = t1.Add(30 * time.Second)
 		sweepEvery(t, e, t1, t1, 60, blindAt("bus_low"))
 		if lw := e.State().LowHotWater; lw == nil || *lw {
 			t.Fatalf("left hot alone, right blind: low_hot_water %v, want false", lw)
 		}
-		if e.low == nil || *e.low {
-			t.Fatalf("the held value is %v, want false: a partial that clears the level clears the hold", e.low)
+		if e.low.held == nil || *e.low.held {
+			t.Fatalf("the held value is %v, want false: a partial that clears the level clears the hold", e.low.held)
 		}
 		// Back with the right cold: the left alone is well above, so false holds.
 		t2 := t1.Add(30 * time.Second)
@@ -145,8 +145,8 @@ func TestLowHotWaterFromAPartial(t *testing.T) {
 		if lw := e.State().LowHotWater; lw != nil {
 			t.Errorf("left cold, right blind: low_hot_water %v, want unknown (the right may hold plenty)", *lw)
 		}
-		if e.low == nil || *e.low {
-			t.Errorf("the held value is %v, want false kept for the right's return", e.low)
+		if e.low.held == nil || *e.low.held {
+			t.Errorf("the held value is %v, want false kept for the right's return", e.low.held)
 		}
 	})
 }
@@ -405,45 +405,15 @@ func TestABlindTankStopsHeatingAtOnce(t *testing.T) {
 	}
 }
 
-// A reload mid-fault carries it on: no second tank_lost, and the restore
-// gives the first since.
-func TestAReloadKeepsAFault(t *testing.T) {
-	e := newEngine(t, faultCfg())
-	sweepEvery(t, e, t0, t0.Add(time.Minute), 60, hot)
-	t1 := t0.Add(90 * time.Second)
-	sweepEvery(t, e, t1, t1.Add(6*time.Minute), 60, blindAt("bus_low"))
-	n := newEngine(t, faultCfg())
-	n.TakeFaults(e)
-	t2 := t1.Add(390 * time.Second)
-	ev := sweepEvery(t, n, t2, t2.Add(2*time.Minute), 60, blindAt("bus_low"))
-	if f := n.State().Tanks[1].Fault; f == nil || !f.Lost || !f.Since.Equal(t1) {
-		t.Errorf("after the reload: fault %+v, want lost since %v", f, t1)
-	}
-	// Before the new engine's first sweep of it, the fault keeps its errors
-	// (tanktemp's review of #18).
-	m := newEngine(t, faultCfg())
-	m.TakeFaults(e)
-	m.TankState(uniform(left, t2, 60))
-	if f := m.State().Tanks[1].Fault; f == nil || !maps.Equal(f.Errors, map[string]int{"bus_low": 5}) {
-		t.Errorf("after the reload, before a sweep of it: fault %+v, want bus_low ×5 kept", f)
-	}
-	t3 := t2.Add(150 * time.Second)
-	ev = append(ev, sweepEvery(t, n, t3, t3.Add(3*time.Minute), 60, hot)...)
-	if lost, restored := ofType(ev, EventTankLost), ofType(ev, EventTankRestored); len(lost) != 0 || len(restored) != 1 ||
-		!restored[0].Restored.LostSince.Equal(t1) {
-		t.Errorf("after the reload: %d tank_lost, restored %+v, want none and one since %v", len(lost), restored, t1)
-	}
-}
-
 // The delays are required.
 func TestFaultDelaysAreValidated(t *testing.T) {
-	for _, c := range []func(*Config){
-		func(c *Config) { c.TankFaultAfter = 0 },
-		func(c *Config) { c.TankRestoreAfter = -time.Second },
+	for _, c := range []func(*settings){
+		func(c *settings) { c.TankFaultAfter = 0 },
+		func(c *settings) { c.TankRestoreAfter = -time.Second },
 	} {
 		cfg := faultCfg()
 		c(&cfg)
-		if _, err := New(cfg); err == nil {
+		if _, err := newWithTuning(cfg); err == nil {
 			t.Errorf("%+v was accepted", cfg)
 		}
 	}
@@ -540,11 +510,11 @@ func TestFixtureRightBusLost(t *testing.T) {
 	t.Logf("%d blind states, %d with a partial; its usable_l40_low %.1f–%.1f L", blindStates, partials, minLow, maxLow)
 	// 7: the left tank's range, which clears the level throughout.
 	// 314.2 L in tanktemp's table, from main before #22: a one-litre draw
-	// in the spell (a litre once taken for creep) now resets the left
+	// in the spell (a litre once taken for drip) now resets the left
 	// tank's outlet correction, which ramps back over ua_quiet, so its
 	// highest figure is 305.2.
 	if partials < 5000 || math.Abs(minLow-189.4) > 0.5 || math.Abs(maxLow-305.2) > 0.5 ||
-		!(minLow > cfg.LowHotWaterL+cfg.LowHotWaterMarginL) {
+		!(minLow > cfg.LowHotWaterLitres+cfg.LowHotWaterClearMarginLitres) {
 		t.Errorf("%d partials, usable_l40_low %.1f–%.1f; want 189.4–314.2", partials, minLow, maxLow)
 	}
 
@@ -594,38 +564,38 @@ func TestFixtureRightBusLost(t *testing.T) {
 // (sweeney/washhouse#19).
 func TestAnOldRoomReadingDoesNotStartTheClock(t *testing.T) {
 	e := newEngine(t, faultCfg())
-	e.Ambient(t0.Add(-30*time.Minute), 21)
+	e.RoomTemperature(t0.Add(-30*time.Minute), 21)
 	if _, err := e.TankState(uniform(left, t0, 60)); err != nil {
 		t.Fatal(err)
 	}
 	if f := e.State().Tanks[1].Fault; f != nil {
 		t.Errorf("right not yet heard, a moment after the start: fault %+v, want none", f)
 	}
-	if a := e.State().AmbientC; a == nil || *a != 21 {
-		t.Errorf("the room reading, 30 min old: %v, want 21 (ambient_stale is 40 min)", fm(a, "%v"))
+	if a := e.State().RoomC; a == nil || *a != 21 {
+		t.Errorf("the room reading, 30 min old: %v, want 21 (RoomStale is 60 min)", fm(a, "%v"))
 	}
 }
 
 // An old room reading first, then tanktemp's first sweep: the clock starts
-// at the sweep, so a draw UAQuiet − 1 min later doesn't count as following
+// at the sweep, so a draw HeatLossQuiet − 1 min later doesn't count as following
 // a rest, and teaches no outlet correction (tanktemp's review of #21).
 func TestAnOldRoomReadingDoesNotMakeARest(t *testing.T) {
 	cfg := faultCfg()
 	e := newEngine(t, cfg)
-	e.Ambient(t0.Add(-35*time.Minute), 21)
+	e.RoomTemperature(t0.Add(-35*time.Minute), 21)
 	e.TankState(uniform(left, t0, 60))
 	e.TankState(uniform(right, t0, 60))
 	if !e.started.Equal(t0) {
 		t.Fatalf("started %v, want tanktemp's first sweep %v", e.started, t0)
 	}
-	d := meter.Draw{ID: "d-1", Start: t0.Add(cfg.Thermal.UAQuiet - time.Minute)}
+	d := meter.Draw{ID: "d-1", Start: t0.Add(e.thermal.HeatLossQuiet() - time.Minute)}
 	e.drawStarts(d)
-	if r := e.outletRest[d.ID]; len(r) != 0 {
-		t.Errorf("a draw %v after the start counted as rested: %v", cfg.Thermal.UAQuiet-time.Minute, r)
+	if r := e.outlet.rest[d.ID]; len(r) != 0 {
+		t.Errorf("a draw %v after the start counted as rested: %v", e.thermal.HeatLossQuiet()-time.Minute, r)
 	}
-	d = meter.Draw{ID: "d-2", Start: t0.Add(cfg.Thermal.UAQuiet)}
+	d = meter.Draw{ID: "d-2", Start: t0.Add(e.thermal.HeatLossQuiet())}
 	e.drawStarts(d)
-	if r := e.outletRest[d.ID]; len(r) != 2 {
-		t.Errorf("a draw UAQuiet after the start: rest %v, want both tanks'", r)
+	if r := e.outlet.rest[d.ID]; len(r) != 2 {
+		t.Errorf("a draw HeatLossQuiet after the start: rest %v, want both tanks'", r)
 	}
 }

@@ -32,9 +32,20 @@ HEARTBEAT = ('{"status":{"event":"HEARTBEAT","ch":"OFF","hw":"ON","ready":true,'
              '"event_counts":{"ch_on":1},"network":{"type":"wifi","ip":"10.9.9.8",'
              '"gateway":"10.9.9.1","ssid":"examplenet"},"config":{"poll_ms":100}}}')
 
-CLIMATE = ('{"battery":100,"humidity":40.5,"humidity_calibration":0,'
-           '"last_seen":1906452000000,"linkquality":170,"temperature":21.25,'
-           '"temperature_calibration":0,"update":{"installed_version":1,"state":"idle"}}')
+ROOM_TOPIC = "house/state/devices/climate_groundfloor_boiler-room"
+# statehouse's retained device message for the boiler-room climate sensor.
+ROOM = ('{"id":"climate_groundfloor_boiler-room","display_name":"Climate: Boiler Room",'
+        '"class":"environmental_sensor","room":"groundfloor.boiler-room",'
+        '"floor":"groundfloor","location":"groundfloor.boiler-room",'
+        '"identity":{"scheme":"zigbee","primary":"0x00124b0000abcdef",'
+        '"display":"climate_groundfloor_boiler-room"},"availability":"online",'
+        '"activity":{"state":"reporting","last_changed":"2030-06-01T08:00:00.5Z",'
+        '"last_changed_ago":100,"confidence":0.9},'
+        '"latest":{"temperature_c":21.25,"humidity_pct":40.5,"battery_pct":100,'
+        '"linkquality":170,"last_seen":"2030-06-01T09:59:30.19272683Z",'
+        '"last_seen_ago":30,"stale":false},'
+        '"lifetime":{"min_temperature_c":{"value":19,"at":"2030-05-01T00:00:00Z"}},'
+        '"warnings":[]}')
 
 
 def line(recv, topic, payload):
@@ -65,7 +76,8 @@ class Reduce(unittest.TestCase):
                          '{"version":"fixture"}')
 
     def test_drops_other_topics(self):
-        for topic in ("house/state/devices/hot_water", "water/hot/washhouse/draw",
+        for topic in ("house/state/devices/hot_water",
+                      "house/state/devices/climate_groundfloor_kitchen", "water/hot/washhouse/draw",
                       "water/hot/tanktempX/meter", "energy/boiler/sensor/other",
                       "zigbee2mqtt/climate_groundfloor_kitchen",
                       "zigbee2mqtt/climate_groundfloor_boiler-room/availability"):
@@ -88,12 +100,19 @@ class Reduce(unittest.TestCase):
         self.assertIsNone(fixture.reduce("energy/boiler/sensor/system", '{"other":{}}'))
         self.assertIsNone(fixture.reduce("energy/boiler/sensor/system", 'not json'))
 
-    def test_climate_reduced_to_temperature_and_humidity(self):
-        out = fixture.reduce("zigbee2mqtt/climate_groundfloor_boiler-room", CLIMATE)
-        self.assertEqual(json.loads(out), {"temperature": 21.25, "humidity": 40.5})
-        self.assertNotIn("last_seen", out)
+    def test_room_reduced_to_what_washhouse_reads(self):
+        # statehouse's device message: availability, and the latest
+        # reading's temperature, when it was seen and whether it is stale.
+        # Names, rooms, the radio address and the history are dropped.
+        out = fixture.reduce(ROOM_TOPIC, ROOM)
+        self.assertEqual(out, '{"availability":"online","latest":{"temperature_c":21.25,'
+                              '"last_seen":"2030-06-01T09:59:30.19272683Z","stale":false}}')
+        self.assertIsNone(fixture.reduce(ROOM_TOPIC, '{"id":"x"}'))
+        self.assertIsNone(fixture.reduce(ROOM_TOPIC, 'not json'))
+
+    def test_zigbee_room_topic_no_longer_kept(self):
         self.assertIsNone(fixture.reduce("zigbee2mqtt/climate_groundfloor_boiler-room",
-                                         '{"battery":100}'))
+                                         '{"temperature":21.25,"humidity":40.5}'))
 
 
 STATE = ('{"device_id":"hot_water_cylinder_left","timestamp":"2030-06-01T10:00:00Z",'
@@ -352,6 +371,12 @@ class Cut(unittest.TestCase):
                                '{"status":{"event":"HEARTBEAT","ch":"OFF","hw":"ON",'
                                '"ready":true,"timestamp":"2001-01-01T00:00:01Z"}}\n'])
 
+    def test_room_last_seen_is_shifted(self):
+        out, _ = self.cut([line(recv("10:00:01"), ROOM_TOPIC, ROOM)])
+        self.assertEqual(out, ['2001-01-01T00:00:01+0000 ' + ROOM_TOPIC +
+                               ' {"availability":"online","latest":{"temperature_c":21.25,'
+                               '"last_seen":"2000-12-31T23:59:30.19272683Z","stale":false}}\n'])
+
     def test_nothing_in_window_selects_nothing(self):
         out, stats = self.cut(start="2030-06-02T00:00:00Z", end="2030-06-02T01:00:00Z")
         self.assertEqual(stats.window, 0)
@@ -374,6 +399,12 @@ class Privacy(unittest.TestCase):
     def test_refuses_ssid_any_case(self):
         for word in ("ssid", "SSID", "wifi_Ssid"):
             self.assertTrue(self.problems('x t {"%s":"n"}\n' % word), word)
+
+    def test_refuses_a_radio_address(self):
+        # A zigbee IEEE address names one physical device.
+        for bad in ("0x00124b0000abcdef", "0xF044D3FFFE9B521D"):
+            self.assertTrue(self.problems('x t {"primary":"%s"}\n' % bad), bad)
+        self.assertEqual(self.problems('x t {"n":"0x1f","rom":"28-00001172de60"}\n'), [])
 
     def test_refuses_ip_key(self):
         self.assertTrue(self.problems('x t {"net":{"ip" : "10.0.0.1"}}\n'))

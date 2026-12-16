@@ -29,6 +29,13 @@
 # After the switch, washhouse must be active, and its /healthz on the host
 # and at the public URL must show the new commit. Three releases are kept.
 #
+# Exit: 0 done; 1 refused or failed before the switch (what ran still
+# runs); 3 switched, but the release isn't serving on the host (roll
+# back); 4 serving on the host, but not at the public URL (the route,
+# not the build); 5 something failed after the switch began, so what
+# runs is unknown. A caller can act on these, so no failure after the
+# switch begins is ever 1: an EXIT trap turns it into 5.
+#
 # Tests: deploy/deploy_test.sh.
 set -euo pipefail
 
@@ -43,6 +50,18 @@ WAIT=45
 
 usage() { sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 die() { echo "deploy: $*" >&2; exit 1; }
+
+# SWITCHING is set when the switch begins; from then on an exit other
+# than 0, 3 or 4 is 5.
+SWITCHING=""
+after_switch() {
+    local rc=$?
+    [ -n "$SWITCHING" ] || return 0
+    case $rc in 0 | 3 | 4) return 0 ;; esac
+    echo "deploy: failed (exit $rc) after the switch began: what runs is unknown; look at /healthz" >&2
+    exit 5
+}
+trap after_switch EXIT
 
 CHECK="" YES="" ROLLBACK=""
 while [ $# -gt 0 ]; do
@@ -109,6 +128,7 @@ journal() {
 switch_to() {
     local release=$1 commit=$2 i body
     mark_journal
+    SWITCHING=1
     on_host "ln -sfn releases/$release $APP/current.new && mv -T $APP/current.new $APP/current && sudo -n systemctl restart $SERVICE"
     echo "=== Checking ==="
     for i in $(seq 1 "$WAIT"); do
@@ -119,7 +139,7 @@ switch_to() {
             echo "  ✗ $SERVICE isn't serving $commit on the host after ${WAIT}s. Its journal:" >&2
             journal | sed 's/^/    /' >&2
             echo "  The release before is one command away: deploy/deploy.sh --rollback" >&2
-            exit 1
+            exit 3
         }
         sleep 1
     done
@@ -138,7 +158,7 @@ switch_to() {
     done
     echo "  ✗ $PUBLIC_HEALTH doesn't serve $commit (it said: ${body:-nothing})." >&2
     echo "    The host does, so it's the route: DNS, the tunnel or the proxy." >&2
-    exit 1
+    exit 4
 }
 
 confirm() {
@@ -223,5 +243,7 @@ on_host "mkdir -p $RELEASES && mv $NEXT $RELEASES/$RELEASE"
 switch_to "$RELEASE" "$COMMIT"
 
 echo "=== Keeping $KEEP releases ===" # the newest is the one just switched to
-on_host "cd $RELEASES && ls -t | tail -n +$((KEEP + 1)) | xargs -r rm -rf --"
+# What serves is settled: a failed clean-up only says so.
+on_host "cd $RELEASES && ls -t | tail -n +$((KEEP + 1)) | xargs -r rm -rf --" ||
+    echo "  couldn't remove old releases from $RELEASES; the deploy stands" >&2
 echo "=== Deployed $COMMIT ==="

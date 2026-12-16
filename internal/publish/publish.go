@@ -167,7 +167,7 @@ func State(s engine.State) ([]byte, error) {
 		LowHotWater: s.LowHotWater,
 		State:       washhouse.SystemState(s.System), StateSince: tm(s.SystemSince),
 		Boiler:     washhouse.Boiler{HW: s.Boiler.HW, CH: s.Boiler.CH},
-		AmbientC:   n(s.AmbientC),
+		AmbientC:   n(s.RoomC),
 		ActiveDraw: active(s.ActiveDraw),
 		Meter: washhouse.Meter{Timestamp: tm(s.Meter.At), CountingSince: tm(s.Meter.CountingSince),
 			Count: s.Meter.Count, LitresSinceStart: n(s.Meter.Litres), ContinuousFlow: flow(s.Meter.ContinuousFlow)},
@@ -191,7 +191,7 @@ func Tank(s engine.State, t engine.TankState) ([]byte, error) {
 		DeviceID: t.DeviceID, Timestamp: washhouse.Time{Time: s.At}, SweepAt: tm(t.At),
 		State: washhouse.TankState(t.State), HeatSource: src(t.HeatSource),
 		StoredKWh: n(t.StoredKWh), MeanC: n(t.MeanC), TopC: n(t.TopC), HotL: n(t.HotL),
-		UsableL40: n(t.UsableL40), UsableL40Low: n(t.UsableL40Low), PowerKW: n(t.PowerKW), UAWPerK: n(t.UAWPerK),
+		UsableL40: n(t.UsableL40), UsableL40Low: n(t.UsableL40Low), PowerKW: n(t.PowerKW), UAWPerK: n(t.HeatLossWPerK),
 		ProbesOK: t.ProbesOK, ProbesTotal: t.ProbesTotal, Fault: fault(t.Fault),
 	})
 }

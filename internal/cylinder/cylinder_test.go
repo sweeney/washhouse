@@ -1,4 +1,4 @@
-package vessel
+package cylinder
 
 import (
 	"math"
@@ -8,9 +8,9 @@ import (
 
 // sti210 is avail.py's vessel for the Ariston Classico HE STI 210 (550 mm
 // outside, 1498 mm tall, 200 L), with its ASSUMED inner diameter, dome depth
-// and z0. Test data only: washhouse takes the geometry from its config.
+// and the water bottom height. Test data only: washhouse takes the geometry from its config.
 func sti210() Params {
-	return Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150, SliceMM: 1}
+	return Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, WaterBottomHeightMM: 150}
 }
 
 func TestSTI210Validates(t *testing.T) {
@@ -29,10 +29,9 @@ func TestValidateRefusesBadParams(t *testing.T) {
 		{"negative diameter", func(p *Params) { p.InnerDiameterMM = -1 }, "inner diameter"},
 		{"zero dome", func(p *Params) { p.DomeDepthMM = 0 }, "dome depth"},
 		{"dome deeper than radius", func(p *Params) { p.DomeDepthMM = 231 }, "dome depth"},
-		{"negative z0", func(p *Params) { p.Z0MM = -1 }, "z0"},
-		{"zero slice", func(p *Params) { p.SliceMM = 0 }, "slice"},
+		{"negative water bottom", func(p *Params) { p.WaterBottomHeightMM = -1 }, "water bottom height"},
 		{"NaN capacity", func(p *Params) { p.CapacityL = math.NaN() }, "capacity"},
-		{"Inf z0", func(p *Params) { p.Z0MM = math.Inf(1) }, "z0"},
+		{"Inf water bottom", func(p *Params) { p.WaterBottomHeightMM = math.Inf(1) }, "water bottom height"},
 		{"domes hold more than capacity", func(p *Params) { p.CapacityL = 10 }, "capacity"},
 	}
 	for _, c := range cases {
@@ -110,9 +109,7 @@ func TestSlicesCoverTheWaterAtSliceSteps(t *testing.T) {
 }
 
 func TestCoarserSlicesHoldTheSameWater(t *testing.T) {
-	p := sti210()
-	p.SliceMM = 5
-	v, err := New(p)
+	v, err := newVessel(sti210(), tuning{sliceMM: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +143,7 @@ func TestSlicesIsACopy(t *testing.T) {
 	}
 	v.Slices()[0].Litres = 99
 	if v.Slices()[0].Litres == 99 {
-		t.Error("Slices() exposes the vessel's own slice")
+		t.Error("Slices() exposes the cylinder's own slice")
 	}
 }
 
@@ -154,12 +151,11 @@ func TestSlicesIsACopy(t *testing.T) {
 // (42 / 0.7 = 60.00000000000001) is valid; a real remainder is still refused.
 func TestDomeDepthToleratesFloatSlicing(t *testing.T) {
 	p := sti210()
-	p.DomeDepthMM, p.SliceMM = 42, 0.7
-	if err := p.Validate(); err != nil {
+	p.DomeDepthMM = 42
+	if err := p.validate(tuning{sliceMM: 0.7}); err != nil {
 		t.Errorf("42 mm in 0.7 mm slices: %v", err)
 	}
 	p.DomeDepthMM = 60.1
-	p.SliceMM = 1
 	if err := p.Validate(); err == nil {
 		t.Error("60.1 mm in 1 mm slices was accepted")
 	}
@@ -170,11 +166,19 @@ func TestDomeDepthToleratesFloatSlicing(t *testing.T) {
 // spherical cap's exact volume, πh²(3R−h)/3.
 func TestDomeIntegratesEveryWholeSlice(t *testing.T) {
 	p := sti210()
-	p.DomeDepthMM, p.SliceMM = 66, 1.1
-	g := p.geometry()
+	p.DomeDepthMM = 66
+	g := p.geometry(1.1)
 	h := p.DomeDepthMM
 	exact := math.Pi * h * h * (3*g.rSph - h) / 3 / 1e6
 	if d := math.Abs(g.domeL-exact) / exact; d > 1e-3 {
 		t.Errorf("dome %.4f L, exact cap %.4f L (%.2f%% off)", g.domeL, exact, 100*d)
+	}
+}
+
+// The default tuning is valid: a slice finite and above 0, and avail.py's
+// 1 mm, which internal/estimate's parity test holds washhouse to.
+func TestDefaultTuning(t *testing.T) {
+	if s := defaultTuning.sliceMM; math.IsNaN(s) || math.IsInf(s, 0) || s != 1 {
+		t.Errorf("sliceMM %v, want 1", s)
 	}
 }

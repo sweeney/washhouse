@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/profile"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 // relTol is the agreement required. Go follows avail.py's arithmetic term
@@ -71,11 +71,11 @@ type result struct {
 	Top   float64 `json:"top"`
 }
 
-// testVessel is avail.py's vessel, from parity.json: the geometry is test
+// testShape is avail.py's vessel, from parity.json: the geometry is test
 // data, never built into washhouse.
-func testVessel(t *testing.T) *vessel.Vessel {
+func testShape(t *testing.T) *cylinder.Shape {
 	t.Helper()
-	return parityVessel(t, loadParity(t))
+	return parityShape(t, loadParity(t))
 }
 
 func loadParity(t *testing.T) parity {
@@ -103,25 +103,27 @@ func agree(t *testing.T, name string, got, want float64) {
 	}
 }
 
-func parityVessel(t *testing.T, p parity) *vessel.Vessel {
+func parityShape(t *testing.T, p parity) *cylinder.Shape {
 	t.Helper()
-	vp := vessel.Params{
-		CapacityL:       p.Params.CapacityL,
-		InnerDiameterMM: p.Params.InnerDiameterMM,
-		DomeDepthMM:     p.Params.DomeDepthMM,
-		Z0MM:            p.Params.Z0MM,
-		SliceMM:         p.Params.SliceMM,
+	vp := cylinder.Params{
+		CapacityL:           p.Params.CapacityL,
+		InnerDiameterMM:     p.Params.InnerDiameterMM,
+		DomeDepthMM:         p.Params.DomeDepthMM,
+		WaterBottomHeightMM: p.Params.Z0MM,
 	}
-	v, err := vessel.New(vp)
+	v, err := cylinder.New(vp)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if v.SliceMM() != p.Params.SliceMM {
+		t.Fatalf("the vessel's slices are %v mm, avail.py's %v", v.SliceMM(), p.Params.SliceMM)
 	}
 	return v
 }
 
 func TestGeometryParity(t *testing.T) {
 	p := loadParity(t)
-	v := parityVessel(t, p)
+	v := parityShape(t, p)
 	s, g := v.Summary(), p.Geometry
 	agree(t, "DomeL", s.DomeL, g.DomeL)
 	agree(t, "StraightMM", s.StraightMM, g.StraightMM)
@@ -159,7 +161,7 @@ func TestGeometryParity(t *testing.T) {
 // hot outlet (1237).
 func TestGeometryTextParity(t *testing.T) {
 	p := loadParity(t)
-	v := parityVessel(t, p)
+	v := parityShape(t, p)
 	s, vp := v.Summary(), v.Params()
 	var b strings.Builder
 	fmt.Fprintf(&b, "inner D %.0f mm, dome %.0f mm (%.1f L each), straight %.0f mm at %.2f L/cm; water from %.0f to %.0f mm; total %.1f L\n",
@@ -174,10 +176,13 @@ func TestGeometryTextParity(t *testing.T) {
 
 func TestAssessParity(t *testing.T) {
 	p := loadParity(t)
-	v := parityVessel(t, p)
+	v := parityShape(t, p)
+	// washhouse's tuning is avail.py's.
+	if tu := defaultTuning; tu.minC != p.Params.TMinC || tu.mixC != p.Params.TMixC || KWhPerLitreK != p.Params.KWhPerLitreK {
+		t.Fatalf("tuning %+v and heat capacity %v, avail.py's min %v, mix %v, %v", tu, KWhPerLitreK, p.Params.TMinC, p.Params.TMixC, p.Params.KWhPerLitreK)
+	}
 	e, err := New(v, Config{
-		ColdC: p.Params.TColdC, MinC: p.Params.TMinC, MixC: p.Params.TMixC,
-		KWhPerLitreK: p.Params.KWhPerLitreK, LowFactor: 0.85,
+		ColdFeedC: p.Params.TColdC,
 		// avail.py counts the whole vessel as drawable.
 		DrawFromMM: 0, DrawToMM: v.Summary().TopMM + 1,
 	})

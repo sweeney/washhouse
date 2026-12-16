@@ -9,35 +9,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/replay"
 	"github.com/sweeney/washhouse/internal/tank"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
 // The recorded fixtures (testdata/fixtures, real data shifted to a fake
 // epoch) replayed through tank, meter and the Attributor, as the engine
-// will: PLAN.md's phase-2 assertions for attribution.
+// will: the assertions for attribution.
 
 const fixtureDir = "../../testdata/fixtures"
 
-// planMeterConfig is internal/meter's planConfig: PLAN.md's thresholds.
+// planMeterConfig is internal/meter's planConfig.
 func planMeterConfig() meter.Config {
 	return meter.Config{
 		DeviceID:             "hot_water_meter",
-		DrawEnd:              60 * time.Second,
-		BathFlowLPerMin:      10,
+		BathMinFlowLPerMin:   10,
 		BathMinLitres:        20,
 		ShowerMinLitres:      20,
 		ShowerMinDuration:    180 * time.Second,
 		ShowerMinFlowLPerMin: 3,
-		CreepClosed:          10 * time.Second,
-		CreepMinLitres:       5,
-		CreepSpread:          0.3,
-		CreepWindow:          2700 * time.Second,
-		StaleAfter:           90 * time.Second,
 	}
 }
 
@@ -46,12 +40,11 @@ func planMeterConfig() meter.Config {
 // vessel is avail.py's STI 210, drawable from the cold inlet to the outlet.
 func houseTanks(t *testing.T) map[string]*tank.Tank {
 	t.Helper()
-	v, err := vessel.New(vessel.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, Z0MM: 150, SliceMM: 1})
+	v, err := cylinder.New(cylinder.Params{CapacityL: 200, InnerDiameterMM: 460, DomeDepthMM: 60, WaterBottomHeightMM: 150})
 	if err != nil {
 		t.Fatal(err)
 	}
-	est, err := estimate.New(v, estimate.Config{ColdC: 10, MinC: 40, MixC: 40, KWhPerLitreK: 4.186 / 3600,
-		LowFactor: 0.85, DrawFromMM: 281, DrawToMM: 1412})
+	est, err := estimate.New(v, estimate.Config{ColdFeedC: 10, DrawFromMM: 281, DrawToMM: 1412})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +70,7 @@ func houseTanks(t *testing.T) map[string]*tank.Tank {
 
 // replayFixture feeds a fixture through tank, meter and an Attributor with
 // cfg, and returns every attribution and every ended draw.
-func replayFixture(t *testing.T, name string, cfg Config) ([]Attribution, []meter.Draw) {
+func replayFixture(t *testing.T, name string, cfg settings) ([]Attribution, []meter.Draw) {
 	t.Helper()
 	msgs, err := replay.ReadFile(filepath.Join(fixtureDir, name+".log.gz"), replay.Options{})
 	if err != nil {
@@ -88,7 +81,7 @@ func replayFixture(t *testing.T, name string, cfg Config) ([]Attribution, []mete
 	if err != nil {
 		t.Fatal(err)
 	}
-	at, err := New(cfg)
+	at, err := newWithTuning(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +304,7 @@ func TestFixtureShareDistribution(t *testing.T) {
 			}
 		}
 	}
-	// One: the 50 L shower. creep-evening's 12 L draw was the second until
+	// One: the 50 L shower. drip-evening's 12 L draw was the second until
 	// #22 made the litre 6.8 min after it a draw, which interrupts its
 	// balance; no other unmasked draw of 10 L or more is in the fixtures.
 	if banded < 1 {

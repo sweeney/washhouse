@@ -4,27 +4,25 @@
 // litres).
 //
 // Roles come from config, by position: they say what fitting each probe
-// sits on (docs/HOT-WATER-SYSTEM.md §1), e.g. the right tank's upper probe
-// is on the secondary return. Heights come from tanktemp's payload, with the
-// config's as the fallback. A failed read is unknown; so is a suspect one
-// (85c_unverified) unless the config trusts suspects (package profile).
+// sits on (docs/HOT-WATER-SYSTEM.md §1), such as a secondary return.
+// Heights come from tanktemp's payload, with the config's as the fallback.
+// A failed read is unknown; so is a suspect one (85c_unverified) unless
+// the tuning trusts suspects (package profile).
 //
 // The hot-outlet probe is heat-sunk by its pipe: at rest it reads low, and
 // only while water flows does it read the water's true temperature (the
-// outlet's internal pipe reaches the top of the dome, so a draw brings the
-// hottest water past it; the owner, 24 Nov 2026). How low scales with how
-// far the water is above the cold feed: on 24 Nov the left read 8.5 °C low
-// at 62 °C and the right 6 at 46, both 0.16–0.17 of the way down to the
-// 10 °C feed. So the tank keeps that fraction, k: Config.PriorOutletUnderread
-// until it has learned some (LearnOutletUnderread, from the engine: a rested
-// draw's outlet peak and the reading just before it), then the median of the
-// last OffsetWindow learned, with the prior counted as one until that many
-// are learned, so one odd draw can't replace a good value (tanktemp's
-// reviews of #12). For the estimate the outlet reads
-// k/(1−k) × (its reading − the cold feed) higher, so a cold tank gets none:
-// none while water flows (Flow), and after a draw it ramps in over SetRamp's
-// time as the pipe cools. The sweep's probes stay raw, since the draw
-// attribution reads their peaks.
+// outlet draws from the top of the dome, so a draw brings the hottest
+// water past it). How low scales with how far the water is above the cold
+// feed, so the tank keeps that fraction, k: Config.StartingOutletUnderread
+// until it has learned some (LearnOutletUnderread, from the engine: a
+// rested draw's outlet peak and the reading just before it), then the
+// median of the last OffsetWindow learned, with the starting value counted
+// as one until that many are learned, so one odd draw can't replace a good
+// value. For the estimate the outlet reads k/(1−k) × (its reading − the
+// cold feed) higher, so a cold tank gets none: none while water flows
+// (Flow), and after a draw it ramps in over SetRamp's time as the pipe
+// cools. The sweep's probes stay raw, since the draw attribution reads
+// their peaks. docs/DECISIONS.md has the measurements.
 //
 // It is pure: no I/O and no clock. The time of a sweep is tanktemp's.
 package tank
@@ -50,14 +48,26 @@ type ProbeConfig struct {
 
 // Config describes one cylinder's probes.
 type Config struct {
-	DeviceID     string
-	Probes       []ProbeConfig
-	TrustSuspect bool
-	// PriorOutletUnderread: the fraction, in [0, 1), of the way from the
+	DeviceID string
+	Probes   []ProbeConfig
+	// StartingOutletUnderread: the fraction, in [0, 1), of the way from the
 	// water's temperature down to the cold feed that the outlet probe reads
 	// at rest, until one is learned (the package doc). 0 for none.
-	PriorOutletUnderread float64
+	StartingOutletUnderread float64
 }
+
+// tuning is how readings are taken.
+type tuning struct {
+	// trustSuspect: use a reading tanktemp marks suspect (such as the
+	// DS18B20's 85 °C power-on value). Off: a suspect reading is unknown,
+	// since a wrong 85 °C would count as a full tank.
+	trustSuspect bool
+}
+
+var defaultTuning = tuning{trustSuspect: false}
+
+// Tuning is the tuning by name, as /api/v1/model shows it.
+func Tuning() map[string]any { return map[string]any{"trust_suspect": defaultTuning.trustSuspect} }
 
 // OffsetWindow is how many learned under-reads the median is taken over.
 const OffsetWindow = 5
@@ -71,8 +81,8 @@ func (c Config) Validate() error {
 	if len(c.Probes) == 0 {
 		errs = append(errs, errors.New("tank: no probes configured"))
 	}
-	if !(c.PriorOutletUnderread >= 0 && c.PriorOutletUnderread < 1) {
-		errs = append(errs, fmt.Errorf("tank: prior outlet under-read %v must be in [0, 1)", c.PriorOutletUnderread))
+	if !(c.StartingOutletUnderread >= 0 && c.StartingOutletUnderread < 1) {
+		errs = append(errs, fmt.Errorf("tank: prior outlet under-read %v must be in [0, 1)", c.StartingOutletUnderread))
 	}
 	seen := map[string]bool{}
 	for _, p := range c.Probes {
@@ -143,6 +153,7 @@ func (s Sweep) byRole(r profile.Role) *float64 {
 // Tank builds sweeps for one cylinder.
 type Tank struct {
 	c   Config
+	tu  tuning
 	by  map[string]ProbeConfig
 	est *estimate.Estimator
 
@@ -165,21 +176,6 @@ func (t *Tank) LearnOutletUnderread(k float64) {
 	}
 }
 
-// OutletUnderreads is what has been learned, oldest first, to hand to a new
-// tank (SetOutletUnderreads) when a reload rebuilds the engine.
-func (t *Tank) OutletUnderreads() []float64 { return slices.Clone(t.learned) }
-
-// SetOutletUnderreads replaces what has been learned with ks, oldest first.
-func (t *Tank) SetOutletUnderreads(ks []float64) {
-	t.learned = nil
-	for _, k := range ks {
-		t.LearnOutletUnderread(k)
-	}
-}
-
-// FlowState is what Flow last told the tank, to hand to a new tank.
-func (t *Tank) FlowState() (running bool, lastEnded time.Time) { return t.flowing, t.ended }
-
 // SetRamp sets the time after a draw over which the offset ramps in.
 func (t *Tank) SetRamp(d time.Duration) { t.ramp = d }
 
@@ -188,8 +184,8 @@ func (t *Tank) SetRamp(d time.Duration) { t.ramp = d }
 // OffsetWindow have been learned.
 func (t *Tank) underread() float64 {
 	var xs []float64
-	if t.c.PriorOutletUnderread > 0 {
-		xs = append(xs, t.c.PriorOutletUnderread)
+	if t.c.StartingOutletUnderread > 0 {
+		xs = append(xs, t.c.StartingOutletUnderread)
 	}
 	xs = append(xs, t.learned...)
 	if len(xs) > OffsetWindow {
@@ -220,7 +216,7 @@ func (t *Tank) outletCorrection(at time.Time, readC float64) float64 {
 	if k == 0 || t.flowing {
 		return 0
 	}
-	full := k / (1 - k) * math.Max(readC-t.est.ColdC(), 0)
+	full := k / (1 - k) * math.Max(readC-t.est.ColdFeedC(), 0)
 	if t.ended.IsZero() {
 		return full // no draw seen: at rest
 	}
@@ -246,8 +242,12 @@ func New(c Config, est *estimate.Estimator) (*Tank, error) {
 	for _, p := range c.Probes {
 		by[p.Position] = p
 	}
-	return &Tank{c: c, by: by, est: est}, nil
+	return &Tank{c: c, tu: defaultTuning, by: by, est: est}, nil
 }
+
+// TrustsSuspect says whether the tank uses readings tanktemp marks
+// suspect.
+func (t *Tank) TrustsSuspect() bool { return t.tu.trustSuspect }
 
 // Sweep places st's probes and estimates the tank. It refuses a state from
 // another cylinder, an unconfigured position, a probe it can't place, and a
@@ -272,12 +272,12 @@ func (t *Tank) Sweep(st tanktemp.State) (Sweep, error) {
 		}
 		p := Probe{Position: sn.Position, Role: pc.Role, HeightMM: h, TempC: sn.TempC, Suspect: sn.Suspect != nil}
 		sw.Probes = append(sw.Probes, p)
-		if p.TempC != nil && (!p.Suspect || t.c.TrustSuspect) {
+		if p.TempC != nil && (!p.Suspect || t.tu.trustSuspect) {
 			sw.ProbesOK++
 		}
 		pp = append(pp, profile.Probe{HeightMM: h, TempC: p.TempC, Role: p.Role, Suspect: p.Suspect})
 	}
-	raw, err := profile.New(slices.Clone(pp), profile.Options{TrustSuspect: t.c.TrustSuspect})
+	raw, err := profile.New(slices.Clone(pp), profile.Options{TrustSuspect: t.tu.trustSuspect})
 	if err != nil {
 		return Sweep{}, fmt.Errorf("tank: %s: %w", st.DeviceID, err)
 	}
@@ -291,13 +291,13 @@ func (t *Tank) Sweep(st tanktemp.State) (Sweep, error) {
 			}
 		}
 	}
-	prof, err := profile.New(pp, profile.Options{TrustSuspect: t.c.TrustSuspect})
+	prof, err := profile.New(pp, profile.Options{TrustSuspect: t.tu.trustSuspect})
 	if err != nil {
 		return Sweep{}, fmt.Errorf("tank: %s: %w", st.DeviceID, err)
 	}
 	sw.Profile = prof
 	sw.Estimate = t.est.Assess(prof)
-	bulk, err := profile.New(pp, profile.Options{TrustSuspect: t.c.TrustSuspect,
+	bulk, err := profile.New(pp, profile.Options{TrustSuspect: t.tu.trustSuspect,
 		Exclude: []profile.Role{profile.RoleInlet, profile.RoleOutlet}})
 	if err == nil {
 		k := t.est.Assess(bulk).KWh

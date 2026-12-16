@@ -1,6 +1,7 @@
 # washhouse's local config: how to reach the broker and serve HTTP, and
-# where things are on the broker. Behaviour (the cylinders, the meter's
-# draw rules, every threshold) is in the behaviour document, not here.
+# where things are on the broker. The facts about the house (the cylinders,
+# the meter, the room sensor, what makes a bath or a shower, when hot water
+# is low) are in the behaviour document, not here.
 # The real file is /etc/washhouse/config.yaml (deploy/config.local.yaml,
 # gitignored); these values are examples.
 mqtt:
@@ -20,11 +21,11 @@ http:
   # every caller's tokens do.
   audience: warn
 # The behaviour document is the config service's namespace (its shape is
-# testdata/behaviour.example.json); washhouse refuses to start without it,
-# and SIGHUP fetches it again.
+# testdata/behaviour.example.json); washhouse reads it only at start,
+# and refuses to start without it.
 remote_config:
   base_url: https://config.example
-  namespace: washhouse
+  namespace: washhouse_behaviour
 # The client washhouse reads the namespace as (client credentials).
 identity:
   base_url: https://id.example

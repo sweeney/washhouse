@@ -10,12 +10,12 @@ import (
 )
 
 // rested gives e a sweep of each tank (the left's outlet at 55 °C, the
-// right's at 41) and a draw starting UAQuiet after them, so it followed a
+// right's at 41) and a draw starting HeatLossQuiet after them, so it followed a
 // rest; it returns the draw.
 func rested(t *testing.T, e *Engine, litres float64) meter.Draw {
 	t.Helper()
 	lowFeed(t, e, t0, rightLow)
-	start := t0.Add(e.cfg.Thermal.UAQuiet)
+	start := t0.Add(e.thermal.HeatLossQuiet())
 	d := meter.Draw{ID: "d1", Start: start, End: start.Add(time.Minute), Litres: litres}
 	if litres >= 2 {
 		x := 6.0
@@ -41,7 +41,7 @@ func topAfter(t *testing.T, e *Engine, d meter.Draw) (lt, rt float64) {
 	for _, slot := range e.tanks {
 		slot.model.Flow(false, d.End)
 	}
-	lowFeed(t, e, d.End.Add(e.cfg.Thermal.UAQuiet+time.Minute), rightLow)
+	lowFeed(t, e, d.End.Add(e.thermal.HeatLossQuiet()+time.Minute), rightLow)
 	return e.tanks[left].last.Estimate.TopC, e.tanks[right].last.Estimate.TopC
 }
 
@@ -70,7 +70,7 @@ func TestOutletOffsetLearning(t *testing.T) {
 		e := newEngine(t, planConfig())
 		d := rested(t, e, c.litres)
 		if c.restless {
-			e.lastDrawEnd = d.Start.Add(-time.Minute)
+			e.outlet.lastDrawEnd = d.Start.Add(-time.Minute)
 		}
 		e.drawStarts(d)
 		e.learnOutlet(balanced(d, c.masked))
@@ -87,7 +87,7 @@ func TestOutletOffsetNotWhileFlowing(t *testing.T) {
 	e.drawStarts(d)
 	e.learnOutlet(balanced(d, false))
 	// The first draw ended, as the meter's draw_ended tells the engine.
-	e.lastDrawEnd = d.End
+	e.outlet.lastDrawEnd = d.End
 	for _, slot := range e.tanks {
 		slot.model.Flow(false, d.End)
 	}
@@ -98,44 +98,5 @@ func TestOutletOffsetNotWhileFlowing(t *testing.T) {
 	}
 }
 
-// A reload rebuilds the engine: the new one takes what the old learned,
-// and the draw state, so the outlet correction doesn't jump.
-func TestOutletTakenOverOnReload(t *testing.T) {
-	old := newEngine(t, planConfig())
-	d := rested(t, old, 6)
-	old.drawStarts(d)
-	old.learnOutlet(balanced(d, false))
-	old.lastDrawEnd = d.End
-	for _, slot := range old.tanks {
-		slot.model.Flow(false, d.End)
-	}
-	e := newEngine(t, planConfig())
-	e.TakeOutlet(old)
-	if l, r := topAfter(t, e, d); math.Abs(l-withK(55, (0.16+8.0/53)/2)) > 1e-9 || math.Abs(r-withK(41, (0.17+6.0/37)/2)) > 1e-9 {
-		t.Errorf("after a reload: tops %v / %v °C, want what the old engine learned", l, r)
-	}
-	if !e.lastDrawEnd.Equal(d.End) {
-		t.Errorf("last draw end %v, want %v", e.lastDrawEnd, d.End)
-	}
-}
-
 // withK is an outlet reading read corrected by under-read k (cold feed 10).
 func withK(read, k float64) float64 { return read + k/(1-k)*(read-10) }
-
-// After a reload, a draw is rested if it follows the last draw's end by
-// UAQuiet, though the new engine started since (tanktemp's re-review of
-// #12): the rest counts from the last draw's end when there is one.
-func TestRestCountsFromTheLastDrawAfterAReload(t *testing.T) {
-	old := newEngine(t, planConfig())
-	lowFeed(t, old, t0, rightLow)
-	old.lastDrawEnd = t0.Add(time.Minute)
-	e := newEngine(t, planConfig())
-	e.TakeOutlet(old)
-	lowFeed(t, e, t0.Add(old.cfg.Thermal.UAQuiet), rightLow) // the new engine starts now
-	start := t0.Add(time.Minute + e.cfg.Thermal.UAQuiet + time.Second)
-	d := meter.Draw{ID: "d1", Start: start, End: start.Add(time.Minute), Litres: 6}
-	e.drawStarts(d)
-	if e.outletRest[d.ID] == nil {
-		t.Error("a draw UAQuiet after the last draw's end, just after a reload, wasn't rested")
-	}
-}

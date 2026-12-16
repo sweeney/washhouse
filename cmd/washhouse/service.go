@@ -1,14 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,7 +16,6 @@ import (
 	"github.com/sweeney/common/lifecycle"
 	"github.com/sweeney/common/mqttpub"
 	"github.com/sweeney/common/wire/washhouse"
-	"github.com/sweeney/washhouse/internal/behaviour"
 	"github.com/sweeney/washhouse/internal/engine"
 	"github.com/sweeney/washhouse/internal/httpapi"
 	"github.com/sweeney/washhouse/internal/ingest"
@@ -27,9 +25,6 @@ import (
 // queueLen is how many received messages wait for the loop. A sweep is a
 // few messages every 30 s, so a full queue means the loop is stuck.
 const queueLen = 1024
-
-// reloadWait bounds a SIGHUP's fetch.
-const reloadWait = 20 * time.Second
 
 // service is washhouse's loop: messages in, the engine, messages out. One
 // goroutine (loop) owns the engine and the publisher; paho's handlers only
@@ -42,17 +37,16 @@ type service struct {
 	log  *log.Logger
 	base string
 
-	// running is the behaviour document's part, owned by the loop and
-	// replaced whole by apply.
+	// running is what the behaviour document makes, fixed at start: a new
+	// document is a restart.
 	running
 
 	remote *remote           // nil: no namespace (tests)
 	hist   *influxSink       // nil: no history; the loop writes
 	rec    *httpapi.Recorder // what the API serves; the loop records
 
-	in      chan mqttpub.Received
-	ticks   chan chan struct{}
-	reloads chan reloadReq
+	in    chan mqttpub.Received
+	ticks chan chan struct{}
 
 	// Owned by the loop: the event time of the latest input that moved it
 	// on, and the wall time it arrived, from which a silence moves event
@@ -60,48 +54,49 @@ type service struct {
 	// the silence is measured.
 	lastEvent, lastWall time.Time
 	lastTanktemp        time.Time
-	// The latest admitted input on each topic, which a reload replays
-	// into the new engine as a restart's retained messages would.
-	latest map[string]admitted
-	seq    int
 
 	start   time.Time
 	version string
 	ready   atomic.Bool // set once subscribed; never cleared (WIRE.md, ready)
 
+	appliedAt time.Time // wall clock: when the document was applied, at start
+
 	mu sync.Mutex
 	h  healthStats
-	// What other goroutines read of running: the status's tank list
-	// (lifecycle's), and the silence (/healthz's).
-	shownTanks   []string
-	shownSilence time.Duration
-	appliedAt    time.Time // wall clock: when the running document was applied
 }
 
-// running is what a behaviour document makes: the engine and everything
-// else a reload replaces.
+// tuning is the service's freshness rules. Ahead and Stale are
+// ingest.Gate's: a dated input more than Ahead ahead of the clock, or a
+// retained cylinder sweep more than Stale behind it, is refused. Stale
+// must exceed tanktemp's 30 s sweep interval plus a sweep's length, or a
+// current retained sweep is refused; 90 s is three sweeps. After Silence with no dated tanktemp
+// input, the service moves event time on by its own clock: four missed
+// sweeps. Both assume tanktemp's 30 s sweep: if its sweep.interval goes
+// above about 60 s, raise Stale and Silence first.
+type tuning struct {
+	Ahead, Stale, Silence time.Duration
+}
+
+var defaultTuning = tuning{Ahead: 90 * time.Second, Stale: 90 * time.Second, Silence: 2 * time.Minute}
+
+// tuningJSON is every value in code the service runs with, as
+// /api/v1/model shows it: the core's and this.
+func tuningJSON() ([]byte, error) {
+	m := engine.Tuning()
+	tu := defaultTuning
+	m["service"] = map[string]any{"ahead_s": tu.Ahead.Seconds(), "stale_s": tu.Stale.Seconds(), "silence_s": tu.Silence.Seconds()}
+	return json.Marshal(m)
+}
+
+// running is what a behaviour document makes: the engine, the gate and
+// the publisher.
 type running struct {
 	raw   []byte
 	gate  ingest.Gate
-	fresh behaviour.Freshness
+	fresh tuning
 	eng   *engine.Engine
 	pub   *publish.Publisher
 	tanks []string
-}
-
-type admitted struct {
-	seq int
-	m   ingest.Msg
-}
-
-type reloadReq struct {
-	d    document
-	done chan reloadResult
-}
-
-type reloadResult struct {
-	changed bool
-	err     error
 }
 
 // healthStats are the loop's counts since start, for /healthz.
@@ -133,9 +128,8 @@ func newService(lc localConfig, d document, out mqttpub.Publisher, wall func() t
 		logger = log.New(log.Writer(), "", 0)
 	}
 	s := &service{
-		src: lc.sources(d.bc.AmbientTopic), out: out, wall: wall, log: logger, base: lc.MQTT.BaseTopic,
-		in: make(chan mqttpub.Received, queueLen), ticks: make(chan chan struct{}), reloads: make(chan reloadReq),
-		latest: map[string]admitted{},
+		src: lc.sources(d.bc.RoomTemperatureTopic), out: out, wall: wall, log: logger, base: lc.MQTT.BaseTopic,
+		in: make(chan mqttpub.Received, queueLen), ticks: make(chan chan struct{}),
 	}
 	if err := s.src.Validate(); err != nil {
 		return nil, err
@@ -144,8 +138,16 @@ func newService(lc localConfig, d document, out mqttpub.Publisher, wall func() t
 	if err != nil {
 		return nil, err
 	}
-	s.rec = httpapi.NewRecorder(d.ec.RecentDraws)
-	s.install(r, d.ec.RecentDraws)
+	s.rec = httpapi.NewRecorder(r.eng.RecentDraws())
+	tb, err := tuningJSON()
+	if err != nil {
+		return nil, err
+	}
+	s.rec.Tuning(tb)
+	now := s.wall()
+	s.running = r
+	s.rec.Behaviour(r.raw, now)
+	s.appliedAt = now
 	return s, nil
 }
 
@@ -160,7 +162,7 @@ func (s *service) build(d document) (running, error) {
 	if err != nil {
 		return running{}, err
 	}
-	fr := d.bc.Fresh()
+	fr := defaultTuning
 	r := running{raw: d.raw, gate: ingest.Gate{Ahead: fr.Ahead, Stale: fr.Stale}, fresh: fr, eng: eng, pub: pub}
 	for _, t := range d.ec.Tanks {
 		r.tanks = append(r.tanks, t.DeviceID)
@@ -180,106 +182,6 @@ func (s *service) build(d document) (running, error) {
 		}
 	}
 	return r, nil
-}
-
-func (s *service) install(r running, keep int) {
-	now := s.wall()
-	s.running = r
-	s.rec.Behaviour(r.raw, now, keep)
-	s.mu.Lock()
-	s.shownTanks, s.shownSilence, s.appliedAt = r.tanks, r.fresh.Silence, now
-	s.mu.Unlock()
-}
-
-// apply is a reload, on the loop: an unchanged document changes nothing;
-// a changed one starts the engine again (a restart, for consumers: what
-// it has learnt goes, but for the outlets' heat sink, the held
-// low_hot_water and cold, the smoothed room cold uses, the tanks' faults,
-// a drip's creep run, and whether the latest sweep came after an outage;
-// and a draw in progress is cut), fed the
-// latest input on each topic, in the order they came, as a restart's
-// retained messages would be; it publishes nothing until the next input.
-// A document that needs a restart is refused whole.
-func (s *service) apply(d document) (bool, error) {
-	if bytes.Equal(d.raw, s.raw) {
-		return false, nil
-	}
-	if d.bc.AmbientTopic != s.src.Ambient {
-		return false, fmt.Errorf("ambient_topic is %q, was %q: the subscriptions are made at start, so restart washhouse to apply it",
-			d.bc.AmbientTopic, s.src.Ambient)
-	}
-	r, err := s.build(d)
-	if err != nil {
-		return false, err
-	}
-	r.eng.TakeOutlet(s.eng)
-	r.eng.TakeSystem(s.eng)
-	r.eng.TakeSweep(s.eng) // before the replay, which then leaves it as it was
-	ins := make([]admitted, 0, len(s.latest))
-	for _, a := range s.latest {
-		ins = append(ins, a)
-	}
-	sort.Slice(ins, func(i, j int) bool { return ins[i].seq < ins[j].seq })
-	for _, a := range ins {
-		if _, err := ingest.Feed[engine.Event](r.eng, a.m); err != nil {
-			s.log.Printf("reload: replaying %s: %v", a.m.Topic, err)
-		}
-	}
-	// The faults and the creep are taken after the replay, whose events go
-	// nowhere: taken before, a reload that shortened tank_fault_after,
-	// tank_restore_after or creep_window past a spell or a flow would make
-	// its tank_lost, tank_restored or continuous_flow_ended inside the
-	// replay, and lose it. Taken after, the next input decides it, under
-	// the new config (greenhouse's review of #28; #31).
-	r.eng.TakeFaults(s.eng)
-	r.eng.TakeMeter(s.eng)
-	s.install(r, d.ec.RecentDraws)
-	return true, nil
-}
-
-// reload has the loop apply d, and waits for its answer.
-func (s *service) reload(ctx context.Context, d document) (bool, error) {
-	req := reloadReq{d: d, done: make(chan reloadResult, 1)}
-	select {
-	case s.reloads <- req:
-	case <-ctx.Done():
-		return false, errNoLoop
-	}
-	select {
-	case r := <-req.done:
-		return r.changed, r.err
-	case <-ctx.Done():
-		return false, errNoLoop
-	}
-}
-
-// reloadFrom is a SIGHUP: fetch the namespace and apply it, or keep the
-// running behaviour.
-func (s *service) reloadFrom(ctx context.Context, r *remote) {
-	fctx, cancel := context.WithTimeout(ctx, reloadWait)
-	d, err := r.fetch(fctx)
-	cancel()
-	if err != nil {
-		s.log.Printf("reload: %v; keeping the running behaviour", err)
-		return
-	}
-	changed, err := s.reload(ctx, d)
-	switch {
-	case errors.Is(err, errNoLoop):
-	case err != nil:
-		r.refused(err)
-		s.log.Printf("reload: %v; keeping the running behaviour", err)
-	case changed:
-		s.log.Printf("behaviour reloaded from %s: the engine starts again", r.ns)
-	default:
-		s.log.Printf("behaviour unchanged")
-	}
-}
-
-func (s *service) silence() time.Duration {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.shownSilence
 }
 
 // subscribe makes every subscription at QoS 1: the broker sends each
@@ -324,9 +226,6 @@ func (s *service) loop(ctx context.Context, reconnected <-chan struct{}) {
 		case done := <-s.ticks:
 			s.tick()
 			close(done)
-		case req := <-s.reloads:
-			changed, err := s.apply(req.d)
-			req.done <- reloadResult{changed, err}
 		case <-reconnected:
 			s.emit(lifecycle.Event{Kind: lifecycle.Heartbeat, At: s.wall()})
 		}
@@ -368,14 +267,10 @@ func (s *service) handle(r mqttpub.Received) {
 		s.log.Printf("%s: refused: %v", r.Topic, err)
 		return
 	}
-	// Kept whatever the engine makes of it: it is the topic's present, as
-	// the retained message would be.
-	s.seq++
-	s.latest[r.Topic] = admitted{s.seq, m}
 	ev, err := ingest.Feed[engine.Event](s.eng, m)
 	if err != nil && !errors.Is(err, engine.ErrBlindSweep) {
 		// A blind tank's sweeps are refused every time; its fault, its
-		// tank_lost and /healthz say so, once (sweeney/washhouse#17).
+		// tank_lost and /healthz say so, once.
 		s.count(func(h *healthStats) { h.feedErrors++ })
 		s.log.Printf("%s: %v", r.Topic, err)
 	}
@@ -411,7 +306,8 @@ func (s *service) send(st engine.State, ev []engine.Event) {
 
 // tick moves event time on once tanktemp has been silent for the silence
 // (no synced sweep or meter message; a room reading moves event time but
-// ends no draw, PR #5 review): to the latest input's time plus the wall
+// ends no draw, and the room reports often): to the latest input's time
+// plus the wall
 // time since it arrived, so a draw still ends and the tanks still go
 // stale when tanktemp has stopped. Never before the first input.
 func (s *service) tick() {
@@ -464,11 +360,8 @@ func (s *service) health() healthStats {
 // status is e's {base}/status message. Ready (the lifecycle moment) is
 // the first HEARTBEAT, as for tanktemp.
 func (s *service) status(e lifecycle.Event) (mqttpub.Message, error) {
-	s.mu.Lock()
-	tanks := s.shownTanks
-	s.mu.Unlock()
 	st := washhouse.Status{Online: true, Event: washhouse.StatusHeartbeat, Timestamp: washhouse.Time{Time: e.At},
-		Version: s.version, Ready: s.ready.Load(), UptimeS: int64(e.At.Sub(s.start) / time.Second), Tanks: tanks}
+		Version: s.version, Ready: s.ready.Load(), UptimeS: int64(e.At.Sub(s.start) / time.Second), Tanks: s.tanks}
 	switch e.Kind {
 	case lifecycle.Startup:
 		st.Event = washhouse.StatusStartup

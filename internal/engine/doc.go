@@ -1,9 +1,9 @@
 // Package engine wires washhouse's pure core together: decoded inputs in,
-// the system's state and its events out (PLAN.md, internal/engine).
+// the system's state and its events out.
 //
 // It is pure: no I/O, no goroutines, no wall clock. Time is event time,
 // taken from the inputs (tanktemp's sweep and meter timestamps, the
-// programmer's switch times, the climate sensor's receive time) and from
+// programmer's switch times, the room sensor's last report) and from
 // Tick, which the caller drives. The engine's clock only moves forward: it
 // is the latest event time any input has carried. One goroutine feeds it,
 // in arrival order; it is not safe for concurrent use.
@@ -23,8 +23,8 @@
 //     timestamp moves event time on and is then taken as time passing
 //     (Tick), so it returns anything a tick would send: a tank going
 //     stale, a tank_lost or tank_restored, the programmer's silence, a
-//     system state change, a draw's end (sweeney/washhouse#33). The last
-//     will has no timestamp and moves no time.
+//     system state change, a draw's end. The last will has no timestamp
+//     and moves no time.
 //   - BoilerEvent and BoilerSystem: the programmer's HW and CH. A switch
 //     event applies, and so does a system message that is a HEARTBEAT with
 //     ready true (boiler.System.ReadyHeartbeat, the one rule the draw
@@ -40,7 +40,7 @@
 //     limit; the interval is the heartbeat's own config.heartbeat_ms when
 //     it carries one, else BoilerHeartbeat. Unknown stays unknown (nil in
 //     the state) until a heartbeat or event says otherwise.
-//   - Ambient: a boiler-room temperature, for the tracker's loss fit.
+//   - RoomTemperature: a boiler-room temperature, for the tracker's loss fit.
 //   - Tick: event time moves on with no input (a draw, a continuous flow
 //     or a pending attribution can end; a tank can go stale).
 //
@@ -48,18 +48,17 @@
 // gone stale (or whose last sweep was refused) as unknown
 // (thermal.Tracker.ExpireStale), before the system is judged, so a tank
 // is never blind and still cooling or heating, and its change comes out
-// before the system's (sweeney/washhouse#35). Other tanks keep their
+// before the system's. Other tanks keep their
 // state until their own next sweep or a Tick.
 //
 // A last will is dated when boiler-sensor connected, so one that fires
 // while washhouse is listening is dated before the latest heartbeat and is
-// ignored like a retained one (quiet-night has one, 4 s before
-// boiler-sensor reconnects). Until the service can tell a live will from a
+// ignored like a retained one. Until the service can tell a live will from a
 // retained one (MQTT's retain flag), only the silence rule catches
 // boiler-sensor dropping out.
 //
 // At the end of a replay, Pending says whether a draw is still running or
-// waiting for its attribution, and a Tick Settle after the last input ends
+// waiting for its attribution, and a Tick DrawsDoneAfter after the last input ends
 // and attributes it.
 //
 // Each input returns the events it decided, sorted by event time. Across
@@ -76,9 +75,9 @@
 //     ended_at, duration and the meter seq range), with none of the
 //     attribution. It is emitted once the meter has ended the draw (DrawEnd
 //     after its last litre) and every tank's share sweep is in (the last
-//     litre + Draw.ShareSettle), or the wait for those runs out (that +
+//     litre + Draw.ShareSweepDelay), or the wait for those runs out (that +
 //     MaxSweepGap), or the next draw starts: about a minute after the last
-//     litre with the plan's values. Until then the draw stays in
+//     litre. Until then the draw stays in
 //     active_draw (the meter forgets it at its end), and it leaves
 //     active_draw in the same input that emits draw_ended.
 //   - draw_balanced: the draw's attribution (package draw), with the same
@@ -87,9 +86,9 @@
 //     energy and the heat-balance cross-check with its reliability and
 //     reasons, and masked_by_reheat. It is emitted when the attribution is
 //     complete: once every tank has its balance sweep (the last litre +
-//     Draw.BalanceSettle, 8 min), or the next draw cuts it short, or the
-//     wait runs out (BalanceSettle + MaxSweepGap after the last litre).
-//   - continuous_flow_started and continuous_flow_ended: creep (package
+//     Draw.BalanceSweepDelay), or the next draw cuts it short, or the
+//     wait runs out (BalanceSweepDelay + MaxSweepGap after the last litre).
+//   - continuous_flow_started and continuous_flow_ended: drip (package
 //     meter). Never a draw.
 //   - heating_started, heating_ended and tank_state_changed: the thermal
 //     tracker's (package thermal).
@@ -106,28 +105,25 @@
 // Unknown is nil, never 0. A tank whose last sweep is older than
 // Thermal.StaleAfter, or whose last sweep couldn't be estimated, has an
 // unknown estimate; the totals are unknown unless every tank's estimate is
-// known. The room reading is unknown once older than Thermal.AmbientStale.
+// known. The room reading is unknown once older than Thermal.RoomStale.
 //
 // The totals: stored_kwh, usable_l40 and usable_l40_low are the tanks'
 // summed. The tanks are in parallel on one outlet, and the split between
-// them isn't fixed: the owner's experience is that with one tank cold and
-// the other hot the taps still run hot, and on 24 Nov 2026 a 40 L run with
-// the left tank at 62 °C and the right at 40 °C was too hot to hold (a
-// fixed 0.89 from the right would have given 43 °C), with cold water
-// entering both tanks' inlets alike. So no fixed split limits the tap.
-// (This replaced a draw simulated at a fixed split, estimate.Merged, which
-// had called quiet-night's morning out of hot water with the left tank at
-// 63 °C.) OutletSplit is only the draw attribution's fallback.
+// them isn't fixed: it moves with their temperatures, so a hot tank's
+// water reaches the tap while another is cold, and no fixed split limits
+// the tap. NominalDrawShare is only the draw attribution's fallback.
 //
 // low_hot_water is judged for the system, never one tank, on its
-// usable_l40_low, with hysteresis: it sets below LowHotWaterL, clears above
-// LowHotWaterL + LowHotWaterMarginL, and holds between. It is re-judged at
-// the end of every input and Tick. While the totals are unknown it is nil,
-// and the held value is kept, so when they are known again a value inside
-// the margin keeps what was set before (the first judgement, with nothing
-// held, is simply below LowHotWaterL).
+// usable_l40_low, with hysteresis (lowLatch): it sets below LowHotWaterLitres,
+// clears above LowHotWaterLitres + LowHotWaterClearMarginLitres, and holds between. It is
+// re-judged at the end of every input and Tick. While the totals are
+// unknown it is nil, and the held value is kept.
 //
-// TODO(phase 2 follow-up): top_c is the estimate's profile top. PLAN.md
-// wants the outlet probe's last draw peak, decayed; the seam is the outlet
-// probe's reading before the profile is built (package profile).
+// # Layout
+//
+// engine.go routes each input and runs finishInput's judgements in order;
+// each tracker is its own type in its own file: programmer, room,
+// faultSpell, lowLatch, systemJudge, outletLearner, sweepGroup and
+// recentDraws. judge.go holds the judgements, draws.go the draw pipeline,
+// report.go State, and convert.go the conversions to the engine's types.
 package engine

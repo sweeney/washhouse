@@ -15,7 +15,7 @@ import (
 // window (as bigShower's), so a test without HW input isn't hw_unknown.
 func newAttributor(t *testing.T) *Attributor {
 	t.Helper()
-	a, err := New(testConfig())
+	a, err := newWithTuning(testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestAttributorEmitsOnBalanceSweep(t *testing.T) {
 			endFed = true
 		}
 		out := bal(a.Sweep(s))
-		if len(out) > 0 && s.At.Before(d.End.Add(testConfig().BalanceSettle)) {
+		if len(out) > 0 && s.At.Before(d.End.Add(testConfig().BalanceSweepDelay)) {
 			t.Fatalf("emitted at %v, before the balance sweep", s.At)
 		}
 		got = append(got, out...)
@@ -181,7 +181,7 @@ func TestAttributorDeadline(t *testing.T) {
 		got = append(got, bal(a.Sweep(s))...)
 	}
 	d = shower()
-	deadline := d.End.Add(cfg.BalanceSettle + cfg.MaxSweepGap)
+	deadline := d.End.Add(cfg.BalanceSweepDelay + cfg.MaxSweepGap)
 	if got = append(got, bal(a.Tick(deadline))...); len(got) != 0 {
 		t.Fatalf("emitted at the deadline itself: %+v", got)
 	}
@@ -305,14 +305,14 @@ func TestAttributorBufferBounded(t *testing.T) {
 
 func TestNewRefusesBadConfig(t *testing.T) {
 	cfg := testConfig()
-	cfg.ShareSettle = 0
-	if _, err := New(cfg); err == nil {
+	cfg.ShareSweepDelay = 0
+	if _, err := newWithTuning(cfg); err == nil {
 		t.Fatal("New took an invalid config")
 	}
 }
 
 // A draw is ended (StageEnded, for draw_ended) once the meter has ended it
-// and every tank has a sweep at or after the last litre + ShareSettle; it
+// and every tank has a sweep at or after the last litre + ShareSweepDelay; it
 // is balanced later, at the balance sweeps. The ended result carries the
 // meter's draw.
 func TestAttributorEndsAtTheShareSweep(t *testing.T) {
@@ -325,9 +325,9 @@ func TestAttributorEndsAtTheShareSweep(t *testing.T) {
 	var endedAt, balancedAt time.Time
 	for _, s := range interleave(w) {
 		var rs []Result
-		if !endFed && !s.At.Before(d.End.Add(cfg.ShareSettle)) {
+		if !endFed && !s.At.Before(d.End.Add(cfg.ShareSweepDelay)) {
 			e := ended(d)
-			e.At = d.End.Add(cfg.ShareSettle - time.Second)
+			e.At = d.End.Add(cfg.ShareSweepDelay - time.Second)
 			if rs := a.Meter(e); len(rs) != 0 {
 				t.Fatalf("results %+v on the meter's end, before the share sweeps", rs)
 			}
@@ -346,16 +346,16 @@ func TestAttributorEndsAtTheShareSweep(t *testing.T) {
 			}
 		}
 	}
-	if want := d.End.Add(cfg.ShareSettle); !endedAt.Equal(want) {
+	if want := d.End.Add(cfg.ShareSweepDelay); !endedAt.Equal(want) {
 		t.Errorf("ended at %v, want the last tank's share sweep %v", endedAt, want)
 	}
-	if want := d.End.Add(cfg.BalanceSettle); !balancedAt.Equal(want) {
+	if want := d.End.Add(cfg.BalanceSweepDelay); !balancedAt.Equal(want) {
 		t.Errorf("balanced at %v, want the balance sweep %v", balancedAt, want)
 	}
 }
 
 // A tank that stops reporting: the draw is ended once event time is past
-// the last litre + ShareSettle + MaxSweepGap, and not before.
+// the last litre + ShareSweepDelay + MaxSweepGap, and not before.
 func TestAttributorEndDeadline(t *testing.T) {
 	cfg := testConfig()
 	a := newAttributor(t)
@@ -368,7 +368,7 @@ func TestAttributorEndDeadline(t *testing.T) {
 	}
 	e := ended(d)
 	a.Meter(e)
-	deadline := d.End.Add(cfg.ShareSettle + cfg.MaxSweepGap)
+	deadline := d.End.Add(cfg.ShareSweepDelay + cfg.MaxSweepGap)
 	if rs := a.Tick(deadline); len(rs) != 0 {
 		t.Fatalf("results at the deadline itself: %+v", rs)
 	}
@@ -399,7 +399,7 @@ func TestAttributorEndedBeforeBalanced(t *testing.T) {
 	d := shower()
 	a.Meter(started(d))
 	a.Meter(ended(d))
-	rs := a.Tick(d.End.Add(cfg.BalanceSettle + cfg.MaxSweepGap + time.Second))
+	rs := a.Tick(d.End.Add(cfg.BalanceSweepDelay + cfg.MaxSweepGap + time.Second))
 	if len(rs) != 2 || rs[0].Stage != StageEnded || rs[1].Stage != StageBalanced || rs[0].Draw.ID != d.ID || rs[1].Attribution.Draw.ID != d.ID {
 		t.Fatalf("results %+v, want ended then balanced", rs)
 	}

@@ -1,11 +1,14 @@
 // Package behaviour is washhouse's behaviour config: the document that
-// says what the cylinders are, how the meter's litres become draws, and
-// every threshold. washreplay reads it from a file; the service will read
-// the same document from the config service's washhouse namespace.
+// gives the facts about the house (the cylinders, their probes, the
+// meter, the room sensor) and the owner's choices (what makes a bath or a
+// shower, when hot water is low). How the service judges them is tuning,
+// in each package's code. washreplay reads the document from a file; the
+// service reads it from its namespace in the config service
+// (remote_config.namespace).
 //
 // It is decoded strictly: every key is required, unknown keys and
-// duplicate keys (ignoring case) are refused, an integer must be written
-// as one, and a duration is a Go duration string ("60s").
+// duplicate keys (ignoring case) are refused, and a duration is a Go
+// duration string ("60s").
 package behaviour
 
 import (
@@ -19,164 +22,115 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sweeney/washhouse/internal/draw"
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/engine"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/tank"
-	"github.com/sweeney/washhouse/internal/thermal"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
-// Config is the behaviour document (JSON). Values shared by several packages are given once: cold_c and the heat
-// capacity (estimate and draw), and the tanks (their probes, the loss
-// fit's priors, their share of the merged outlet, and the order every list
-// uses).
+// Config is the behaviour document (JSON): the facts about this house and
+// the owner's choices. Each value is given once; Engine turns it into
+// what the engine runs with.
 type Config struct {
-	AmbientTopic           string       `json:"ambient_topic"`
-	LowHotWaterL           float64      `json:"low_hot_water_l"`
-	LowHotWaterMarginL     float64      `json:"low_hot_water_margin_l"`
-	ColdOnK                float64      `json:"cold_on_k"`
-	ColdMarginK            float64      `json:"cold_margin_k"`
-	ColdAmbientTau         duration     `json:"cold_ambient_tau"`
-	BoilerHeartbeat        duration     `json:"boiler_heartbeat"`
-	BoilerMissedHeartbeats float64      `json:"boiler_missed_heartbeats"`
-	RecentDraws            int          `json:"recent_draws"`
-	TankFaultAfter         duration     `json:"tank_fault_after"`
-	TankRestoreAfter       duration     `json:"tank_restore_after"`
-	Freshness              freshFile    `json:"freshness"`
-	ColdC                  float64      `json:"cold_c"`
-	KWhPerLitreK           float64      `json:"heat_capacity_kwh_per_litre_k"`
-	Vessel                 vesselFile   `json:"vessel"`
-	Estimate               estimateFile `json:"estimate"`
-	Tanks                  []tankFile   `json:"tanks"`
-	Meter                  meterFile    `json:"meter"`
-	Thermal                thermalFile  `json:"thermal"`
-	Draw                   drawFile     `json:"draw"`
+	// RoomTemperatureTopic: the boiler-room temperature sensor's topic.
+	// The cylinders' heat loss is learnt against it; "" means no room
+	// sensor, and the heat loss is never learnt. Use statehouse's device
+	// topic: it is retained, so the reading is there at once after a
+	// restart, and dated by the sensor's last report. Checked when the
+	// service starts: no MQTT wildcard, no leading or trailing "/", and
+	// none of washhouse's own topics.
+	RoomTemperatureTopic string `json:"room_temperature_topic"`
+	// MeterDeviceID: the hot-water meter's device_id, as tanktemp reports
+	// it. Any other meter's messages are refused, never added in.
+	MeterDeviceID string `json:"meter_device_id"`
+	// ColdFeedC: the mains water's temperature. Stored heat and usable hot
+	// water are counted above it, and each litre drawn is costed from it.
+	ColdFeedC float64 `json:"cold_feed_c"`
+	// LowHotWaterLitres and LowHotWaterClearMarginLitres: low_hot_water
+	// sets when the litres of 40 °C water you can plan on (usable_l40_low)
+	// fall below LowHotWaterLitres, and clears when they rise above it plus
+	// the margin, so it doesn't flicker near the line. Both at or above 0.
+	LowHotWaterLitres            float64 `json:"low_hot_water_litres"`
+	LowHotWaterClearMarginLitres float64 `json:"low_hot_water_clear_margin_litres"`
+	// Cylinder: the shape of one cylinder (the house's are the same model).
+	Cylinder cylinderFile `json:"cylinder"`
+	// DrawKinds: what makes a draw a bath or a shower; anything else is a
+	// tap.
+	DrawKinds drawKindsFile `json:"draw_kinds"`
+	// Tanks: the cylinders, in the order every report lists them.
+	Tanks []tankFile `json:"tanks"`
 }
 
-// freshFile is the service's freshness rules (internal/ingest's Gate, and
-// how long without an input before event time moves on by the clock).
-type freshFile struct {
-	Ahead   duration `json:"ahead"`
-	Stale   duration `json:"stale"`
-	Silence duration `json:"silence"`
-}
-
-// Freshness is the service's freshness rules: Ahead and Stale are
-// ingest.Gate's (Stale must exceed tanktemp's sweep interval plus a
-// sweep's length, or a current retained sweep is refused); after Silence
-// with no dated tanktemp input, the service moves event time on by its own
-// clock.
-type Freshness struct {
-	Ahead, Stale, Silence time.Duration
-}
-
-// Fresh is fc's freshness rules.
-func (fc Config) Fresh() Freshness {
-	return Freshness{Ahead: time.Duration(fc.Freshness.Ahead), Stale: time.Duration(fc.Freshness.Stale),
-		Silence: time.Duration(fc.Freshness.Silence)}
-}
-
-// validate refuses a rule that isn't more than 0.
-func (f Freshness) validate() error {
-	for _, x := range []struct {
-		name string
-		d    time.Duration
-	}{{"ahead", f.Ahead}, {"stale", f.Stale}, {"silence", f.Silence}} {
-		if x.d <= 0 {
-			return fmt.Errorf("freshness.%s is %v; it must be more than 0", x.name, x.d)
-		}
-	}
-	return nil
-}
-
-type vesselFile struct {
-	CapacityL       float64 `json:"capacity_l"`
+// cylinderFile is one cylinder's shape. Heights are above the floor the
+// cylinder stands on, the same zero as the probes' height_mm.
+type cylinderFile struct {
+	// CapacityLitres: the rated capacity, full. The straight wall's length
+	// is worked out from it.
+	CapacityLitres float64 `json:"capacity_litres"`
+	// InnerDiameterMM: the inside width of the straight wall.
 	InnerDiameterMM float64 `json:"inner_diameter_mm"`
-	DomeDepthMM     float64 `json:"dome_depth_mm"`
-	Z0MM            float64 `json:"z0_mm"`
-	SliceMM         float64 `json:"slice_mm"`
+	// DomeDepthMM: how deep the dished ends are, top and bottom; at most a
+	// hemisphere, and a whole number of millimetres.
+	DomeDepthMM float64 `json:"dome_depth_mm"`
+	// WaterBottomHeightMM: the height of the inside bottom of the bottom
+	// dome.
+	WaterBottomHeightMM float64 `json:"water_bottom_height_mm"`
+	// ColdInletHeightMM and HotOutletHeightMM: the drawable band. Water
+	// below the cold inlet is never pushed out; the hot outlet takes water
+	// from the top of the dome, through its internal pipe.
+	ColdInletHeightMM float64 `json:"cold_inlet_height_mm"`
+	HotOutletHeightMM float64 `json:"hot_outlet_height_mm"`
 }
 
-type estimateFile struct {
-	MinC       float64 `json:"min_c"`
-	MixC       float64 `json:"mix_c"`
-	LowFactor  float64 `json:"low_factor"`
-	DrawFromMM float64 `json:"draw_from_mm"`
-	DrawToMM   float64 `json:"draw_to_mm"`
-}
-
-type tankFile struct {
-	DeviceID     string  `json:"device_id"`
-	TrustSuspect bool    `json:"trust_suspect"`
-	PriorUAWPerK float64 `json:"prior_ua_w_per_k"`
-	PriorHours   float64 `json:"prior_hours"`
-	// PriorOutletUnderread: how low the outlet probe reads at rest, as a
-	// fraction of the water's height above the cold feed, until one is
-	// learned (package tank).
-	PriorOutletUnderread float64     `json:"prior_outlet_underread"`
-	OutletSplit          float64     `json:"outlet_split"`
-	Probes               []probeFile `json:"probes"`
-}
-
-type probeFile struct {
-	Position string  `json:"position"`
-	Role     string  `json:"role"`
-	HeightMM float64 `json:"height_mm"`
-}
-
-type meterFile struct {
-	DeviceID             string   `json:"device_id"`
-	DrawEnd              duration `json:"draw_end"`
-	BathFlowLPerMin      float64  `json:"bath_flow_l_per_min"`
+// drawKindsFile is the owner's line between a tap, a shower and a bath.
+// A draw is a bath when it flows at least BathMinFlowLPerMin (median rate)
+// and is at least BathMinLitres; else a shower when it is at least
+// ShowerMinLitres, lasts at least ShowerMinDuration and flows at least
+// ShowerMinFlowLPerMin, so a tap left dribbling isn't a long shower. All
+// above 0.
+type drawKindsFile struct {
+	BathMinFlowLPerMin   float64  `json:"bath_min_flow_l_per_min"`
 	BathMinLitres        float64  `json:"bath_min_litres"`
 	ShowerMinLitres      float64  `json:"shower_min_litres"`
 	ShowerMinDuration    duration `json:"shower_min_duration"`
 	ShowerMinFlowLPerMin float64  `json:"shower_min_flow_l_per_min"`
-	CreepClosed          duration `json:"creep_closed"`
-	CreepMinLitres       int      `json:"creep_min_litres"`
-	CreepSpread          float64  `json:"creep_spread"`
-	CreepWindow          duration `json:"creep_window"`
-	StaleAfter           duration `json:"stale_after"`
-	UpdateEvery          duration `json:"update_every"`
 }
 
-type thermalFile struct {
-	PowerWindow     duration `json:"power_window"`
-	PowerMinSpan    duration `json:"power_min_span"`
-	PowerMinSamples int      `json:"power_min_samples"`
-	PowerExclude    []string `json:"power_exclude"`
-	MinProbes       int      `json:"min_probes"`
-	StaleAfter      duration `json:"stale_after"`
-	HeatingOnKW     float64  `json:"heating_on_kw"`
-	HeatingOffKW    float64  `json:"heating_off_kw"`
-	// HeatingOnAfterDrawKW: package thermal.
-	HeatingOnAfterDrawKW float64  `json:"heating_on_after_draw_kw"`
-	DrawSettle           duration `json:"draw_settle"`
-	PowerSettle          duration `json:"power_settle"`
-	SourceHold           duration `json:"source_hold"`
-	UATau                duration `json:"ua_tau"`
-	UAQuiet              duration `json:"ua_quiet"`
-	UAMinDeltaK          float64  `json:"ua_min_delta_k"`
-	AmbientStale         duration `json:"ambient_stale"`
+type tankFile struct {
+	// DeviceID: the cylinder's device_id as tanktemp reports it; a segment
+	// of the topic washhouse publishes its state on, so [a-z0-9_-]+, and
+	// unique.
+	DeviceID string `json:"device_id"`
+	// StartingHeatLossWPerK: a first guess at how fast the cylinder loses
+	// heat, in watts per kelvin above the room; learnt from quiet cooling.
+	StartingHeatLossWPerK float64 `json:"starting_heat_loss_w_per_k"`
+	// StartingOutletUnderread: how low the hot-outlet probe reads at rest
+	// (its pipe sinks heat), as a fraction of the way from the water down
+	// to the cold feed, until one is learnt from draws; in [0, 1).
+	StartingOutletUnderread float64 `json:"starting_outlet_underread"`
+	// NominalDrawShare: the usual share of each litre drawn that comes from
+	// this cylinder through the shared outlet; the tanks' sum to 1. Only a
+	// fallback, when reheating hides the measured shares.
+	NominalDrawShare float64 `json:"nominal_draw_share"`
+	// Probes: where each probe is and what it sits on. Every position
+	// tanktemp reports must be here, or that tank's sweeps are refused: add
+	// a probe here before tanktemp reports it. Each tank needs a lower and
+	// a middle probe (the cold-layer check reads them).
+	Probes []probeFile `json:"probes"`
 }
 
-type drawFile struct {
-	ShareSettle       duration  `json:"share_settle"`
-	BalanceSettle     duration  `json:"balance_settle"`
-	MaxSweepGap       duration  `json:"max_sweep_gap"`
-	MinReliableLitres float64   `json:"min_reliable_litres"`
-	GainKWh           float64   `json:"gain_kwh"`
-	ThermoclineC      float64   `json:"thermocline_c"`
-	Gaps              []gapFile `json:"gaps"`
-}
-
-// gapFile is a thermocline gap: two probe positions, low below high.
-type gapFile struct {
-	Low  string `json:"low"`
-	High string `json:"high"`
+type probeFile struct {
+	// Position: tanktemp's name for the probe (bottom, lower, middle,
+	// upper, top); unique in the tank.
+	Position string `json:"position"`
+	// Role: what the probe sits on: inlet (the cold feed), outlet (the hot
+	// outlet, reading low at rest), return (a secondary return), or bulk.
+	Role string `json:"role"`
+	// HeightMM: the probe's height, used when tanktemp's message gives
+	// none; 0 means no fallback.
+	HeightMM float64 `json:"height_mm"`
 }
 
 // duration is a time.Duration written as a Go duration string.
@@ -206,11 +160,11 @@ func Load(r io.Reader) (Config, engine.Config, error) {
 	if err != nil {
 		return Config{}, engine.Config{}, fmt.Errorf("config: %w", err)
 	}
-	ec, err := fc.Engine()
-	if err != nil {
+	if err := fc.check(); err != nil {
 		return Config{}, engine.Config{}, fmt.Errorf("config: %w", err)
 	}
-	if err := fc.Fresh().validate(); err != nil {
+	ec, err := fc.Engine()
+	if err != nil {
 		return Config{}, engine.Config{}, fmt.Errorf("config: %w", err)
 	}
 	return fc, ec, nil
@@ -359,81 +313,28 @@ func orTop(path string) string {
 
 // engine builds and validates the engine's config.
 func (fc Config) Engine() (engine.Config, error) {
+	cy, k := fc.Cylinder, fc.DrawKinds
 	c := engine.Config{
 		Meter: meter.Config{
-			DeviceID:             fc.Meter.DeviceID,
-			DrawEnd:              time.Duration(fc.Meter.DrawEnd),
-			BathFlowLPerMin:      fc.Meter.BathFlowLPerMin,
-			BathMinLitres:        fc.Meter.BathMinLitres,
-			ShowerMinLitres:      fc.Meter.ShowerMinLitres,
-			ShowerMinDuration:    time.Duration(fc.Meter.ShowerMinDuration),
-			ShowerMinFlowLPerMin: fc.Meter.ShowerMinFlowLPerMin,
-			CreepClosed:          time.Duration(fc.Meter.CreepClosed),
-			CreepMinLitres:       fc.Meter.CreepMinLitres,
-			CreepSpread:          fc.Meter.CreepSpread,
-			CreepWindow:          time.Duration(fc.Meter.CreepWindow),
-			StaleAfter:           time.Duration(fc.Meter.StaleAfter),
-			UpdateEvery:          time.Duration(fc.Meter.UpdateEvery),
+			DeviceID:             fc.MeterDeviceID,
+			BathMinFlowLPerMin:   k.BathMinFlowLPerMin,
+			BathMinLitres:        k.BathMinLitres,
+			ShowerMinLitres:      k.ShowerMinLitres,
+			ShowerMinDuration:    time.Duration(k.ShowerMinDuration),
+			ShowerMinFlowLPerMin: k.ShowerMinFlowLPerMin,
 		},
-		Vessel: vessel.Params{CapacityL: fc.Vessel.CapacityL, InnerDiameterMM: fc.Vessel.InnerDiameterMM,
-			DomeDepthMM: fc.Vessel.DomeDepthMM, Z0MM: fc.Vessel.Z0MM, SliceMM: fc.Vessel.SliceMM},
-		Estimate: estimate.Config{ColdC: fc.ColdC, MinC: fc.Estimate.MinC, MixC: fc.Estimate.MixC,
-			KWhPerLitreK: fc.KWhPerLitreK, LowFactor: fc.Estimate.LowFactor,
-			DrawFromMM: fc.Estimate.DrawFromMM, DrawToMM: fc.Estimate.DrawToMM},
-		Thermal: thermal.Config{
-			PowerWindow:          time.Duration(fc.Thermal.PowerWindow),
-			PowerMinSpan:         time.Duration(fc.Thermal.PowerMinSpan),
-			PowerMinSamples:      fc.Thermal.PowerMinSamples,
-			MinProbes:            fc.Thermal.MinProbes,
-			StaleAfter:           time.Duration(fc.Thermal.StaleAfter),
-			HeatingOnKW:          fc.Thermal.HeatingOnKW,
-			HeatingOffKW:         fc.Thermal.HeatingOffKW,
-			HeatingOnAfterDrawKW: fc.Thermal.HeatingOnAfterDrawKW,
-			DrawSettle:           time.Duration(fc.Thermal.DrawSettle),
-			PowerSettle:          time.Duration(fc.Thermal.PowerSettle),
-			SourceHold:           time.Duration(fc.Thermal.SourceHold),
-			UATau:                time.Duration(fc.Thermal.UATau),
-			UAQuiet:              time.Duration(fc.Thermal.UAQuiet),
-			UAMinDeltaK:          fc.Thermal.UAMinDeltaK,
-			AmbientStale:         time.Duration(fc.Thermal.AmbientStale),
-		},
-		Draw: draw.Config{
-			ColdC:             fc.ColdC,
-			KWhPerLitreK:      fc.KWhPerLitreK,
-			ShareSettle:       time.Duration(fc.Draw.ShareSettle),
-			BalanceSettle:     time.Duration(fc.Draw.BalanceSettle),
-			MaxSweepGap:       time.Duration(fc.Draw.MaxSweepGap),
-			MinReliableLitres: fc.Draw.MinReliableLitres,
-			GainKWh:           fc.Draw.GainKWh,
-			ThermoclineC:      fc.Draw.ThermoclineC,
-		},
-		LowHotWaterL:           fc.LowHotWaterL,
-		LowHotWaterMarginL:     fc.LowHotWaterMarginL,
-		BoilerHeartbeat:        time.Duration(fc.BoilerHeartbeat),
-		BoilerMissedHeartbeats: fc.BoilerMissedHeartbeats,
-		RecentDraws:            fc.RecentDraws,
-		TankFaultAfter:         time.Duration(fc.TankFaultAfter),
-		ColdOnK:                fc.ColdOnK,
-		ColdMarginK:            fc.ColdMarginK,
-		ColdAmbientTau:         time.Duration(fc.ColdAmbientTau),
-		TankRestoreAfter:       time.Duration(fc.TankRestoreAfter),
-	}
-	for _, g := range fc.Draw.Gaps {
-		c.Draw.Gaps = append(c.Draw.Gaps, draw.Gap{Low: g.Low, High: g.High})
-	}
-	for _, r := range fc.Thermal.PowerExclude {
-		c.Thermal.PowerExclude = append(c.Thermal.PowerExclude, profile.Role(r))
+		Cylinder: cylinder.Params{CapacityL: cy.CapacityLitres, InnerDiameterMM: cy.InnerDiameterMM,
+			DomeDepthMM: cy.DomeDepthMM, WaterBottomHeightMM: cy.WaterBottomHeightMM},
+		Estimate:                     estimate.Config{ColdFeedC: fc.ColdFeedC, DrawFromMM: cy.ColdInletHeightMM, DrawToMM: cy.HotOutletHeightMM},
+		LowHotWaterLitres:            fc.LowHotWaterLitres,
+		LowHotWaterClearMarginLitres: fc.LowHotWaterClearMarginLitres,
 	}
 	for _, t := range fc.Tanks {
-		tc := tank.Config{DeviceID: t.DeviceID, TrustSuspect: t.TrustSuspect, PriorOutletUnderread: t.PriorOutletUnderread}
+		tc := tank.Config{DeviceID: t.DeviceID, StartingOutletUnderread: t.StartingOutletUnderread}
 		for _, p := range t.Probes {
 			tc.Probes = append(tc.Probes, tank.ProbeConfig{Position: p.Position, Role: profile.Role(p.Role), HeightMM: p.HeightMM})
 		}
-		c.Tanks = append(c.Tanks, tc)
-		c.Thermal.Tanks = append(c.Thermal.Tanks, thermal.TankConfig{DeviceID: t.DeviceID, PriorUAWPerK: t.PriorUAWPerK, PriorHours: t.PriorHours})
-		c.Draw.Tanks = append(c.Draw.Tanks, t.DeviceID)
-		c.OutletSplit = append(c.OutletSplit, t.OutletSplit)
-		c.Draw.OutletSplit = append(c.Draw.OutletSplit, t.OutletSplit)
+		c.Tanks = append(c.Tanks, engine.TankConfig{Config: tc, StartingHeatLossWPerK: t.StartingHeatLossWPerK, NominalDrawShare: t.NominalDrawShare})
 	}
 	return c, c.Validate()
 }

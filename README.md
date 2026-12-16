@@ -1,30 +1,34 @@
 # washhouse
 
-Hot-water state for a house with two stored cylinders. washhouse will read
+Hot-water state for a house with two stored cylinders. washhouse reads
 [tanktemp](https://github.com/sweeney/tanktemp)'s probe temperatures and
-hot-water meter, and the boiler programmer's HW/CH state, and publish what a
+hot-water meter, and the boiler programmer's HW/CH state, and publishes what a
 person (or statehouse) cares about: how much hot water is left, whether each
 tank is heating or cooling, and every draw, with its litres, flow, kind and
 which tank supplied it.
 
-**Status: building (phase 5, the service).** The design is in [`PLAN.md`](PLAN.md). What is known
-about the cylinders, with a confidence label on every point, is in
+**Status: running.** How it works is
+[`docs/HOW-IT-WORKS.md`](docs/HOW-IT-WORKS.md), why it works that way is
+[`docs/DECISIONS.md`](docs/DECISIONS.md), and what is still to do is
+[`PLAN.md`](PLAN.md). What is known about the cylinders, with a confidence label on every point, is in
 [`docs/HOT-WATER-SYSTEM.md`](docs/HOT-WATER-SYSTEM.md).
 [`docs/washhouse-explainer.html`](docs/washhouse-explainer.html) is an
-interactive explainer that simulates a day through the planned engine. The
-service (`cmd/washhouse`) subscribes to its inputs, publishes WIRE.md's
+interactive explainer from the original design, which simulates a day
+through the engine as planned. The service (`cmd/washhouse`) subscribes to its inputs, publishes WIRE.md's
 messages, serves its API and `/healthz`, reads its behaviour from the
-config service, and writes its history to Influx; deploying it is next.
+config service, and writes its history to Influx.
 
 ## What's here
 
 | Path | What it is |
 |---|---|
-| `PLAN.md` | Decisions, architecture, phases, verification. |
+| `docs/HOW-IT-WORKS.md` | The service as it is: inputs, the pipeline and its rules, outputs, a glossary. |
+| `docs/DECISIONS.md` | Why: each decision, the measurements behind it, and who asked. |
+| `PLAN.md` | What is still to do: the next deploy, open follow-ups, statehouse's side. |
 | `docs/WIRE.md` | **Normative:** the MQTT contract washhouse publishes (state, tanks, events, status). v1, frozen. |
 | `docs/HOT-WATER-SYSTEM.md` | The cylinders, probes, plumbing and dynamics: what was measured, said, inferred or guessed. |
-| `docs/washhouse-explainer.html` | Open in a browser. A simulated day (fictional times) through the planned engine. |
-| `tools/` | Live-data tools used before washhouse exists: a recorder, a smoke test for tanktemp and boiler-sensor, and a meter audit. See [`tools/README.md`](tools/README.md). |
+| `docs/washhouse-explainer.html` | Open in a browser. The original design sketch: a simulated day (fictional times) through the engine as planned. `docs/HOW-IT-WORKS.md` is the service as built. |
+| `tools/` | Live-data tools, all read-only: a recorder, a smoke test for tanktemp and boiler-sensor, a meter audit, a live page, and `wirediff`, which compares two runs' published messages. See [`tools/README.md`](tools/README.md). |
 | `meter/` | The hot-water meter's datasheet and photos. |
 | `internal/` | The pure core: decoders, the meter consumer, the cylinder model, thermal tracking, draw attribution, `engine`, which wires them into the system's state and events, and `publish`, which turns those into the wire messages of `common/wire/washhouse` (in `sweeney/common`; its goldens pin WIRE.md). The decoders for washhouse's inputs are `common/wire/tanktemp` and `common/wire/boiler`. |
 | `cmd/washreplay` | Replays recordings through the engine and prints its events and states. |
@@ -33,7 +37,7 @@ config service, and writes its history to Influx; deploying it is next.
 | `internal/httpapi` | The HTTP API and its spec (`openapi.yaml`), which a test checks against every response over every fixture. |
 | `deploy/` | Setting up the host and deploying to it (below); the unit, `washhouse.service`. |
 | `deploy/config.example.yaml` | The service's local config: the broker, HTTP, the topics, where the behaviour document is (the config service, read with identity client credentials), the site, and Influx. |
-| `testdata/behaviour.example.json` | The behaviour document (cylinders, meter rules, thresholds) with the plan's values: the shape of the `washhouse` namespace. |
+| `testdata/behaviour.example.json` | The behaviour document (the cylinders and their probes, the meter, the room sensor, what makes a bath or a shower, when hot water is low) with the values the tests and fixtures run with: the shape of the `washhouse_behaviour` namespace. |
 
 ## Development
 
@@ -42,8 +46,8 @@ make check     # vet, gofmt, staticcheck, go test -race, and the tools tests
 make build     # bin/washhouse, stamped with the commit
 ```
 
-Replay a recording (gzipped or plain) through the engine; the config holds
-every threshold and the cylinders' geometry:
+Replay a recording (gzipped or plain) through the engine, with a behaviour
+document (below):
 
 ```
 go run ./cmd/washreplay -config testdata/behaviour.example.json \
@@ -52,6 +56,20 @@ go run ./cmd/washreplay -config testdata/behaviour.example.json \
 
 With `-wire` instead of `-json`, it prints every message the service would
 publish, as `topic payload` lines (docs/WIRE.md).
+
+Every fixture's full output (`-wire`, `-json`, and what the API serves)
+is pinned by SHA-256 in `cmd/washreplay/testdata/baseline.sha256` and
+`internal/httpapi/testdata/baseline.sha256`: a refactoring must leave it
+identical. When an output is meant to change, write the old and new
+outputs and compare them field by field, then regenerate in a commit that
+says what changed and why:
+
+```
+WASHHOUSE_BASELINE_OUT=/tmp/old go test ./cmd/washreplay ./internal/httpapi -run TestBaseline  # before the change
+WASHHOUSE_BASELINE_OUT=/tmp/new go test ./cmd/washreplay ./internal/httpapi -run TestBaseline  # after it
+python3 tools/wirediff.py /tmp/old/shower-layered.wire /tmp/new/shower-layered.wire
+WASHHOUSE_BASELINE=update go test ./cmd/washreplay ./internal/httpapi -run TestBaseline
+```
 
 Run the service against a broker, publishing under a test prefix (set
 `base_topic: test/water/hot` in a copy of `deploy/config.example.yaml`).
@@ -64,6 +82,33 @@ go run ./cmd/washhouse -config my-config.yaml -check-config
 go run ./cmd/washhouse -config my-config.yaml
 curl -s localhost:8095/healthz
 ```
+
+### The behaviour document
+
+It holds the facts about the house and the owner's choices, nothing
+else; how washhouse judges them (settling times, staleness, the drip
+rules, the heat-loss fit, the cold threshold) is fixed in each package's
+code, and `GET /api/v1/model` shows every value. It is decoded strictly:
+every key is required, an unknown or repeated key is refused, and a
+duration is a string such as `"180s"`. The shape is
+`testdata/behaviour.example.json`.
+
+The service's freshness rules (a retained cylinder sweep more than 90 s
+old is refused;
+after 2 min without tanktemp, event time moves by the clock) assume
+tanktemp's 30 s sweep. They are in code now, so if tanktemp's
+`sweep.interval` goes above about 60 s, release washhouse with larger
+ones first.
+
+| Key | What |
+|---|---|
+| `room_temperature_topic` | The boiler-room sensor's topic: statehouse's device topic, which is retained and dated by the sensor's last report. The cylinders' heat loss is learnt against it; `""` means no sensor. A change needs a restart. |
+| `meter_device_id` | The hot-water meter's `device_id`, as tanktemp reports it; any other meter is refused. |
+| `cold_feed_c` | The mains water's temperature. Stored heat and usable water are counted above it. |
+| `low_hot_water_litres`, `low_hot_water_clear_margin_litres` | `low_hot_water` sets when `usable_l40_low` falls below the first, and clears above the first plus the margin. |
+| `cylinder` | One cylinder's shape (the house's are the same model): `capacity_litres` (rated, full), `inner_diameter_mm`, `dome_depth_mm` (each dished end; a whole number of mm), and heights above the floor it stands on: `water_bottom_height_mm` (the inside of the bottom dome), `cold_inlet_height_mm` and `hot_outlet_height_mm` (the drawable band, inlet below outlet). |
+| `draw_kinds` | What makes a draw a bath (`bath_min_flow_l_per_min` median flow and `bath_min_litres`) or a shower (`shower_min_litres`, `shower_min_duration`, `shower_min_flow_l_per_min`); anything else is a tap. |
+| `tanks[]` | The cylinders, in the order every report lists them. Each: `device_id` (tanktemp's; `[a-z0-9_-]+`, unique, a segment of its topic), `starting_heat_loss_w_per_k` (until the fit learns it), `starting_outlet_underread` (how low the outlet probe reads at rest, as a fraction towards the cold feed, until learnt; in [0, 1)), `nominal_draw_share` (each litre's usual share from this cylinder, used only when a reheat hides the measured split; the tanks' sum to 1), and `probes[]`: `position` (tanktemp's name; unique), `role` (`inlet`, `outlet`, `return` or `bulk`) and `height_mm`. Every tank needs a `lower` and a `middle` probe, which the cold-layer check reads, and every position tanktemp reports, or its sweeps are refused. |
 
 ## API
 
@@ -81,32 +126,30 @@ state asked for before the first input. Switch `http.audience` to
 |---|---|
 | `GET /api/v1/state` | The system's state: `{base}/state`'s payload, byte for byte (503 before the first input). |
 | `GET /api/v1/tanks/{id}` | One tank: `{base}/tank/{id}`'s payload. |
-| `GET /api/v1/draws` | Recent draws, newest first, each its `draw_ended` and `draw_balanced` events (`balanced` is `null` until it comes); at most `recent_draws`, kept across a reload. A draw cut by a restart or a reload has no `draw_ended`, so it is never listed. |
-| `GET /api/v1/model` | The running behaviour document and when it was applied. |
+| `GET /api/v1/draws` | Recent draws, newest first, each its `draw_ended` and `draw_balanced` events (`balanced` is `null` until it comes); at most 50, since washhouse started. A draw cut by a restart has no `draw_ended`, so it is never listed. |
+| `GET /api/v1/model` | The running behaviour document, when it was applied, and `tuning`: every value in code the service judges with, by package (durations in seconds), so every number it runs with is visible. |
 
 ```
 curl -s -H "Authorization: Bearer $TOKEN" localhost:8095/api/v1/state
 ```
 
 To change the behaviour, check the new document with the installed build
-first, write it to the namespace, then send SIGHUP:
+first, write it to the namespace, then restart washhouse:
 
 ```
 /opt/washhouse/current/washhouse -check-behaviour new-behaviour.json
-sudo systemctl reload washhouse   # the unit's reload is SIGHUP
+sudo systemctl restart washhouse
 ```
 
-On SIGHUP, washhouse fetches the namespace again. A fetch that fails, or a
-document it refuses (invalid, or a new `ambient_topic`, which needs a
-restart because the subscriptions are made at start), leaves it running
-the last good one, and
-`/healthz` is degraded until a good one lands (it shows each namespace's
-last fetch, with `fetched_ago` in seconds, and `behaviour_applied_at`). An unchanged document
-changes nothing. A changed one starts the engine again, fed the latest
-input on each topic (as a restart's retained messages would be), which
-consumers see as a restart (docs/WIRE.md, Delivery): the UA fit goes back to its
-priors, and a draw in progress gets no `draw_ended`. A cylinder's blind
-spell carries over (it isn't lost again, and its restore counts on).
+washhouse reads the namespace only when it starts; there is no reload.
+A SIGHUP shuts it down cleanly, as SIGTERM does, and systemd starts it
+again.
+A restart is what consumers see (docs/WIRE.md, Delivery): a STARTUP
+status, the heat-loss fit back at its starting values, and a draw in
+progress cut, with no `draw_ended`. A document washhouse refuses stops
+it starting, and systemd tries again every 5 s, so check it first.
+`/healthz` shows the namespace's fetch (`fetched_ago` in seconds) and
+`behaviour_applied_at`, which is when washhouse started.
 
 ## A blind cylinder
 
@@ -116,10 +159,10 @@ its `fault` says since when and why, with tanktemp's error codes, and its
 state is `unknown` at once. The house's totals stay `null`; `partial`
 gives what the other cylinder holds, a lower bound, and `low_hot_water` is
 `false` from it when that alone clears the threshold and margin. After
-`tank_fault_after` (5 min) it sends `tank_lost`, logs it once, and
+5 min blind it sends `tank_lost`, logs it once, and
 `/healthz` is degraded, naming the cylinder, since when and why (its
 `tanks` lists each cylinder's probes, fault and `lost_since`); after
-`tank_restore_after` (2 min) of good sweeps, `tank_restored` and one log
+2 min of good sweeps, `tank_restored` and one log
 line. The `fault` holds until then (with `lost_at` once lost, the
 retained record of `tank_lost` for a consumer that starts mid-fault), so
 it never flaps while the cylinder is being read again. The blind sweeps themselves are not feed errors and aren't logged
@@ -219,8 +262,18 @@ host's `/healthz` and the public URL's (`http.public_url`) must both show
 the new commit. Three releases are kept, and each `--rollback` steps one
 further back.
 
+A behaviour document whose shape changes goes in a new namespace, not
+over the old one: the namespace's name is in the config each release
+carries, so the old release keeps reading the old namespace, the new
+build checks the new one on the host before the switch, and
+`--rollback` takes the name back with the build. `deploy.sh` exits 1
+when nothing switched, 3 when it switched but the release isn't
+serving, 4 when only the public URL fails, and 5 when something failed
+after the switch began.
+
 Before the first deploy, washhouse needs an identity client (client
-credentials), the `washhouse` namespace holding the behaviour document
+credentials), the namespace `remote_config.namespace` names
+(`washhouse_behaviour`) holding the behaviour document
 (check it first with `washhouse -check-behaviour FILE`) and readable by
 that client, and a route from `http.public_url` to `http.listen`.
 

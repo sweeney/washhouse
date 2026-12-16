@@ -75,7 +75,7 @@ func TestPointsOverTheFixtures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		msgs, err := replay.ReadFile(path, replay.Options{Ambient: bc.AmbientTopic})
+		msgs, err := replay.ReadFile(path, replay.Options{Room: bc.RoomTemperatureTopic})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +132,7 @@ func TestPointsOverTheFixtures(t *testing.T) {
 			after(ev)
 		}
 		if eng.Pending() {
-			after(eng.Tick(eng.State().At.Add(eng.Settle())))
+			after(eng.Tick(eng.State().At.Add(eng.DrawsDoneAfter())))
 		}
 		for _, w := range rows.Flush() {
 			merge(path, w)

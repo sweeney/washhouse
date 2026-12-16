@@ -7,8 +7,9 @@ deterministically, with
 
   - only the topics washhouse reads, each payload reduced to an allow-list
     of keys (tanktemp's per WIRE.md, its version replaced; the boiler's
-    events and heartbeat to their state fields; the boiler-room climate to
-    temperature and humidity), unknown keys dropped and counted;
+    events and heartbeat to their state fields; statehouse's boiler-room
+    device message to its availability and latest temperature), unknown
+    keys dropped and counted;
   - a prelude: each kept topic's last message before START, stamped START
     (what a consumer connecting at START would be handed);
   - retained replays (the same topic and payload seen again) dropped;
@@ -33,7 +34,7 @@ import time
 KEEP_PREFIXES = ("water/hot/tanktemp", "energy/hot_water")
 BOILER_EVENTS = "energy/boiler/sensor/events"
 BOILER_SYSTEM = "energy/boiler/sensor/system"
-CLIMATE = "zigbee2mqtt/climate_groundfloor_boiler-room"
+ROOM = "house/state/devices/climate_groundfloor_boiler-room"
 
 # Allow-lists, per topic: the keys a fixture keeps, so a field nobody has
 # reviewed never reaches one (fail closed). A dict is an object and the keys
@@ -67,7 +68,10 @@ SYSTEM_FIELDS = {
     "status": {k: VALUE for k in ("event", "ch", "hw", "ready", "timestamp")},
     "system": {k: VALUE for k in ("timestamp", "event", "reason", "source")},
 }
-CLIMATE_FIELDS = {"temperature": VALUE, "humidity": VALUE}
+# statehouse's device message: what washhouse's room decoder reads. Names,
+# rooms, the radio address and the reading history are dropped by design.
+ROOM_FIELDS = {"availability": VALUE,
+               "latest": {"temperature_c": VALUE, "last_seen": VALUE, "stale": VALUE}}
 # tanktemp's build version is a public commit hash; its commit date would pin
 # a fixture to a real day.
 VERSION = re.compile(r'"version":"[^"]*"')
@@ -82,8 +86,8 @@ ISO = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})"
 # What must not survive into a fixture.
 FAKE_YEARS = ("2000", "2001")
 DATE = re.compile(r"(?<!\d)(\d{4})-\d{2}-\d{2}(?!\d)")
-# Unix times in seconds or milliseconds, 2001..2036 (zigbee's last_seen is
-# one), whole or fractional.
+# Unix times in seconds or milliseconds, 2001..2036 (zigbee2mqtt's last_seen
+# is one), whole or fractional.
 EPOCH_NUMBER = re.compile(r"(?<![\d.])(1\d{9}|20\d{8}|1\d{12}|20\d{11})(\.\d*)?(?!\d)")
 # The shift moves ISO-8601 times only, so any other way of writing a date is
 # real (tanktemp writes every time as ISO). Refused whatever the year, the
@@ -112,6 +116,7 @@ LEAKS = (
     ("a URL (scheme://)", re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")),
     ("an ssid", re.compile(r"ssid", re.IGNORECASE)),
     ('an "ip" key', re.compile(r'"ip"\s*:')),
+    ("a radio address (0x and 16 hex digits)", re.compile(r"(?<![0-9A-Za-z])0x[0-9A-Fa-f]{16}(?![0-9A-Za-z])")),
     ("a Unix time", EPOCH_NUMBER),
     ("a compact date and time", COMPACT_DATE_TIME),
     ("a compact date in a name", COMPACT_DATE),
@@ -233,11 +238,11 @@ def reduce(topic, payload, dropped=None):
                 # config and counters are known and never wanted.
                 return _dumps({shape: _allow(inner, fields, "", collections.Counter())})
         return None
-    if topic == CLIMATE:
+    if topic == ROOM:
         obj = _object(payload)
         if obj is None:
             return None
-        kept = _allow(obj, CLIMATE_FIELDS, "", collections.Counter())
+        kept = _allow(obj, ROOM_FIELDS, "", collections.Counter())
         return _dumps(kept) if kept else None
     return None
 

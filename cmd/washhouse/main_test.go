@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -84,7 +85,7 @@ func TestCheckConfig(t *testing.T) {
 	}
 	for _, want := range []string{": ok: 2 tanks (hot_water_cylinder_left, hot_water_cylinder_right), meter hot_water_meter",
 		"reading water/hot/tanktemp and energy/boiler/sensor", "publishing to water/hot on tcp://broker.example:1883",
-		"behaviour from washhouse on " + cs.URL, "history to washhouse on http://localhost:8086 as site home"} {
+		"behaviour from washhouse_behaviour on " + cs.URL, "history to washhouse on http://localhost:8086 as site home"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("%q isn't in %q", want, out.String())
 		}
@@ -133,7 +134,7 @@ func TestCheckBehaviour(t *testing.T) {
 	if code := realMain([]string{"-check-behaviour", behaviourExample}, &out, &errOut); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
-	if want := behaviourExample + ": ok: 2 tanks (hot_water_cylinder_left, hot_water_cylinder_right), meter hot_water_meter, room zigbee2mqtt/climate_groundfloor_boiler-room\n"; out.String() != want {
+	if want := behaviourExample + ": ok: 2 tanks (hot_water_cylinder_left, hot_water_cylinder_right), meter hot_water_meter, room house/state/devices/climate_groundfloor_boiler-room\n"; out.String() != want {
 		t.Errorf("got  %q\nwant %q", out.String(), want)
 	}
 	bad := filepath.Join(t.TempDir(), "behaviour.json")
@@ -215,14 +216,14 @@ func TestRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig, hup := make(chan os.Signal, 1), make(chan os.Signal, 1)
+	sig := make(chan os.Signal, 1)
 	tick := make(chan time.Time)
 	done := make(chan error, 1)
 	fi := newFakeInflux()
 	sink := newInfluxSink(fi, nil, influx.Mapper{Base: "water/hot", Site: "home"}, time.Now)
 	go func() {
 		done <- run(context.Background(), s, deps{Conn: c, Wall: time.Now, Listener: ln, Signals: sig, Tick: tick,
-			HeartbeatTick: make(chan time.Time), Logger: log.New(logs, "", 0), Version: "abc1234", Remote: r, Reload: hup,
+			HeartbeatTick: make(chan time.Time), Logger: log.New(logs, "", 0), Version: "abc1234", Remote: r,
 			Auth: tokenGate, Influx: sink})
 	}()
 
@@ -298,25 +299,6 @@ func TestRun(t *testing.T) {
 		}
 	}
 
-	// SIGHUP: a changed document is applied; a refused one keeps the last
-	// good, and /healthz says so; the same document again changes nothing.
-	b, _ := os.ReadFile(behaviourExample)
-	cs.set(strings.Replace(string(b), `"recent_draws": 50`, `"recent_draws": 40`, 1), http.StatusOK)
-	hup <- syscall.SIGHUP
-	waitFor(t, "the reload", func() bool { return strings.Contains(logs.String(), "behaviour reloaded") })
-	cs.set(`{"colour":"blue"}`, http.StatusOK)
-	hup <- syscall.SIGHUP
-	waitFor(t, "the refusal", func() bool { return strings.Contains(healthz(), "the last behaviour fetch failed or was refused") })
-	if !strings.Contains(logs.String(), "keeping the running behaviour") {
-		t.Errorf("log:\n%s", logs.String())
-	}
-	cs.set(strings.Replace(string(b), `"recent_draws": 50`, `"recent_draws": 40`, 1), http.StatusOK)
-	hup <- syscall.SIGHUP
-	waitFor(t, "the reload", func() bool { return strings.Contains(logs.String(), "behaviour unchanged") })
-	if body := healthz(); !strings.Contains(body, `"status": "ok"`) || !strings.Contains(body, `"remote_config"`) {
-		t.Errorf("/healthz after a good reload:\n%s", body)
-	}
-
 	sig <- syscall.SIGTERM
 	select {
 	case err := <-done:
@@ -374,4 +356,47 @@ func tokenGate(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// withRoom is the example behaviour document with its room topic set to
+// topic.
+func withRoom(t *testing.T, topic string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(behaviourExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`"room_temperature_topic": "[^"]*"`)
+	if !re.Match(b) {
+		t.Fatal("no room_temperature_topic in the example")
+	}
+	q, _ := json.Marshal(topic)
+	return re.ReplaceAll(b, append([]byte(`"room_temperature_topic": `), q...))
+}
+
+// -check-behaviour refuses every room topic a start refuses: the only way
+// to apply a document is check, write, restart, so one the check passes
+// must start.
+func TestCheckBehaviourRefusesABadRoomTopic(t *testing.T) {
+	for _, topic := range []string{"house/#", "house/+/temp", "/house/temp", "house/temp/"} {
+		p := filepath.Join(t.TempDir(), "behaviour.json")
+		if err := os.WriteFile(p, withRoom(t, topic), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out, errOut bytes.Buffer
+		if code := realMain([]string{"-check-behaviour", p}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "room topic") {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", topic, code, out.String(), errOut.String())
+		}
+	}
+}
+
+// -check-config also refuses a room topic that would read washhouse's own
+// messages, which needs the local config's base topic.
+func TestCheckConfigRefusesARoomTopicReadingOwnTopics(t *testing.T) {
+	cs := newConfigService(t)
+	cs.set(string(withRoom(t, "water/hot/state")), http.StatusOK)
+	var out, errOut bytes.Buffer
+	if code := realMain([]string{"-config", writeConfig(t, cs), "-check-config"}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "washhouse's own") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
+	}
 }

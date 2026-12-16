@@ -13,8 +13,8 @@ Group=washhouse
 # The current release: a build and the config it was checked with
 # (deploy/deploy.sh). The secrets the config names are in /etc/washhouse.
 ExecStart=/opt/washhouse/current/washhouse -config /opt/washhouse/current/config.yaml
-# SIGHUP fetches the behaviour namespace again (the local config needs a restart).
-ExecReload=/bin/kill -HUP $MAINPID
+# The behaviour namespace is read at start only: to apply a new document,
+# restart. There is no reload.
 WorkingDirectory=/var/lib/washhouse
 
 # washhouse refuses to start without its behaviour namespace; systemd retries.

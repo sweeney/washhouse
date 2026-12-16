@@ -21,8 +21,8 @@ const left, right = "hot_water_cylinder_left", "hot_water_cylinder_right"
 
 func state(at time.Time) engine.State {
 	return engine.State{At: at, System: engine.SystemUnknown, Tanks: []engine.TankState{
-		{DeviceID: left, State: thermal.StateUnknown, UAWPerK: f(4)},
-		{DeviceID: right, State: thermal.StateUnknown, UAWPerK: f(17)},
+		{DeviceID: left, State: thermal.StateUnknown, HeatLossWPerK: f(4)},
+		{DeviceID: right, State: thermal.StateUnknown, HeatLossWPerK: f(17)},
 	}}
 }
 
@@ -210,14 +210,14 @@ func TestStateMapping(t *testing.T) {
 	s := engine.State{
 		At: t0, StoredKWh: f(21.79), UsableL40: f(263.5), UsableL40Low: f(223.975), LowHotWater: bp(false),
 		System: engine.SystemDrawing, SystemSince: &sweep,
-		Boiler: engine.Boiler{HW: bp(true)}, AmbientC: f(25.7),
+		Boiler: engine.Boiler{HW: bp(true)}, RoomC: f(25.7),
 		ActiveDraw: &engine.ActiveDraw{DrawID: "a-1", StartedAt: t0, LastLitreAt: t0, LitresSoFar: 1, Kind: meter.KindTap},
 		Meter: engine.MeterState{At: &t0, Count: &count, CountingSince: &sweep, Litres: f(54),
 			ContinuousFlow: &engine.Flow{Since: sweep, Last: t0, Litres: 2, FlowLPerMin: 0.1}},
 		Tanktemp: engine.TanktempStatus{Online: bp(false)},
 		Tanks: []engine.TankState{{DeviceID: left, At: &sweep, State: thermal.StateHeating, HeatSource: &hw,
 			StoredKWh: f(11), MeanC: f(50), TopC: f(63.5), HotL: f(150), UsableL40: f(205.8), UsableL40Low: f(175),
-			PowerKW: f(9.8), UAWPerK: f(4), ProbesOK: ip(5), ProbesTotal: ip(5)}},
+			PowerKW: f(9.8), HeatLossWPerK: f(4), ProbesOK: ip(5), ProbesTotal: ip(5)}},
 	}
 	got, err := State(s)
 	if err != nil {
@@ -244,7 +244,7 @@ func TestBlindTankMapping(t *testing.T) {
 	s := engine.State{At: t0, LowHotWater: bp(false), System: engine.SystemUnknown, SystemSince: &since,
 		Partial: &engine.Partial{Missing: []string{right}, StoredKWh: 11.275, UsableL40: 307.3111, UsableL40Low: 261.2144},
 		Tanks: []engine.TankState{{DeviceID: left, State: thermal.StateCooling, StoredKWh: f(11.275), UsableL40: f(307.3111), TopC: f(63.875)},
-			{DeviceID: right, State: thermal.StateUnknown, UAWPerK: f(17), ProbesOK: ip(0), ProbesTotal: ip(5),
+			{DeviceID: right, State: thermal.StateUnknown, HeatLossWPerK: f(17), ProbesOK: ip(0), ProbesTotal: ip(5),
 				Fault: &engine.Fault{Since: since, Reason: engine.FaultProbes, Errors: map[string]int{"not_present": 5}, Lost: true, LostAt: &t0}}}}
 	got, err := State(s)
 	if err != nil {

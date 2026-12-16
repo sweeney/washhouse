@@ -12,22 +12,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sweeney/washhouse/internal/cylinder"
 	"github.com/sweeney/washhouse/internal/draw"
 	"github.com/sweeney/washhouse/internal/estimate"
 	"github.com/sweeney/washhouse/internal/meter"
 	"github.com/sweeney/washhouse/internal/profile"
 	"github.com/sweeney/washhouse/internal/replay"
 	"github.com/sweeney/washhouse/internal/thermal"
-	"github.com/sweeney/washhouse/internal/vessel"
 )
 
-// PLAN.md's phase-2 assertions, over the recorded fixtures
+// The engine's assertions, over the recorded fixtures
 // (testdata/fixtures, README.md there), replayed through the engine as the
 // service will feed it.
 
 const (
-	fixtureDir   = "../../testdata/fixtures"
-	ambientTopic = "zigbee2mqtt/climate_groundfloor_boiler-room"
+	fixtureDir = "../../testdata/fixtures"
+	roomTopic  = "house/state/devices/climate_groundfloor_boiler-room"
 )
 
 var allFixtures = []string{"shower-layered", "bath-in-reheat", "bath-87", "taps-small", "creep-evening",
@@ -64,7 +64,7 @@ type feedOpts struct {
 // for every draw to be attributed.
 func feed(t *testing.T, e *Engine, name string, o feedOpts) run {
 	t.Helper()
-	msgs, err := replay.ReadFile(filepath.Join(fixtureDir, name+".log.gz"), replay.Options{Ambient: ambientTopic})
+	msgs, err := replay.ReadFile(filepath.Join(fixtureDir, name+".log.gz"), replay.Options{Room: roomTopic})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,12 +125,11 @@ func feed(t *testing.T, e *Engine, name string, o feedOpts) run {
 			add(e.BoilerEvent(*m.BoilerEvent))
 		case m.BoilerSystem != nil:
 			add(e.BoilerSystem(*m.BoilerSystem))
-		case m.Ambient != nil:
-			add(e.Ambient(m.Ambient.At, m.Ambient.TempC))
+		case m.Room != nil:
+			add(e.RoomTemperature(m.Room.At, m.Room.TempC))
 		}
 	}
-	c := planConfig()
-	collect(e.Tick(last.Add(c.Meter.DrawEnd + c.Draw.BalanceSettle + c.Draw.MaxSweepGap + time.Second)))
+	collect(e.Tick(last.Add(e.meter.DrawEnd() + e.attr.DrawsDoneAfter() + time.Second)))
 	return r
 }
 
@@ -159,8 +158,8 @@ func shiftMsg(m *replay.Msg, d time.Duration) {
 	case m.BoilerSystem != nil:
 		mv(&m.BoilerSystem.Timestamp)
 		mv(m.BoilerSystem.StartTime)
-	case m.Ambient != nil:
-		mv(&m.Ambient.At)
+	case m.Room != nil:
+		mv(&m.Room.At)
 	}
 }
 
@@ -348,7 +347,7 @@ func TestFixtureRightShare(t *testing.T) {
 			}
 		}
 	}
-	// One: the 50 L shower. creep-evening's 12 L draw was the second until
+	// One: the 50 L shower. drip-evening's 12 L draw was the second until
 	// #22 made the litre 6.8 min after it a draw, which interrupts its
 	// balance; no other unmasked draw of 10 L or more is in the fixtures.
 	if n < 1 {
@@ -426,7 +425,7 @@ func TestFixtureHeatBalance(t *testing.T) {
 		r := replayOne(t, name)
 		for _, d := range r.balanced {
 			e := r.endedOf(t, d.DrawID)
-			if e.Litres >= planConfig().Draw.MinReliableLitres {
+			if e.Litres >= minReliableLitres {
 				continue
 			}
 			small++
@@ -440,12 +439,12 @@ func TestFixtureHeatBalance(t *testing.T) {
 	}
 }
 
-// creep-evening's lone long-closed litres (the reed closed 23, 11 and 2.6
-// min) were taken for creep until sweeney/washhouse#22. They are irregular,
+// drip-evening's lone long-closed litres (the reed closed 23, 11 and 2.6
+// min) were taken for drip until sweeney/washhouse#22. They are irregular,
 // 35 and 15.5 min apart, then a lone litre closed only 2.6 s: small draws,
 // with the pointer resting on the magnet. Each is a one-litre draw, and
 // there is no continuous flow.
-func TestFixtureCreep(t *testing.T) {
+func TestFixtureDrip(t *testing.T) {
 	r := replayOne(t, "creep-evening")
 	if n := len(ofType(r.events, EventContinuousFlowStarted)); n != 0 {
 		t.Errorf("%d continuous flows, want none", n)
@@ -500,7 +499,7 @@ func TestFixtureQuietNightsHaveNoDraws(t *testing.T) {
 func TestFixtureRightP4GapCorrectedByStrat(t *testing.T) {
 	const stratResidualC, energyKWh = 2.5, 0.1
 	cfg := planConfig()
-	v, err := vessel.New(cfg.Vessel)
+	v, err := cylinder.New(cfg.Cylinder)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -625,7 +624,7 @@ func TestFixtureUAFollowsTheLoop(t *testing.T) {
 	e := newEngine(t, planConfig())
 	ua := func() (l, r float64) {
 		s := e.State()
-		return *s.Tanks[0].UAWPerK, *s.Tanks[1].UAWPerK
+		return *s.Tanks[0].HeatLossWPerK, *s.Tanks[1].HeatLossWPerK
 	}
 	feed(t, e, "night-loop-stopped", feedOpts{})
 	l1, r1 := ua()
@@ -696,7 +695,7 @@ func TestFixtureLowHotWaterIsTheSystems(t *testing.T) {
 	if *first.LowHotWater {
 		t.Errorf("at the start: low, with %.1f L to plan on", *first.UsableL40Low)
 	}
-	if *last.LowHotWater || !(*lt.UsableL40Low > cfg.LowHotWaterL+cfg.LowHotWaterMarginL) {
+	if *last.LowHotWater || !(*lt.UsableL40Low > cfg.LowHotWaterLitres+cfg.LowHotWaterClearMarginLitres) {
 		t.Errorf("at the end: low %v, left alone %.1f L: the left tank's hot water should keep the system off low", *last.LowHotWater, *lt.UsableL40Low)
 	}
 }
@@ -787,15 +786,15 @@ func TestFixtureRetainedStateFacts(t *testing.T) {
 // The outlet probe is heat-sunk and reads low at rest (the owner; on 24
 // Nov 2026 a 40 L run showed the right's 6 °C low and the left's 8.5). The
 // engine learns each tank's offset from a draw that followed a rest (no
-// draw for the thermal config's UAQuiet, since the engine started too) and
+// draw for the thermal config's HeatLossQuiet, since the engine started too) and
 // had a flow (two litres or more): the
 // outlet's peak during the draw less its raw reading just before it, the
 // same water flowing and at rest. From the draw's end the tank's profile
-// carries the outlet that much higher, ramping in over UAQuiet as the pipe
+// carries the outlet that much higher, ramping in over HeatLossQuiet as the pipe
 // cools; the sweep's raw readings stay as they are.
 func TestFixtureOutletOffsetIsLearned(t *testing.T) {
 	cfg := planConfig()
-	quiet := cfg.Thermal.UAQuiet
+	quiet := newEngine(t, cfg).thermal.HeatLossQuiet()
 	learned := 0
 	for _, name := range allFixtures {
 		r := replayOne(t, name)
@@ -811,7 +810,7 @@ func TestFixtureOutletOffsetIsLearned(t *testing.T) {
 				prev = r.ended[di-1].EndedAt
 			}
 			// A one-litre draw has no flow, and barely warms the outlet: it
-			// teaches nothing (creep-evening's single litres would give 0.06 °C).
+			// teaches nothing (drip-evening's single litres would give 0.06 °C).
 			if b == nil || b.MaskedByReheat || d.FlowLPerMin == nil || d.StartedAt.Sub(prev) < quiet {
 				continue
 			}

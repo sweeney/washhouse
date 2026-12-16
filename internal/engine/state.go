@@ -21,7 +21,7 @@ type State struct {
 	UsableL40    *float64
 	UsableL40Low *float64
 	// LowHotWater: the system's UsableL40Low, with hysteresis: set below
-	// Config.LowHotWaterL, cleared above it plus LowHotWaterMarginL, held
+	// Config.LowHotWaterLitres, cleared above it plus LowHotWaterClearMarginLitres, held
 	// in between. Judged for the system, never one tank; unknown when the
 	// total is (the held value is kept for when it is known again).
 	LowHotWater *bool
@@ -29,7 +29,7 @@ type State struct {
 	// and at least one isn't, the known ones' totals, a lower bound on the
 	// system's; nil otherwise. The totals above stay nil while any is
 	// blind. LowHotWater is false from it when its UsableL40Low clears
-	// LowHotWaterL + LowHotWaterMarginL (the blind can only add to it),
+	// LowHotWaterLitres + LowHotWaterClearMarginLitres (the blind can only add to it),
 	// else unknown; never true.
 	Partial *Partial
 	// System is what the system as a whole is doing (docs/WIRE.md, System
@@ -40,14 +40,13 @@ type State struct {
 	// SweepPending: the latest input is part of a tanktemp sweep that is
 	// still arriving (its meter reading, or one tank's state while another
 	// that isn't stale, or any after an outage, hasn't swept at that time
-	// yet; sweeney/washhouse#34). Not on the wire: the
-	// publisher holds the state until the sweep is in, so one state goes
-	// out per sweep (the owner, 24 Nov 2026).
+	// yet). Not on the wire: the publisher holds the state until the
+	// sweep is in, so one state goes out per sweep.
 	SweepPending bool
 	Boiler       Boiler
-	// AmbientC is the boiler room's latest reading, unknown once older
-	// than Thermal.AmbientStale.
-	AmbientC *float64
+	// RoomC is the boiler room's latest reading, unknown once older
+	// than Thermal.RoomStale.
+	RoomC *float64
 	// ActiveDraw is the running draw, or one the meter has ended whose
 	// draw_ended hasn't been given yet; nil when neither.
 	ActiveDraw *ActiveDraw
@@ -90,9 +89,9 @@ type TankState struct {
 	UsableL40Low *float64
 	// PowerKW is the smoothed dE/dt; nil when unknown.
 	PowerKW *float64
-	// UAWPerK is the loss fit against the boiler room (the prior until
+	// HeatLossWPerK is the loss fit against the boiler room (the prior until
 	// evidence comes).
-	UAWPerK *float64
+	HeatLossWPerK *float64
 	// ProbesOK is how many probes the latest sweep's profile used, of
 	// ProbesTotal; nil before the first sweep.
 	ProbesOK    *int
@@ -157,7 +156,7 @@ type MeterState struct {
 	CountingSince *time.Time // the current run
 	// Litres is metered since the engine started, over every run.
 	Litres *float64
-	// ContinuousFlow is the running creep, or nil when there is none.
+	// ContinuousFlow is the running drip, or nil when there is none.
 	ContinuousFlow *Flow
 }
 
@@ -168,9 +167,9 @@ type TanktempStatus struct {
 	Version *string // nil before a status, and for the last will
 }
 
-// Flow is a continuous flow (creep): lone litres, never a draw.
+// Flow is a continuous flow (drip): lone litres, never a draw.
 type Flow struct {
-	Since       time.Time // the first creep litre's closing
+	Since       time.Time // the first drip litre's closing
 	Last        time.Time // the latest
 	Litres      float64
 	FlowLPerMin float64
@@ -232,7 +231,7 @@ type TankShare struct {
 // EventType says what an Event reports.
 type EventType string
 
-// The event types: washhouse's water/hot/events names (PLAN.md).
+// The event types: washhouse's water/hot/events names (docs/WIRE.md).
 const (
 	EventDrawStarted           EventType = "draw_started"
 	EventDrawUpdated           EventType = "draw_updated"

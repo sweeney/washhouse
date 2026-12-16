@@ -121,6 +121,7 @@ expect "setup: the token" '[ "$(cat "$R/etc/washhouse/influx-token")" = tok-123 
 expect "setup: no config installed" '[ ! -e "$R/etc/washhouse/config.yaml" ] && [ -z "$(find "$R/opt" -name config.yaml)" ]'
 expect "setup: the unit" 'cmp -s "$HERE/washhouse.service" "$R/etc/systemd/system/washhouse.service" && grep -q "^systemctl daemon-reload" "$FAKE_STATE/log"'
 expect "setup: the unit runs the current release" 'grep -q "^ExecStart=/opt/washhouse/current/washhouse -config /opt/washhouse/current/config.yaml$" "$R/etc/systemd/system/washhouse.service"'
+expect "setup: the unit has no reload: a new behaviour document is a restart" '! grep -q "^ExecReload" "$R/etc/systemd/system/washhouse.service"'
 expect "setup: enabled, not started" 'grep -q "^systemctl enable washhouse" "$FAKE_STATE/log" && ! grep -q "^systemctl \(start\|restart\)" "$FAKE_STATE/log"'
 S="$R/etc/sudoers.d/washhouse-deploy"
 expect "setup: sudoers checked by visudo" 'grep -q "^visudo -cf " "$FAKE_STATE/log"'

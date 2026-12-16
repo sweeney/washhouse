@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,6 +21,20 @@ func fixtures(t *testing.T) []string {
 		t.Fatalf("no fixtures: %v", err)
 	}
 	return ps
+}
+
+// exampleTuning is the tuning the service shows: the core's, and the
+// service's freshness rules (cmd/washhouse's defaultTuning, whose test
+// holds the two together).
+func exampleTuning(t *testing.T) []byte {
+	t.Helper()
+	m := engine.Tuning()
+	m["service"] = map[string]any{"ahead_s": 90, "stale_s": 90, "silence_s": 120}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func exampleBehaviour(t *testing.T) (behaviour.Config, engine.Config, []byte) {
@@ -50,7 +65,7 @@ func replayInto(t *testing.T, path string, rec *Recorder, each func(*Snapshot)) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	msgs, err := replay.ReadFile(path, replay.Options{Ambient: bc.AmbientTopic})
+	msgs, err := replay.ReadFile(path, replay.Options{Room: bc.RoomTemperatureTopic})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,6 +82,6 @@ func replayInto(t *testing.T, path string, rec *Recorder, each func(*Snapshot)) 
 		after(ev)
 	}
 	if eng.Pending() {
-		after(eng.Tick(eng.State().At.Add(eng.Settle())))
+		after(eng.Tick(eng.State().At.Add(eng.DrawsDoneAfter())))
 	}
 }

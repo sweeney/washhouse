@@ -30,7 +30,7 @@ type Sources struct {
 	// service has one.
 	Tanktemp []string
 	Boiler   string // boiler-sensor's prefix: energy/boiler/sensor
-	Ambient  string // the boiler-room climate topic; "" for none
+	Room     string // the boiler-room climate topic; "" for none
 }
 
 // Validate refuses a missing prefix, a wildcard, and a trailing slash.
@@ -46,10 +46,16 @@ func (s Sources) Validate() error {
 	if err := topic("boiler prefix", s.Boiler); err != nil {
 		return err
 	}
-	if s.Ambient != "" {
-		return topic("ambient topic", s.Ambient)
+	return RoomTopic(s.Room)
+}
+
+// RoomTopic refuses a room topic that isn't one topic: a wildcard, or a
+// leading or trailing /. Empty means no room sensor.
+func RoomTopic(t string) error {
+	if t == "" {
+		return nil
 	}
-	return nil
+	return topic("room topic", t)
 }
 
 func topic(what, t string) error {
@@ -73,19 +79,17 @@ func (s Sources) Filters() []string {
 		f = append(f, p+"/+/state", p+"/status", p+"/meter")
 	}
 	f = append(f, s.Boiler+"/events", s.Boiler+"/system")
-	if s.Ambient != "" {
-		f = append(f, s.Ambient)
+	if s.Room != "" {
+		f = append(f, s.Room)
 	}
 	return f
 }
 
-// Ambient is one boiler-room temperature reading. At is when the sensor's
-// last report was received, when its publisher gives one (Dated:
-// statehouse's latest.last_seen), else the receive time (zigbee2mqtt's own message).
-type Ambient struct {
+// RoomReading is one boiler-room temperature reading. At is when the sensor's
+// last report was received: statehouse's latest.last_seen.
+type RoomReading struct {
 	At    time.Time
 	TempC float64
-	Dated bool
 }
 
 // Msg is one decoded message. Exactly one of the pointers is set.
@@ -98,21 +102,19 @@ type Msg struct {
 	Meter        *tanktemp.Meter
 	BoilerEvent  *boiler.Event
 	BoilerSystem *boiler.System
-	Ambient      *Ambient
+	Room         *RoomReading
 }
 
-// decodeAmbient reads a boiler-room climate message in either form:
-// statehouse's device message (a "latest" object; retained and republished
-// every 30 s), whose reading is dated by the sensor's latest.last_seen, and
-// is no reading while last_seen is null, latest.stale, or the device isn't
-// online (unknown, offline_pending, offline, or anything new; else a dead
-// sensor would look fresh forever, statehouse republishing it); or
-// zigbee2mqtt's own ({"temperature": …}), dated by its receipt. No
-// temperature is no reading (nil, false), not an error.
-func decodeAmbient(b []byte, received time.Time) (*Ambient, bool, error) {
+// decodeRoom reads statehouse's device message for the boiler-room
+// climate sensor (retained, and republished every 30 s). Its reading is
+// dated by the sensor's latest.last_seen. It is no reading (nil, false),
+// not an error, without a latest object or a temperature, while last_seen
+// is null, latest is stale, or the device isn't online (unknown,
+// offline_pending, offline, or anything new; else a dead sensor would look
+// fresh forever, statehouse republishing it).
+func decodeRoom(b []byte) (*RoomReading, bool, error) {
 	var c struct {
-		Temperature  *float64 `json:"temperature"`
-		Availability string   `json:"availability"`
+		Availability string `json:"availability"`
 		Latest       *struct {
 			TemperatureC *float64 `json:"temperature_c"`
 			LastSeen     *string  `json:"last_seen"`
@@ -122,25 +124,20 @@ func decodeAmbient(b []byte, received time.Time) (*Ambient, bool, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return nil, false, err
 	}
-	if l := c.Latest; l != nil {
-		if l.LastSeen == nil {
-			// an undated replay after statehouse's restart sets the
-			// temperature but not last_seen (statehouse's review of #21)
-			return nil, false, nil
-		}
-		at, err := time.Parse(time.RFC3339Nano, *l.LastSeen)
-		if err != nil {
-			return nil, false, fmt.Errorf("ambient: last_seen: %w", err)
-		}
-		if l.TemperatureC == nil || l.Stale || c.Availability != "online" {
-			return nil, false, nil
-		}
-		return &Ambient{At: at, TempC: *l.TemperatureC, Dated: true}, true, nil
+	l := c.Latest
+	if l == nil || l.LastSeen == nil {
+		// an undated replay after statehouse's restart sets the
+		// temperature but not last_seen
+		return nil, false, nil
 	}
-	if c.Temperature == nil {
-		return nil, false, nil // nothing to use
+	at, err := time.Parse(time.RFC3339Nano, *l.LastSeen)
+	if err != nil {
+		return nil, false, fmt.Errorf("room: last_seen: %w", err)
 	}
-	return &Ambient{At: received, TempC: *c.Temperature}, true, nil
+	if l.TemperatureC == nil || l.Stale || c.Availability != "online" {
+		return nil, false, nil
+	}
+	return &RoomReading{At: at, TempC: *l.TemperatureC}, true, nil
 }
 
 // Decode decodes a message received at received. ok is false for a topic
@@ -158,9 +155,9 @@ func (s Sources) Decode(topic string, b []byte, received time.Time) (m Msg, ok b
 		m.BoilerSystem = &x
 		return m, true, err
 	}
-	if s.Ambient != "" && topic == s.Ambient {
-		a, ok, err := decodeAmbient(b, received)
-		m.Ambient = a
+	if s.Room != "" && topic == s.Room {
+		a, ok, err := decodeRoom(b)
+		m.Room = a
 		return m, ok || err != nil, err
 	}
 	for _, p := range s.Tanktemp {
@@ -247,10 +244,10 @@ func vouched(m Msg) (time.Time, bool) {
 		return m.BoilerEvent.Timestamp, true
 	case m.BoilerSystem != nil:
 		return m.BoilerSystem.Timestamp, true
-	case m.Ambient != nil && m.Ambient.Dated:
-		return m.Ambient.At, true // statehouse's last_seen
+	case m.Room != nil:
+		return m.Room.At, true // statehouse's last_seen
 	}
-	return time.Time{}, false // zigbee2mqtt's room reading is dated by receipt; a last will has none
+	return time.Time{}, false // a last will has no time of its own
 }
 
 // Engine is what Feed drives: *engine.Engine, whose events are E. It is
@@ -262,7 +259,7 @@ type Engine[E any] interface {
 	Status(tanktemp.Status) []E
 	BoilerEvent(boiler.Event) []E
 	BoilerSystem(boiler.System) []E
-	Ambient(at time.Time, tempC float64) []E
+	RoomTemperature(at time.Time, tempC float64) []E
 }
 
 // Feed gives one decoded message to the engine and returns its events.
@@ -278,8 +275,8 @@ func Feed[E any](e Engine[E], m Msg) ([]E, error) {
 		return e.BoilerEvent(*m.BoilerEvent), nil
 	case m.BoilerSystem != nil:
 		return e.BoilerSystem(*m.BoilerSystem), nil
-	case m.Ambient != nil:
-		return e.Ambient(m.Ambient.At, m.Ambient.TempC), nil
+	case m.Room != nil:
+		return e.RoomTemperature(m.Room.At, m.Room.TempC), nil
 	}
 	return nil, errors.New("ingest: a message with nothing decoded")
 }

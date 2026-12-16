@@ -24,7 +24,7 @@ func sweepBoth(t *testing.T, e *Engine, from, to time.Time, step time.Duration,
 	var ev []Event
 	for at := from; !at.After(to); at = at.Add(step) {
 		if room != nil {
-			ev = append(ev, e.Ambient(at, room(at))...)
+			ev = append(ev, e.RoomTemperature(at, room(at))...)
 		}
 		for _, id := range []string{left, right} {
 			x, err := e.TankState(uniform(id, at, temp(id, at)))
@@ -65,9 +65,9 @@ func sinceOf(s State) string {
 
 // quickRoom is planConfig with the room's smoothing short enough that the
 // smoothed room is the reading, for tests of the thresholds alone.
-func quickRoom() Config {
+func quickRoom() settings {
 	c := planConfig()
-	c.ColdAmbientTau = time.Second
+	c.ColdRoomTau = time.Second
 	return c
 }
 
@@ -85,7 +85,7 @@ func TestSystemStateStartsUnknown(t *testing.T) {
 		!ev[0].System.Since.Equal(ev[0].At) || s.System != SystemCooling || s.SystemSince == nil || !s.SystemSince.Equal(ev[0].At) {
 		t.Fatalf("first judgement: events %+v, state %s since %s; want one unknown→cooling, since its time", ev, s.System, sinceOf(s))
 	}
-	if ev[0].At.Before(t0.Add(planConfig().Thermal.PowerMinSpan)) {
+	if ev[0].At.Before(t0.Add(5 * time.Minute)) { // thermal's PowerMinSpan
 		t.Errorf("judged at %v, before the tanks' power could be", ev[0].At)
 	}
 }
@@ -309,7 +309,7 @@ func TestColdThroughTheRoomsSwings(t *testing.T) {
 		var ev []Event
 		for at := t0; at.Before(t0.Add(4 * 24 * time.Hour)); at = at.Add(90 * time.Second) {
 			if at.Sub(t0)%(10*time.Minute) == 0 {
-				ev = append(ev, e.Ambient(at, room(at))...)
+				ev = append(ev, e.RoomTemperature(at, room(at))...)
 			}
 			for _, id := range []string{left, right} {
 				x, _ := e.TankState(uniform(id, at, 20))
@@ -332,15 +332,15 @@ func TestColdThroughTheRoomsSwings(t *testing.T) {
 func TestTheRoomIsWeightedByTime(t *testing.T) {
 	c := planConfig()
 	busy, quiet := newEngine(t, c), newEngine(t, c)
-	busy.Ambient(t0, 0)
-	quiet.Ambient(t0, 0)
+	busy.RoomTemperature(t0, 0)
+	quiet.RoomTemperature(t0, 0)
 	for i := 1; i <= 30; i++ {
-		busy.Ambient(t0.Add(time.Duration(i)*time.Minute), 10)
+		busy.RoomTemperature(t0.Add(time.Duration(i)*time.Minute), 10)
 	}
-	quiet.Ambient(t0.Add(30*time.Minute), 10)
-	want := 10 * (1 - math.Exp(-30*time.Minute.Seconds()/c.ColdAmbientTau.Seconds()))
+	quiet.RoomTemperature(t0.Add(30*time.Minute), 10)
+	want := 10 * (1 - math.Exp(-30*time.Minute.Seconds()/c.ColdRoomTau.Seconds()))
 	for name, e := range map[string]*Engine{"busy": busy, "quiet": quiet} {
-		if got, ok := e.Room(); !ok || math.Abs(got-want) > 1e-9 {
+		if got, ok := e.SmoothedRoom(); !ok || math.Abs(got-want) > 1e-9 {
 			t.Errorf("%s: room %v (%v), want %v", name, got, ok, want)
 		}
 	}
@@ -353,17 +353,17 @@ func TestTheRoomIsWeightedByTime(t *testing.T) {
 func TestTheRoomsGapIsCapped(t *testing.T) {
 	c := planConfig()
 	e := newEngine(t, c)
-	if _, ok := e.Room(); ok {
+	if _, ok := e.SmoothedRoom(); ok {
 		t.Fatal("a room before any reading")
 	}
-	e.Ambient(t0, 0)
-	e.Ambient(t0.Add(3*c.ColdAmbientTau), 10)
+	e.RoomTemperature(t0, 0)
+	e.RoomTemperature(t0.Add(3*c.ColdRoomTau), 10)
 	want := 10 * (1 - math.Exp(-1))
-	if got, _ := e.Room(); math.Abs(got-want) > 1e-9 {
+	if got, _ := e.SmoothedRoom(); math.Abs(got-want) > 1e-9 {
 		t.Errorf("after 3τ: room %v, want %v", got, want)
 	}
-	e.Ambient(t0.Add(3*c.ColdAmbientTau), 30)
-	if got, _ := e.Room(); math.Abs(got-want) > 1e-9 {
+	e.RoomTemperature(t0.Add(3*c.ColdRoomTau), 30)
+	if got, _ := e.SmoothedRoom(); math.Abs(got-want) > 1e-9 {
 		t.Errorf("a second reading at the same time moved the room to %v", got)
 	}
 }
@@ -385,9 +385,9 @@ func TestColdIsJudgedWhileTheRoomIsSilent(t *testing.T) {
 	t1 := t0.Add(2*time.Hour + 90*time.Second)
 	ev := changes(sweepBoth(t, e, t1, t0.Add(4*24*time.Hour), 90*time.Second, cool, nil))
 	s := e.State()
-	if s.AmbientC != nil || s.System != SystemCold || len(ev) != 1 {
+	if s.RoomC != nil || s.System != SystemCold || len(ev) != 1 {
 		t.Errorf("after days with no room reading: ambient %v, %s, changes %+v; want null ambient and one change to cold",
-			s.AmbientC, s.System, ev)
+			s.RoomC, s.System, ev)
 	}
 }
 
@@ -430,7 +430,7 @@ func TestHeatingClearsCold(t *testing.T) {
 	for end := at.Add(30 * time.Minute); at.Before(end); at = at.Add(30 * time.Second) {
 		e.TankState(uniform(left, at, temp(left, at)))
 		e.TankState(uniform(right, at, temp(right, at)))
-		e.Ambient(at, warmest(t, e)-4)
+		e.RoomTemperature(at, warmest(t, e)-4)
 		heated = heated || e.State().System == SystemHeating
 	}
 	if s := e.State(); !heated || s.System != SystemCooling || s.Tanks[1].State != thermal.StateCooling {
@@ -440,7 +440,7 @@ func TestHeatingClearsCold(t *testing.T) {
 
 // A draw doesn't clear cold, nor does a continuous flow, which is never
 // drawing.
-func TestDrawsAndCreepLeaveCold(t *testing.T) {
+func TestDrawsAndDripLeaveCold(t *testing.T) {
 	c := quickRoom()
 	e := newEngine(t, c)
 	e.BoilerSystem(hb(t0, boiler.Off, boiler.Off))
@@ -456,7 +456,7 @@ func TestDrawsAndCreepLeaveCold(t *testing.T) {
 	if s := e.State().System; s != SystemCold {
 		t.Fatalf("before the litres: %s, want cold", s)
 	}
-	// Creep: lone litres, the reed closed 15 s, every 5 min. The first
+	// Drip: lone litres, the reed closed 15 s, every 5 min. The first
 	// four are one-litre draws; the fifth starts a continuous flow.
 	at = at.Add(10 * time.Minute)
 	var ev []Event
@@ -486,69 +486,29 @@ func TestDrawsAndCreepLeaveCold(t *testing.T) {
 	}
 }
 
-// A reload carries the smoothed room and cold's hysteresis on: a replayed
-// reading at a trough 6 K below the smoothed room doesn't take a settled
-// system out of cold (tanktemp's review of #25). It passes through
-// unknown while the new engine judges the tanks again, as they do.
-func TestAReloadKeepsTheRoomAndCold(t *testing.T) {
-	c := planConfig()
-	e := newEngine(t, c)
-	e.TankState(uniform(left, t0, 20))
-	e.TankState(uniform(right, t0, 20))
-	mid := warmest(t, e)
-	var at time.Time
-	for at = t0; at.Before(t0.Add(24 * time.Hour)); at = at.Add(90 * time.Second) {
-		if at.Sub(t0)%(9*time.Minute) == 0 {
-			e.Ambient(at, mid-2)
-		}
-		e.TankState(uniform(left, at, 20))
-		e.TankState(uniform(right, at, 20))
-	}
-	trough := mid - 8
-	e.Ambient(at, trough)
-	if s := e.State().System; s != SystemCold {
-		t.Fatalf("before the reload: %s, want cold", s)
-	}
-	for _, carry := range []bool{true, false} {
-		n := newEngine(t, c)
-		if carry {
-			n.TakeSystem(e)
-		}
-		n.Ambient(at, trough) // the reload's replay of the latest reading
-		ev := changes(sweepBoth(t, n, at, at.Add(7*time.Minute), 30*time.Second, steady(20), nil))
-		want := SystemCold
-		if !carry {
-			want = SystemCooling // seeded from the trough alone: 8 K above it
-		}
-		if len(ev) != 1 || ev[0].System.Prev != SystemUnknown || ev[0].System.State != want {
-			t.Errorf("reload (carry %v): changes %+v, want one unknown→%s", carry, ev, want)
-		}
-	}
-}
-
 // The thresholds are required: cold_on_k above 0, cold_margin_k at or
 // above 0, cold_ambient_tau above 0, all finite.
 func TestColdConfigIsValidated(t *testing.T) {
-	for name, edit := range map[string]func(*Config){
-		"on 0":       func(c *Config) { c.ColdOnK = 0 },
-		"on -1":      func(c *Config) { c.ColdOnK = -1 },
-		"on NaN":     func(c *Config) { c.ColdOnK = math.NaN() },
-		"on +Inf":    func(c *Config) { c.ColdOnK = math.Inf(1) },
-		"margin -1":  func(c *Config) { c.ColdMarginK = -1 },
-		"margin NaN": func(c *Config) { c.ColdMarginK = math.NaN() },
-		"margin Inf": func(c *Config) { c.ColdMarginK = math.Inf(1) },
-		"tau 0":      func(c *Config) { c.ColdAmbientTau = 0 },
-		"tau -1s":    func(c *Config) { c.ColdAmbientTau = -time.Second },
+	for name, edit := range map[string]func(*settings){
+		"on 0":       func(c *settings) { c.ColdOnK = 0 },
+		"on -1":      func(c *settings) { c.ColdOnK = -1 },
+		"on NaN":     func(c *settings) { c.ColdOnK = math.NaN() },
+		"on +Inf":    func(c *settings) { c.ColdOnK = math.Inf(1) },
+		"margin -1":  func(c *settings) { c.ColdMarginK = -1 },
+		"margin NaN": func(c *settings) { c.ColdMarginK = math.NaN() },
+		"margin Inf": func(c *settings) { c.ColdMarginK = math.Inf(1) },
+		"tau 0":      func(c *settings) { c.ColdRoomTau = 0 },
+		"tau -1s":    func(c *settings) { c.ColdRoomTau = -time.Second },
 	} {
 		c := planConfig()
 		edit(&c)
-		if _, err := New(c); err == nil {
+		if _, err := newWithTuning(c); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	c := planConfig()
 	c.ColdMarginK = 0
-	if _, err := New(c); err != nil {
+	if _, err := newWithTuning(c); err != nil {
 		t.Errorf("margin 0 refused: %v", err)
 	}
 }
@@ -564,7 +524,7 @@ func TestASilentTankMakesTheSystemUnknown(t *testing.T) {
 		t.Fatalf("both sweeping: %s", s)
 	}
 	t1 := t0.Add(6*time.Minute + 30*time.Second)
-	for at := t1; at.Before(t1.Add(c.Thermal.StaleAfter + time.Minute)); at = at.Add(30 * time.Second) {
+	for at := t1; at.Before(t1.Add(e.thermal.StaleAfter() + time.Minute)); at = at.Add(30 * time.Second) {
 		e.TankState(uniform(right, at, 50))
 	}
 	if s := e.State(); s.System != SystemUnknown || s.Tanks[0].StoredKWh != nil {
@@ -612,143 +572,4 @@ func TestADrawsDipDoesNotSetCold(t *testing.T) {
 	if s := e.State().System; s != SystemCooling {
 		t.Errorf("after the draw has settled: %s, want cooling", s)
 	}
-}
-
-// A reload carries cold's held judgement as well as the room: inside the
-// hysteresis band (cold_on_k < d ≤ cold_on_k + cold_margin_k) the room
-// alone would judge cooling afresh, and a reload would turn a held cold
-// into cooling (tanktemp's review of #25).
-func TestAReloadKeepsColdInsideTheBand(t *testing.T) {
-	c := quickRoom()
-	e := newEngine(t, c)
-	sweepBoth(t, e, t0, t0.Add(time.Minute), 30*time.Second, steady(20), nil)
-	mid := warmest(t, e)
-	at := t0.Add(90 * time.Second)
-	sweepBoth(t, e, at, at.Add(9*time.Minute), 30*time.Second, steady(20), func(time.Time) float64 { return mid - (c.ColdOnK - 1) })
-	band := mid - (c.ColdOnK + c.ColdMarginK/2)
-	at = at.Add(10 * time.Minute)
-	sweepBoth(t, e, at, at.Add(9*time.Minute), 30*time.Second, steady(20), func(time.Time) float64 { return band })
-	if s := e.State().System; s != SystemCold {
-		t.Fatalf("inside the band: %s, want cold held", s)
-	}
-	at = at.Add(9 * time.Minute)
-	n := newEngine(t, c)
-	n.TakeSystem(e)
-	n.Ambient(at, band) // the reload's replay
-	ev := changes(sweepBoth(t, n, at.Add(30*time.Second), at.Add(7*time.Minute), 30*time.Second, steady(20), func(time.Time) float64 { return band }))
-	if len(ev) != 1 || ev[0].System.State != SystemCold {
-		t.Errorf("after the reload, inside the band: changes %+v, want one to cold", ev)
-	}
-}
-
-// drip feeds e one creep litre (the reed closed 15 s) every 5 min from
-// from, n of them, and returns the events.
-func (m *meterSim) drip(e *Engine, from time.Time, n int) []Event {
-	var ev []Event
-	for i := range n {
-		ev = append(ev, m.feed(e, m.litre(from.Add(time.Duration(i)*5*time.Minute), 15*time.Second))...)
-	}
-	return ev
-}
-
-// A reload carries a drip's creep run and its continuous flow
-// (TakeMeter, sweeney/washhouse#31): the litres after it continue the
-// flow, rather than starting a new run whose first four are one-litre
-// draws. Taken after the reload's replay, which publishes nothing, so a
-// flow whose window ran out during the reload ends at the next input with
-// its continuous_flow_ended, not inside the replay.
-func TestAReloadKeepsTheCreep(t *testing.T) {
-	c := planConfig()
-	start := t0.Add(time.Minute)
-	// settle is tanktemp's sweep message at at, which settles a lone litre
-	// a minute old, as its 30 s sweeps do.
-	settle := func(e *Engine, m *meterSim, at time.Time) []Event {
-		return e.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen))
-	}
-	reload := func(e *Engine, m *meterSim, at time.Time) *Engine {
-		n := newEngine(t, c)
-		n.Meter(m.msg(at, tanktemp.TriggerSweep, tanktemp.LevelOpen)) // the replay of the latest
-		n.TakeMeter(e)
-		return n
-	}
-	t.Run("mid-drip", func(t *testing.T) {
-		e := newEngine(t, c)
-		m := &meterSim{since: t0.Add(-time.Hour)}
-		e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
-		ev := m.drip(e, start, 7)
-		flows := ofType(ev, EventContinuousFlowStarted)
-		if len(flows) != 1 {
-			t.Fatalf("before the reload: %d continuous_flow_started, want 1", len(flows))
-		}
-		settle(e, m, start.Add(32*time.Minute))
-		at := start.Add(33 * time.Minute)
-		n := reload(e, m, at)
-		after := m.drip(n, start.Add(35*time.Minute), 4)
-		after = append(after, settle(n, m, start.Add(52*time.Minute))...)
-		if d := ofType(after, EventDrawStarted); len(d) != 0 {
-			t.Errorf("after the reload: %d draw_started, want none: the drip continues", len(d))
-		}
-		if f := ofType(after, EventContinuousFlowStarted); len(f) != 0 {
-			t.Errorf("after the reload: %d continuous_flow_started, want none", len(f))
-		}
-		if f := n.State().Meter.ContinuousFlow; f == nil || !f.Since.Equal(flows[0].Flow.Since) || f.Litres != 7 {
-			t.Errorf("after the reload: flow %+v, want the one since %v, 7 L", f, flows[0].Flow.Since)
-		}
-	})
-	t.Run("mid-run, before the flow", func(t *testing.T) {
-		// Three candidates before the reload, two after: the fifth still
-		// completes the run and starts the flow.
-		e := newEngine(t, c)
-		m := &meterSim{since: t0.Add(-time.Hour)}
-		e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
-		m.drip(e, start, 3)
-		settle(e, m, start.Add(12*time.Minute))
-		n := reload(e, m, start.Add(13*time.Minute))
-		after := m.drip(n, start.Add(15*time.Minute), 2)
-		after = append(after, settle(n, m, start.Add(22*time.Minute))...)
-		if f := ofType(after, EventContinuousFlowStarted); len(f) != 1 || !f[0].Flow.Since.Equal(start.Add(20*time.Minute)) {
-			t.Errorf("after the reload: continuous_flow_started %+v, want one at the fifth litre %v", f, start.Add(20*time.Minute))
-		}
-	})
-	t.Run("an ordinary draw's first litre settling at the reload", func(t *testing.T) {
-		// A tap: litres 10 s apart, the reed closed 2 s. The first waits
-		// from its pulse to its open (which shows it short, so a draw's);
-		// the reload comes in between, and carried, it is the draw's first.
-		// (After its open it is a running draw, which a reload cuts.)
-		e := newEngine(t, c)
-		m := &meterSim{since: t0.Add(-time.Hour)}
-		e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
-		first := start
-		l := m.litre(first, 2*time.Second)
-		e.Meter(l[0]) // the pulse
-		n := newEngine(t, c)
-		n.Meter(l[0]) // the replay of the latest: the pulse
-		n.TakeMeter(e)
-		ev := m.feed(n, l[1:])
-		ev = append(ev, m.feed(n, m.litre(first.Add(10*time.Second), 2*time.Second))...)
-		ev = append(ev, m.feed(n, m.litre(first.Add(20*time.Second), 2*time.Second))...)
-		d := ofType(ev, EventDrawStarted)
-		if len(d) != 1 || !d[0].Draw.StartedAt.Equal(first) {
-			t.Errorf("after the reload: draw_started %+v, want one from the first litre %v", d, first)
-		}
-		if a := n.State().ActiveDraw; a == nil || a.LitresSoFar != 3 {
-			t.Errorf("after the reload: active draw %+v, want all 3 L", a)
-		}
-	})
-	t.Run("the flow's window runs out during the reload", func(t *testing.T) {
-		e := newEngine(t, c)
-		m := &meterSim{since: t0.Add(-time.Hour)}
-		e.Meter(m.msg(t0, tanktemp.TriggerSweep, tanktemp.LevelOpen))
-		m.drip(e, start, 6)
-		last := start.Add(25 * time.Minute)
-		settle(e, m, last.Add(2*time.Minute))
-		at := last.Add(c.Meter.CreepWindow + 5*time.Minute)
-		n := reload(e, m, at)
-		ev := n.Meter(m.msg(at.Add(30*time.Second), tanktemp.TriggerSweep, tanktemp.LevelOpen))
-		end := ofType(ev, EventContinuousFlowEnded)
-		// The flow is the run's fifth and sixth litres: it starts at the fifth.
-		if len(end) != 1 || !end[0].At.Equal(last.Add(c.Meter.CreepWindow)) || end[0].Flow.Litres != 2 {
-			t.Errorf("the next input after the reload: continuous_flow_ended %+v, want one at %v, 2 L", end, last.Add(c.Meter.CreepWindow))
-		}
-	})
 }

@@ -27,7 +27,7 @@ func TestAStaleTankOnAStatusComesBeforeTheSystem(t *testing.T) {
 	if s := e.State().System; s != SystemCooling {
 		t.Fatalf("both sweeping: system %s, want cooling", s)
 	}
-	at := end.Add(c.Thermal.StaleAfter + time.Minute)
+	at := end.Add(e.thermal.StaleAfter() + time.Minute)
 	ev := e.Status(heartbeat(at))
 	var got []string
 	for _, x := range ev {

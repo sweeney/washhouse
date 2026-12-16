@@ -112,7 +112,7 @@ func TestGoldenJSON(t *testing.T) {
 			t.Errorf("line without an at: %s", sc.Text())
 		}
 	}
-	// The 6 L, the 50 L shower, the lone litre at 0:34 (creep until #22: the
+	// The 6 L, the 50 L shower, the lone litre at 0:34 (drip until #22: the
 	// pointer rested on the magnet after it, until the 15 L draw moved it
 	// off) and the 15 L.
 	if types["draw_ended"] != 4 || types["draw_balanced"] != 4 || types["state"] == 0 {
